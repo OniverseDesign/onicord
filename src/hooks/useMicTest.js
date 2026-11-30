@@ -2,6 +2,7 @@ import { useState, useRef, useEffect, useCallback, useMemo } from "react";
 import {
   normalizeAudioSettings,
   resolveBrowserNoiseSuppression,
+  resolveBrowserAutoGainControl,
 } from "../lib/audioSettings";
 import { createMicProcessingPipeline } from "../lib/voice/micProcessorPipeline";
 
@@ -14,11 +15,12 @@ function createAudioContext48k() {
   }
 }
 
-async function acquireTestMicStream(settings) {
+async function acquireTestMicStream(settings, { isMonitoring = false } = {}) {
   const baseConfig = {
-    echoCancellation: settings.echoCancellation ?? true,
+    // Disable browser AEC during self-monitoring so Chromium does not cancel the user's own voice
+    echoCancellation: isMonitoring ? false : (settings.echoCancellation ?? true),
     noiseSuppression: resolveBrowserNoiseSuppression(settings),
-    autoGainControl: settings.autoGainControl ?? true,
+    autoGainControl: resolveBrowserAutoGainControl(settings),
   };
   const inputId = settings.inputDeviceId && settings.inputDeviceId !== "default"
     ? settings.inputDeviceId
@@ -84,6 +86,7 @@ export function useMicTest(audioOrDeviceId) {
   const streamRef = useRef(null);
   const pipelineRef = useRef(null);
   const monitorGainRef = useRef(null);
+  const silentKeepAliveRef = useRef(null);
   const animationFrameRef = useRef(null);
   const sessionTokenRef = useRef(0);
   const isTestingRef = useRef(false);
@@ -98,6 +101,10 @@ export function useMicTest(audioOrDeviceId) {
     if (monitorGainRef.current) {
       try { monitorGainRef.current.disconnect(); } catch {}
       monitorGainRef.current = null;
+    }
+    if (silentKeepAliveRef.current) {
+      try { silentKeepAliveRef.current.disconnect(); } catch {}
+      silentKeepAliveRef.current = null;
     }
     if (pipelineRef.current) {
       try { pipelineRef.current.cleanup(); } catch {}
@@ -140,6 +147,9 @@ export function useMicTest(audioOrDeviceId) {
     }
 
     if (enableMonitor) {
+      if (ctx.state === "suspended") {
+        ctx.resume().catch(() => {});
+      }
       const monitorGain = ctx.createGain();
       const outVol = (settingsRef.current?.outputVolume ?? 100) / 100;
       monitorGain.gain.setValueAtTime(Math.max(0, Math.min(2, outVol)), ctx.currentTime);
@@ -154,14 +164,15 @@ export function useMicTest(audioOrDeviceId) {
       teardownGraph();
       const token = sessionTokenRef.current;
       const activeSettings = settingsRef.current;
+      const monitorEnabled = Boolean(withMonitoring);
 
       isTestingRef.current = true;
-      isMonitoringRef.current = Boolean(withMonitoring);
+      isMonitoringRef.current = monitorEnabled;
       setIsTestingMic(true);
-      setIsMonitoring(Boolean(withMonitoring));
+      setIsMonitoring(monitorEnabled);
 
       try {
-        const stream = await acquireTestMicStream(activeSettings);
+        const stream = await acquireTestMicStream(activeSettings, { isMonitoring: monitorEnabled });
         if (sessionTokenRef.current !== token) {
           stream.getTracks().forEach((t) => t.stop());
           return;
@@ -170,13 +181,14 @@ export function useMicTest(audioOrDeviceId) {
 
         const audioCtx = createAudioContext48k();
         audioContextRef.current = audioCtx;
+        await audioCtx.resume().catch(() => {});
 
         const outputId =
           activeSettings.outputDeviceId && activeSettings.outputDeviceId !== "default"
             ? activeSettings.outputDeviceId
             : "";
         if (outputId && typeof audioCtx.setSinkId === "function") {
-          audioCtx.setSinkId(outputId).catch(() => {});
+          await audioCtx.setSinkId(outputId).catch(() => {});
         }
 
         const pipeline = await createMicProcessingPipeline(audioCtx, stream, activeSettings, {
@@ -196,6 +208,13 @@ export function useMicTest(audioOrDeviceId) {
         }
 
         pipelineRef.current = pipeline;
+
+        // Keep Web Audio pull loop active through destination even when monitoring is off
+        const silentKeepAlive = audioCtx.createGain();
+        silentKeepAlive.gain.setValueAtTime(0, audioCtx.currentTime);
+        pipeline.inputGainNode.connect(silentKeepAlive);
+        silentKeepAlive.connect(audioCtx.destination);
+        silentKeepAliveRef.current = silentKeepAlive;
 
         if (!pipeline.usesWorklet) {
           const analyser = audioCtx.createAnalyser();
@@ -247,6 +266,10 @@ export function useMicTest(audioOrDeviceId) {
       return;
     }
     const next = !isMonitoringRef.current;
+    if (next && settingsRef.current?.echoCancellation !== false) {
+      await startTest(true);
+      return;
+    }
     isMonitoringRef.current = next;
     setIsMonitoring(next);
     syncMonitoringGraph(next);
@@ -298,26 +321,27 @@ export function useMicTest(audioOrDeviceId) {
 
   // Restart capture if browser-level constraints change while testing
   const browserNs = resolveBrowserNoiseSuppression(settings);
+  const browserAgc = resolveBrowserAutoGainControl(settings);
   const prevHwConstraintsRef = useRef({
     browserNs,
+    browserAgc,
     echoCancellation: settings.echoCancellation,
-    autoGainControl: settings.autoGainControl,
   });
   useEffect(() => {
     const prev = prevHwConstraintsRef.current;
     const changed =
       prev.browserNs !== browserNs ||
-      prev.echoCancellation !== settings.echoCancellation ||
-      prev.autoGainControl !== settings.autoGainControl;
+      prev.browserAgc !== browserAgc ||
+      prev.echoCancellation !== settings.echoCancellation;
     prevHwConstraintsRef.current = {
       browserNs,
+      browserAgc,
       echoCancellation: settings.echoCancellation,
-      autoGainControl: settings.autoGainControl,
     };
     if (changed && isTestingRef.current) {
       startTest(isMonitoringRef.current);
     }
-  }, [browserNs, settings.echoCancellation, settings.autoGainControl, startTest]);
+  }, [browserNs, browserAgc, settings.echoCancellation, startTest]);
 
   // Clean up on unmount
   useEffect(() => {

@@ -1933,7 +1933,10 @@
     "noPeersConnected": "Não há outros membros na chamada.",
     "topology": "TOPOLOGIA",
     "peerId": "PEER ID",
-    "alwaysRelayBadge": "Always Relay"
+    "alwaysRelayBadge": "Always Relay",
+    "viaSfu": "Via SFU ({{host}})",
+    "connectingVoice": "Negociando WebRTC…",
+    "dataPlane": "P2P"
   },
   "inviteModal": {
     "invited": "Você foi convidado para participar de:",

@@ -93,6 +93,7 @@ class RoomManager {
       onPeerJoined: (peerId, socket) => this._handlePeerJoined(peerId, socket),
       onPeerLeft: (peerId) => this._handlePeerLeft(peerId),
       onMessage: (peerId, type, payload) => this._handleMessage(peerId, type, payload),
+      onPeerTransportChanged: (peerId) => this._handlePeerTransportChanged(peerId),
     });
 
     this.voiceService = new VoiceService(this.p2pService);
@@ -1795,6 +1796,17 @@ class RoomManager {
     this.voiceService.handlePeerLeft(peerId, () => this._emitVoiceState());
     this.fileService.handlePeerLeft(peerId);
     // Note: _emitVoiceState is already called inside voiceService.handlePeerLeft via callback
+  }
+
+  _handlePeerTransportChanged(peerId) {
+    const peer = this.p2pService?.peers?.get(peerId);
+    if (!peer) return;
+    if (!peer.isPreview && peer.userId && this.isPeerInRoom(peerId, this.roomCode)) {
+      this._emitPeerProfile(peerId);
+    }
+    if (peer.voiceState?.channelId || this.voiceService.localVoice?.channelId) {
+      this._emitVoiceState();
+    }
   }
 
   _emitPeerProfile(peerId) {

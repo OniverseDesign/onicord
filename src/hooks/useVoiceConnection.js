@@ -82,6 +82,7 @@ export function useVoiceConnection(activeVoiceChannelId, profile, serverIceServe
   const [isLocalHost, setIsLocalHost] = useState(false);
   // Map of peerId -> string[] of LAN IPs, used for WebRTC LAN audio route prioritization
   const lanPeerIPsRef = useRef(new Map());
+  const sameHostPeersRef = useRef(new Set());
 
 
   useEffect(() => {
@@ -165,24 +166,36 @@ export function useVoiceConnection(activeVoiceChannelId, profile, serverIceServe
 
     // Build LAN peer IP map for WebRTC audio optimization (only for genuinely verified LAN peers)
     const newLanMap = new Map();
+    const newSameHostSet = new Set();
     cleanMembers.forEach((m) => {
       const isVerifiedLan = Boolean(
-        m.isVerifiedLan ||
-        m.connectionType === "LAN (Direct)"
+        !alwaysRelayRef.current &&
+        (m.isVerifiedLan ||
+          m.connectionType === "LAN (Direct)" ||
+          m.connectionType === "LAN (Direct TCP)")
       );
-      if (
-        !m.isSelf &&
-        isVerifiedLan &&
-        m.localIPs &&
-        Array.isArray(m.localIPs) &&
-        m.localIPs.length > 0
-      ) {
-        newLanMap.set(m.peerId, m.localIPs);
+      if (!m.isSelf && isVerifiedLan) {
+        const ips =
+          Array.isArray(m.lanIPs) && m.lanIPs.length > 0
+            ? m.lanIPs
+            : Array.isArray(m.localIPs)
+              ? m.localIPs
+              : [];
+        if (ips.length > 0) {
+          newLanMap.set(m.peerId, ips);
+        }
+        if (m.isSameHost) {
+          newSameHostSet.add(m.peerId);
+        }
       }
     });
     lanPeerIPsRef.current = newLanMap;
+    sameHostPeersRef.current = newSameHostSet;
     if (managerRef.current?.setLanPeerIPs) {
       managerRef.current.setLanPeerIPs(newLanMap);
+    }
+    if (managerRef.current?.setSameHostPeers) {
+      managerRef.current.setSameHostPeers(newSameHostSet);
     }
 
     setMembers((prevMembers) => {
@@ -197,7 +210,12 @@ export function useVoiceConnection(activeVoiceChannelId, profile, serverIceServe
             pm.isSelf === cm.isSelf &&
             pm.isStreaming === cm.isStreaming &&
             pm.nickname === cm.nickname &&
-            pm.avatar === cm.avatar
+            pm.avatar === cm.avatar &&
+            pm.connectionType === cm.connectionType &&
+            Boolean(pm.isVerifiedLan) === Boolean(cm.isVerifiedLan) &&
+            Boolean(pm.isSameHost) === Boolean(cm.isSameHost) &&
+            (pm.localIPs?.join(",") || "") === (cm.localIPs?.join(",") || "") &&
+            pm.ping === cm.ping
           );
         });
         if (isSame) return prevMembers;
@@ -336,6 +354,7 @@ export function useVoiceConnection(activeVoiceChannelId, profile, serverIceServe
       iceServers: iceServersRef.current || [],
       alwaysRelay: alwaysRelayRef.current,
       lanPeerIPs: lanPeerIPsRef.current,
+      sameHostPeers: sameHostPeersRef.current,
       initialMuted: mutedRef.current,
       initialDeafened: deafenedRef.current,
       onDeviceRebound: (updates) => {

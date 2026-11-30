@@ -15,10 +15,13 @@ export function createNativePeer({
   isLan = false,
   peerCount = 2,
   lanPeerIPs,
+  sameHostPeers = null,
   onRemoteVideoUpdate,
 }) {
   const effectivePolicy = iceTransportPolicy === "relay" ? "relay" : "all";
-  const allowLanRewrite = Boolean(isLan) && effectivePolicy !== "relay";
+  const isLanRewriteEnabled = () =>
+    effectivePolicy !== "relay" &&
+    (Boolean(isLan) || (lanPeerIPs?.get(remotePeerId) || []).length > 0);
   const pc = new RTCPeerConnection({ iceServers, iceTransportPolicy: effectivePolicy });
   const listeners = {};
   let destroyed = false;
@@ -48,6 +51,9 @@ export function createNativePeer({
 
   const wrapper = {
     _pc: pc,
+    get connected() {
+      return !destroyed && pc.connectionState === "connected";
+    },
     get destroyed() {
       return destroyed;
     },
@@ -81,8 +87,8 @@ export function createNativePeer({
 
     _rewriteRemoteSdp(sdpObj) {
       if (!sdpObj || !sdpObj.sdp) return sdpObj;
-      if (!allowLanRewrite) return sdpObj;
-      const ips = lanPeerIPs?.get(remotePeerId) || [];
+      if (!isLanRewriteEnabled()) return sdpObj;
+      const ips = (lanPeerIPs?.get(remotePeerId) || []).filter(Boolean);
       if (ips.length === 0) return sdpObj;
 
       let newSdp = sdpObj.sdp;
@@ -124,18 +130,24 @@ export function createNativePeer({
         usernameFragment,
       };
 
-      if (!allowLanRewrite) {
+      if (!isLanRewriteEnabled()) {
         return [baseCandidate];
       }
 
-      const ips = lanPeerIPs?.get(remotePeerId) || [];
+      const ips = (lanPeerIPs?.get(remotePeerId) || []).filter(Boolean);
       const mdnsRegex = /[a-zA-Z0-9-]+\.local/gi;
 
       if (!mdnsRegex.test(candidateStr)) {
         return [baseCandidate];
       }
 
-      const targetIPs = [...new Set([...ips, "127.0.0.1"])];
+      const targetIPs = sameHostPeers?.has(remotePeerId)
+        ? [...new Set([...ips, "127.0.0.1"])]
+        : [...new Set(ips)];
+      if (targetIPs.length === 0) {
+        return [baseCandidate];
+      }
+
       const results = [baseCandidate];
       for (const ip of targetIPs) {
         const rewrittenStr = candidateStr.replace(mdnsRegex, ip);

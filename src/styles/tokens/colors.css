@@ -136,20 +136,21 @@
 /* Windows 11 Mica translucency layer */
 :root[data-window-mica="true"],
 :root[data-window-mica="true"] body,
-:root[data-window-mica="true"] #root {
+:root[data-window-mica="true"] #root,
+:root[data-window-mica="true"] #root > .bg-onicord-base {
   background: transparent !important;
   background-color: transparent !important;
 }
 
 :root[data-window-mica="true"] .bg-onicord-mantle {
-  background-color: rgb(var(--onicord-bg-mantle) / 0.56);
+  background-color: rgb(var(--onicord-bg-mantle) / 0.28);
 }
 
 :root[data-window-mica="true"] .bg-onicord-base {
-  background-color: rgb(var(--onicord-bg-base) / 0.72);
+  background-color: rgb(var(--onicord-bg-base) / 0.45);
 }
 
 :root[data-window-mica="true"] .bg-onicord-surface,
 :root[data-window-mica="true"] .onicord-settings-card {
-  background-color: rgb(var(--onicord-bg-surface) / 0.68);
+  background-color: rgb(var(--onicord-bg-surface) / 0.52);
 }

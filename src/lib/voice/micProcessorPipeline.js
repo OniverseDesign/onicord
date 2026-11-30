@@ -1,12 +1,13 @@
 /**
  * micProcessorPipeline.js
  * Shared Web Audio microphone processing pipeline used by both VoiceAudioEngine and useMicTest:
- * Mic Stream -> High-Pass Filter (80 Hz) -> AudioWorklet (RNNoise + Noise Gate) -> Input Gain -> Destination
+ * Mic Stream -> High-Pass Filter (80 Hz) -> AudioWorklet (DeepFilterNet3 + Noise Gate) -> Post-Denoiser Leveler -> Input Gain -> Destination
  */
 
 import { resolveNoiseSuppressionMode } from "../audioSettings";
 
 const workletLoadPromises = new WeakMap();
+let dfAssetsPromise = null;
 
 export function preloadMicProcessorWorklet(ctx) {
   if (!ctx?.audioWorklet) return Promise.resolve(false);
@@ -24,6 +25,42 @@ export function preloadMicProcessorWorklet(ctx) {
     workletLoadPromises.set(ctx, promise);
   }
   return promise;
+}
+
+async function ensureGzippedTarBuffer(buffer) {
+  const header = new Uint8Array(buffer, 0, Math.min(2, buffer.byteLength));
+  if (header.length >= 2 && header[0] === 0x1f && header[1] === 0x8b) {
+    return buffer;
+  }
+  if (typeof CompressionStream !== "undefined") {
+    const stream = new Blob([buffer]).stream().pipeThrough(new CompressionStream("gzip"));
+    return await new Response(stream).arrayBuffer();
+  }
+  return buffer;
+}
+
+export function loadDeepFilterAssets() {
+  if (!dfAssetsPromise) {
+    const wasmUrl = new URL("./worklets/deepfilternet/df_bg.wasm", window.location.href).href;
+    const modelUrl = new URL("./worklets/deepfilternet/DeepFilterNet3_onnx.tar.gz", window.location.href).href;
+
+    dfAssetsPromise = Promise.all([
+      fetch(wasmUrl).then(async (res) => {
+        if (!res.ok) throw new Error(`Failed to fetch df_bg.wasm (${res.status})`);
+        return WebAssembly.compile(await res.arrayBuffer());
+      }),
+      fetch(modelUrl).then(async (res) => {
+        if (!res.ok) throw new Error(`Failed to fetch DeepFilterNet3 model (${res.status})`);
+        return ensureGzippedTarBuffer(await res.arrayBuffer());
+      }),
+    ])
+      .then(([wasmModule, modelBytes]) => ({ wasmModule, modelBytes }))
+      .catch((err) => {
+        dfAssetsPromise = null;
+        throw err;
+      });
+  }
+  return dfAssetsPromise;
 }
 
 function clampInputGain(volumePercent) {
@@ -55,13 +92,34 @@ export async function createMicProcessingPipeline(
     await ctx.resume().catch(() => {});
   }
 
-  const workletReady = await preloadMicProcessorWorklet(ctx);
+  const initialMode = resolveNoiseSuppressionMode(audioSettings);
+  const [workletReady, dfAssets] = await Promise.all([
+    preloadMicProcessorWorklet(ctx),
+    initialMode === "ai"
+      ? loadDeepFilterAssets().catch((err) => {
+          console.warn("[micProcessorPipeline] DeepFilterNet3 asset load failed:", err?.message || err);
+          onFallback?.(err);
+          return null;
+        })
+      : Promise.resolve(null),
+  ]);
 
   const sourceNode = ctx.createMediaStreamSource(rawStream);
   const highPassFilter = ctx.createBiquadFilter();
   highPassFilter.type = "highpass";
   highPassFilter.frequency.setValueAtTime(80, ctx.currentTime);
   highPassFilter.Q.setValueAtTime(0.707, ctx.currentTime);
+
+  // Post-denoiser vocal leveler (replaces pre-denoiser browser AGC in AI mode)
+  const postAgcCompressor = ctx.createDynamicsCompressor();
+  postAgcCompressor.threshold.setValueAtTime(-24, ctx.currentTime);
+  postAgcCompressor.knee.setValueAtTime(18, ctx.currentTime);
+  postAgcCompressor.ratio.setValueAtTime(3.5, ctx.currentTime);
+  postAgcCompressor.attack.setValueAtTime(0.01, ctx.currentTime);
+  postAgcCompressor.release.setValueAtTime(0.25, ctx.currentTime);
+
+  const postAgcMakeup = ctx.createGain();
+  postAgcMakeup.gain.setValueAtTime(1.35, ctx.currentTime);
 
   const inputGainNode = ctx.createGain();
   inputGainNode.gain.setValueAtTime(clampInputGain(audioSettings?.inputVolume), ctx.currentTime);
@@ -75,6 +133,9 @@ export async function createMicProcessingPipeline(
   let workletNode = null;
   let usesWorklet = false;
   let currentMuted = Boolean(muted);
+  let dfAssetsSent = Boolean(dfAssets);
+  let cleanedUp = false;
+  let currentSettings = { ...audioSettings };
 
   sourceNode.connect(highPassFilter);
 
@@ -86,7 +147,12 @@ export async function createMicProcessingPipeline(
         outputChannelCount: [1],
         channelCount: 1,
         channelCountMode: "explicit",
-        processorOptions: buildWorkletConfig(audioSettings, currentMuted),
+        processorOptions: {
+          ...buildWorkletConfig(audioSettings, currentMuted),
+          wasmModule: dfAssets?.wasmModule || null,
+          modelBytes: dfAssets?.modelBytes || null,
+          attenLimDb: 45,
+        },
       });
 
       workletNode.port.onmessage = (event) => {
@@ -94,27 +160,65 @@ export async function createMicProcessingPipeline(
         if (!msg || typeof msg !== "object") return;
         if (msg.type === "metrics") {
           onMetrics?.(msg);
-        } else if (msg.type === "rnnoise-error") {
-          console.warn("[micProcessorPipeline] RNNoise error:", msg.message);
-          onFallback?.(new Error(msg.message || "RNNoise initialization failed"));
+        } else if (msg.type === "df-error") {
+          console.warn("[micProcessorPipeline] DeepFilterNet3 error:", msg.message);
+          onFallback?.(new Error(msg.message || "DeepFilterNet3 initialization failed"));
         }
       };
 
       highPassFilter.connect(workletNode);
-      workletNode.connect(inputGainNode);
       usesWorklet = true;
     } catch (err) {
       console.warn("[micProcessorPipeline] Falling back to direct gain graph:", err?.message || err);
       workletNode = null;
       usesWorklet = false;
-      highPassFilter.connect(inputGainNode);
       onFallback?.(err);
     }
   } else {
-    highPassFilter.connect(inputGainNode);
     onFallback?.(new Error("AudioWorklet unavailable"));
   }
 
+  let activeStageOut = workletNode || highPassFilter;
+
+  const applyPostAgcRouting = (settings) => {
+    if (cleanedUp) return;
+    currentSettings = { ...currentSettings, ...settings };
+    try { highPassFilter.disconnect(); } catch {}
+    if (workletNode) {
+      try { workletNode.disconnect(); } catch {}
+    }
+    try { postAgcCompressor.disconnect(); } catch {}
+    try { postAgcMakeup.disconnect(); } catch {}
+
+    if (activeStageOut === workletNode && workletNode) {
+      highPassFilter.connect(workletNode);
+    }
+
+    const usePostLeveler =
+      resolveNoiseSuppressionMode(currentSettings) === "ai" &&
+      currentSettings?.autoGainControl !== false;
+
+    if (usePostLeveler) {
+      activeStageOut.connect(postAgcCompressor);
+      postAgcCompressor.connect(postAgcMakeup);
+      postAgcMakeup.connect(inputGainNode);
+    } else {
+      activeStageOut.connect(inputGainNode);
+    }
+  };
+
+  if (workletNode) {
+    workletNode.onprocessorerror = (err) => {
+      if (cleanedUp) return;
+      console.warn("[micProcessorPipeline] Worklet processorerror, bypassing worklet:", err);
+      usesWorklet = false;
+      activeStageOut = highPassFilter;
+      applyPostAgcRouting(currentSettings);
+      onFallback?.(err instanceof Error ? err : new Error("AudioWorklet processorerror"));
+    };
+  }
+
+  applyPostAgcRouting(audioSettings);
   inputGainNode.connect(destNode);
 
   const outputStream = destNode.stream;
@@ -125,8 +229,6 @@ export async function createMicProcessingPipeline(
     } catch {}
     outputTrack.enabled = !currentMuted;
   }
-
-  let cleanedUp = false;
 
   const setInputVolume = (volumePercent) => {
     if (cleanedUp || !ctx || ctx.state === "closed") return;
@@ -139,11 +241,36 @@ export async function createMicProcessingPipeline(
     if (nextSettings.inputVolume !== undefined) {
       setInputVolume(nextSettings.inputVolume);
     }
+    applyPostAgcRouting(nextSettings);
+
+    const nextMode = resolveNoiseSuppressionMode(nextSettings);
     if (workletNode) {
-      workletNode.port.postMessage({
-        type: "config",
-        ...buildWorkletConfig(nextSettings, currentMuted),
-      });
+      if (nextMode === "ai" && !dfAssetsSent) {
+        loadDeepFilterAssets()
+          .then((assets) => {
+            if (cleanedUp || !workletNode) return;
+            dfAssetsSent = true;
+            workletNode.port.postMessage({
+              type: "df-assets",
+              wasmModule: assets.wasmModule,
+              modelBytes: assets.modelBytes,
+              attenLimDb: 45,
+            });
+            workletNode.port.postMessage({
+              type: "config",
+              ...buildWorkletConfig(nextSettings, currentMuted),
+            });
+          })
+          .catch((err) => {
+            console.warn("[micProcessorPipeline] Lazy DeepFilterNet3 load failed:", err?.message || err);
+            onFallback?.(err);
+          });
+      } else {
+        workletNode.port.postMessage({
+          type: "config",
+          ...buildWorkletConfig(nextSettings, currentMuted),
+        });
+      }
     }
   };
 
@@ -172,6 +299,8 @@ export async function createMicProcessingPipeline(
     }
     try { sourceNode.disconnect(); } catch {}
     try { highPassFilter.disconnect(); } catch {}
+    try { postAgcCompressor.disconnect(); } catch {}
+    try { postAgcMakeup.disconnect(); } catch {}
     try { inputGainNode.disconnect(); } catch {}
     try {
       outputStream.getTracks().forEach((t) => {

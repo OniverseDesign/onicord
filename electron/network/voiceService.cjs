@@ -37,9 +37,19 @@ class VoiceService {
         joinedAt: this.localVoice.joinedAt || Date.now(),
       });
     }
+    const alwaysRelay = Boolean(this.p2p?.profile?.general?.alwaysRelayVoice);
     for (const p of this.p2p.peers.values()) {
       if (p.voiceState?.channelId) {
         const peerId = p.id;
+        const isVerifiedLan = alwaysRelay
+          ? false
+          : (typeof this.p2p.isVerifiedLan === "function" ? this.p2p.isVerifiedLan(p.id) : false);
+        const matchedLanIPs = !alwaysRelay && typeof this.p2p.getMatchingLanIPs === "function"
+          ? this.p2p.getMatchingLanIPs(p.id)
+          : (isVerifiedLan ? (p.localIPs || []) : []);
+        const isSameHost = !alwaysRelay && typeof this.p2p.isSameHostPeer === "function"
+          ? this.p2p.isSameHostPeer(p.id)
+          : false;
         members.push({
           id: p?.userId || p?.profile?.id || peerId,
           userId: p?.userId || p?.profile?.id || null,
@@ -57,8 +67,10 @@ class VoiceService {
           ping: p.ping !== undefined ? Math.round(p.ping) : 999,
           bandwidth: p.voiceState.bandwidth || 0,
           connectionType: this.p2p.getConnectionType(p.id),
-          isVerifiedLan: typeof this.p2p.isVerifiedLan === "function" ? this.p2p.isVerifiedLan(p.id) : false,
-          localIPs: p.localIPs || [],
+          isVerifiedLan,
+          isSameHost,
+          localIPs: matchedLanIPs,
+          lanIPs: matchedLanIPs,
           joinedAt: p.voiceState.joinedAt || Date.now(),
         });
       }

@@ -5,27 +5,48 @@ const crypto = require("crypto");
 const os = require("os");
 const { StringDecoder } = require("string_decoder");
 
-function getLocalIPs() {
+const VIRTUAL_IFACE_PATTERN =
+  /(vethernet|wsl|docker|virtualbox|vbox|vmware|vmnet|hyper-v|tailscale|zerotier|hamachi|radmin|loopback|utun|tun\d|tap\d|wg\d|bridge|br-|virbr|cni|flannel|kube)/i;
+
+function isValidIPv4(ip) {
+  if (typeof ip !== "string" || !ip) return false;
+  const parts = ip.split(".");
+  if (parts.length !== 4) return false;
+  return parts.every((part) => /^\d{1,3}$/.test(part) && Number(part) >= 0 && Number(part) <= 255);
+}
+
+function getLocalIPs({ includeVirtual = false } = {}) {
   const interfaces = os.networkInterfaces();
-  const ips = [];
+  const physical = [];
+  const virtual = [];
   for (const name of Object.keys(interfaces)) {
+    const isVirtual = VIRTUAL_IFACE_PATTERN.test(name);
     for (const iface of interfaces[name]) {
-      if (iface.family === "IPv4" && !iface.internal) {
-        ips.push(iface.address);
+      if (iface.family === "IPv4" && !iface.internal && isValidIPv4(iface.address)) {
+        if (isVirtual) {
+          virtual.push(iface.address);
+        } else {
+          physical.push(iface.address);
+        }
       }
     }
   }
-  return ips;
+  if (includeVirtual) {
+    return [...new Set([...physical, ...virtual])];
+  }
+  return physical.length > 0 ? [...new Set(physical)] : [...new Set(virtual)];
 }
 
 function ipToLong(ip) {
-  return String(ip).split('.').reduce((acc, octet) => (acc << 8) + parseInt(octet, 10), 0) >>> 0;
+  return String(ip).split(".").reduce((acc, octet) => (acc << 8) + parseInt(octet, 10), 0) >>> 0;
 }
 
 function normalizeIP(ip) {
   if (!ip) return "";
-  const s = String(ip).trim();
-  if (s.startsWith("::ffff:")) return s.substring(7);
+  let s = String(ip).trim();
+  const zoneIdx = s.indexOf("%");
+  if (zoneIdx !== -1) s = s.slice(0, zoneIdx);
+  if (s.toLowerCase().startsWith("::ffff:")) s = s.substring(7);
   if (s === "::1") return "127.0.0.1";
   return s;
 }
@@ -34,28 +55,69 @@ function isPrivateIP(ip) {
   const clean = normalizeIP(ip);
   if (!clean) return false;
   if (clean === "127.0.0.1" || clean === "localhost") return true;
-  if (clean.startsWith("10.")) return true;
-  if (/^172\.(1[6-9]|2[0-9]|3[0-1])\./.test(clean)) return true;
-  if (clean.startsWith("192.168.")) return true;
-  if (clean.startsWith("169.254.")) return true;
+  if (isValidIPv4(clean)) {
+    if (clean.startsWith("10.")) return true;
+    if (/^172\.(1[6-9]|2[0-9]|3[0-1])\./.test(clean)) return true;
+    if (clean.startsWith("192.168.")) return true;
+    if (clean.startsWith("169.254.")) return true;
+    return false;
+  }
+  // IPv6 link-local (fe80::/10) and unique local address (fc00::/7)
+  if (/^fe[89ab][0-9a-f]:/i.test(clean)) return true;
+  if (/^f[cd][0-9a-f]{2}:/i.test(clean)) return true;
   return false;
+}
+
+function getIpv6Prefix64(ip) {
+  if (typeof ip !== "string" || !ip.includes(":")) return null;
+  const clean = normalizeIP(ip).toLowerCase();
+  const [head, tail] = clean.split("::");
+  const headParts = head ? head.split(":").filter(Boolean) : [];
+  const tailParts = tail !== undefined ? tail.split(":").filter(Boolean) : [];
+  const missing = 8 - (headParts.length + tailParts.length);
+  if (missing < 0) return null;
+  const full =
+    tail !== undefined
+      ? [...headParts, ...Array(missing).fill("0"), ...tailParts]
+      : headParts;
+  if (full.length !== 8) return null;
+  return full.slice(0, 4).map((p) => p.padStart(4, "0")).join(":");
 }
 
 function isSameSubnet(ipA, ipB) {
   if (!ipA || !ipB) return false;
-  
+
   const cleanA = normalizeIP(ipA);
   const cleanB = normalizeIP(ipB);
+  if (!cleanA || !cleanB) return false;
   if (cleanA === cleanB) return true;
   if (cleanA === "127.0.0.1" && cleanB === "127.0.0.1") return true;
 
+  // IPv6 link-local peers share the same L2 link
+  const isV6LinkLocalA = /^fe[89ab][0-9a-f]:/i.test(cleanA);
+  const isV6LinkLocalB = /^fe[89ab][0-9a-f]:/i.test(cleanB);
+  if (isV6LinkLocalA && isV6LinkLocalB) return true;
+
+  // IPv6 ULA or global LAN (/64 prefix match)
+  if (cleanA.includes(":") && cleanB.includes(":")) {
+    const prefixA = getIpv6Prefix64(cleanA);
+    const prefixB = getIpv6Prefix64(cleanB);
+    return Boolean(prefixA && prefixB && prefixA === prefixB);
+  }
+
+  if (!isValidIPv4(cleanA) || !isValidIPv4(cleanB)) {
+    return false;
+  }
+
   const interfaces = os.networkInterfaces();
   let netmask = "255.255.255.0"; // fallback
-  
+
   for (const name of Object.keys(interfaces)) {
     for (const iface of interfaces[name]) {
       if (iface.family === "IPv4" && (iface.address === cleanA || iface.address === cleanB)) {
-        netmask = iface.netmask;
+        if (isValidIPv4(iface.netmask)) {
+          netmask = iface.netmask;
+        }
         break;
       }
     }
@@ -66,6 +128,17 @@ function isSameSubnet(ipA, ipB) {
   const longMask = ipToLong(netmask);
 
   return (longA & longMask) === (longB & longMask);
+}
+
+function extractSocketRemoteAddress(socket, peerInfo = null) {
+  return normalizeIP(
+    socket?.rawStream?.remoteHost ||
+    socket?.rawStream?.remoteAddress ||
+    socket?.remoteAddress ||
+    socket?._handle?._peername?.address ||
+    peerInfo?.remoteIP ||
+    null
+  );
 }
 
 function topicFromRoomCode(code) {
@@ -128,6 +201,7 @@ const P2P_CAPABILITIES = [
   "cas-sha256",
   "key-epochs-v1",
   "expiring-invite-v1",
+  "direct-tcp-upgrade-v1",
 ];
 
 const RATE_LIMIT_CONFIGS = {
@@ -158,7 +232,7 @@ const RATE_TYPE_CATEGORY = {
 };
 
 class P2PService {
-  constructor({ userDataPath, onPeerJoined, onPeerLeft, onMessage } = {}) {
+  constructor({ userDataPath, onPeerJoined, onPeerLeft, onMessage, onPeerTransportChanged } = {}) {
     this.userDataPath = userDataPath || null;
     this.swarm = null;
     this.peers = new Map();
@@ -174,6 +248,7 @@ class P2PService {
     this.onPeerJoined = onPeerJoined;
     this.onPeerLeft = onPeerLeft;
     this.onMessage = onMessage;
+    this.onPeerTransportChanged = onPeerTransportChanged;
 
     this.directConfig = null;
     this.directServer = null;
@@ -411,7 +486,7 @@ class P2PService {
     const allowLanIPs = this.isVerifiedLan(peerId) && !this._isAlwaysRelayEnabled();
     const wireProfile = {
       ...safeBase,
-      localIPs: allowLanIPs ? getLocalIPs() : [],
+      localIPs: allowLanIPs ? getLocalIPs({ includeVirtual: false }) : [],
     };
     if (includeJoinedRooms) {
       wireProfile.joinedRooms = legacySharedRooms;
@@ -462,22 +537,88 @@ class P2PService {
     return false;
   }
 
+  _attachRawStreamRouteWatcher(peerId, socket) {
+    const rawStream = socket?.rawStream;
+    if (!rawStream || typeof rawStream.on !== "function") return;
+    const onRouteUpdate = () => {
+      const currentPeer = this.peers.get(peerId);
+      if (!currentPeer || currentPeer.socket !== socket) return;
+      const nextAddr = extractSocketRemoteAddress(socket);
+      if (!nextAddr || nextAddr === currentPeer.remoteAddress) return;
+      const wasLan = this.isVerifiedLan(peerId);
+      currentPeer.remoteAddress = nextAddr;
+      const isNowLan = this.isVerifiedLan(peerId);
+      if (!wasLan && isNowLan && currentPeer.profileSent) {
+        this._sendProfileToPeer(peerId);
+      }
+      this.onPeerTransportChanged?.(peerId);
+    };
+    rawStream.on("connect", onRouteUpdate);
+    rawStream.on("remote-changed", onRouteUpdate);
+  }
+
+  _upgradePeerSocketToDirectTcp(peerId, peer, newSocket, remoteAddr) {
+    const oldSocket = peer.socket;
+    peer.socket = newSocket;
+    peer.decoder = new StringDecoder("utf8");
+    peer.isDirectTCP = true;
+    peer.transportAuth = "noise-direct-tcp";
+    peer.remoteAddress = remoteAddr || peer.remoteAddress;
+    peer.lastPingAck = Date.now();
+    this._buffers.set(peerId, "");
+
+    newSocket.on("data", (data) => this._onSocketData(peerId, data, newSocket));
+    newSocket.on("error", (err) => {
+      if (String(err?.message || "").includes("Duplicate connection")) return;
+      console.error(`[P2P Socket Error] ${peerId}:`, err.message);
+    });
+    newSocket.on("close", () => this._removePeer(peerId, newSocket));
+
+    safeWriteSocket(newSocket, encodeMessage("room-hello", {
+      nonce: peer.localNonceHex,
+      protocolVersion: P2P_PROTOCOL_VERSION,
+      capabilities: P2P_CAPABILITIES,
+    }));
+
+    if (oldSocket && oldSocket !== newSocket) {
+      try {
+        oldSocket.end?.();
+      } catch {}
+      setTimeout(() => {
+        try {
+          if (!oldSocket.destroyed) oldSocket.destroy();
+        } catch {}
+      }, 250);
+    }
+
+    console.log(`[P2P Direct TCP] Peer ${peerId} promovido de Hyperswarm a Direct TCP sin corte.`);
+    this.onPeerTransportChanged?.(peerId);
+  }
+
   _handleConnection(socket, peerInfo) {
     const peerId = b4a.toString(peerInfo.publicKey, "hex");
+    const remoteAddr = extractSocketRemoteAddress(socket, peerInfo);
+
     if (this.peers.has(peerId)) {
+      const existing = this.peers.get(peerId);
+      const canUpgrade = Boolean(
+        peerInfo?.isDirectTCP &&
+        peerInfo?.isNoiseAuthenticated &&
+        existing &&
+        !existing.isDirectTCP &&
+        !this.isVerifiedLan(peerId) &&
+        Array.isArray(existing.capabilities) &&
+        existing.capabilities.includes("direct-tcp-upgrade-v1")
+      );
+      if (canUpgrade) {
+        this._upgradePeerSocketToDirectTcp(peerId, existing, socket, remoteAddr);
+        return;
+      }
       try {
         socket.destroy();
       } catch {}
       return;
     }
-
-    const remoteAddr = normalizeIP(
-      socket.remoteAddress ||
-      socket.rawStream?.remoteAddress ||
-      socket._handle?._peername?.address ||
-      peerInfo?.remoteIP ||
-      null
-    );
 
     const transportAuth = peerInfo?.isDirectTCP
       ? (peerInfo?.isNoiseAuthenticated ? "noise-direct-tcp" : "unauthenticated")
@@ -519,12 +660,16 @@ class P2PService {
       capabilities: P2P_CAPABILITIES,
     }));
 
-    socket.on("data", (data) => this._onSocketData(peerId, data));
+    socket.on("data", (data) => this._onSocketData(peerId, data, socket));
     socket.on("error", (err) => {
       if (String(err?.message || "").includes("Duplicate connection")) return;
       console.error(`[P2P Socket Error] ${peerId}:`, err.message);
     });
     socket.on("close", () => this._removePeer(peerId, socket));
+
+    if (!peer.isDirectTCP) {
+      this._attachRawStreamRouteWatcher(peerId, socket);
+    }
 
     this.onPeerJoined?.(peerId, socket);
   }
@@ -548,9 +693,10 @@ class P2PService {
     this.onPeerLeft?.(peerId);
   }
 
-  async _onSocketData(peerId, chunk) {
+  async _onSocketData(peerId, chunk, expectedSocket = null) {
     const peer = this.peers.get(peerId);
     if (!peer) return;
+    if (expectedSocket && peer.socket !== expectedSocket) return;
     peer.lastPingAck = Date.now();
     if (!peer.decoder) peer.decoder = new StringDecoder("utf8");
 
@@ -611,6 +757,18 @@ class P2PService {
           if (proof) proofs.push(proof);
         }
         safeWriteSocket(peer.socket, encodeMessage("room-proofs", { proofs }));
+
+        if (
+          peer.capabilities.includes("direct-tcp-upgrade-v1") &&
+          this.directConfig?.enabled &&
+          !this.directConfig?.isHost &&
+          this.directConfig?.ip &&
+          !this._isAlwaysRelayEnabled() &&
+          !peer.isDirectTCP &&
+          !this.isVerifiedLan(peerId)
+        ) {
+          this._tryDirectClientConnection();
+        }
         continue;
       }
 
@@ -743,16 +901,41 @@ class P2PService {
     }
   }
 
+  getPeerRemoteAddress(peerId) {
+    const peer = this.peers.get(peerId);
+    if (!peer) return "";
+    const liveAddr = extractSocketRemoteAddress(peer.socket);
+    if (liveAddr) {
+      peer.remoteAddress = liveAddr;
+    }
+    return normalizeIP(peer.remoteAddress);
+  }
+
   isVerifiedLan(peerId) {
     const peer = this.peers.get(peerId);
     if (!peer) return false;
-    const remoteAddr = normalizeIP(peer.remoteAddress);
+    const remoteAddr = this.getPeerRemoteAddress(peerId);
     if (!remoteAddr) return false;
     if (remoteAddr === "127.0.0.1" || remoteAddr === "localhost") return true;
 
-    // Check if the socket connection was physically established to/from a private IP on the same subnet
+    if (remoteAddr.includes(":")) {
+      if (/^fe[89ab][0-9a-f]:/i.test(remoteAddr)) {
+        return true;
+      }
+      const interfaces = os.networkInterfaces();
+      for (const name of Object.keys(interfaces)) {
+        for (const iface of interfaces[name]) {
+          if (iface.family === "IPv6" && !iface.internal && isSameSubnet(iface.address, remoteAddr)) {
+            return true;
+          }
+        }
+      }
+      return false;
+    }
+
+    // Check if the socket connection was physically established to/from a private IPv4 on the same subnet
     if (isPrivateIP(remoteAddr)) {
-      const myIPs = getLocalIPs();
+      const myIPs = getLocalIPs({ includeVirtual: true });
       for (const myIP of myIPs) {
         if (isSameSubnet(myIP, remoteAddr)) {
           return true;
@@ -762,15 +945,86 @@ class P2PService {
     return false;
   }
 
+  isSameHostPeer(peerId) {
+    const peer = this.peers.get(peerId);
+    if (!peer) return false;
+    const remoteAddr = this.getPeerRemoteAddress(peerId);
+    if (!remoteAddr) return false;
+    if (remoteAddr === "127.0.0.1" || remoteAddr === "localhost") return true;
+    const myIPs = getLocalIPs({ includeVirtual: true });
+    if (myIPs.includes(remoteAddr)) return true;
+    if (remoteAddr.includes(":")) {
+      const interfaces = os.networkInterfaces();
+      for (const name of Object.keys(interfaces)) {
+        for (const iface of interfaces[name]) {
+          if (iface.family === "IPv6" && !iface.internal && normalizeIP(iface.address).toLowerCase() === remoteAddr.toLowerCase()) {
+            return true;
+          }
+        }
+      }
+    }
+    return false;
+  }
+
+  getMatchingLanIPs(peerId) {
+    const peer = this.peers.get(peerId);
+    if (!peer || !this.isVerifiedLan(peerId) || this._isAlwaysRelayEnabled()) {
+      return [];
+    }
+
+    const ordered = [];
+    const seen = new Set();
+    const pushUnique = (ip) => {
+      const clean = normalizeIP(ip);
+      if (!clean || seen.has(clean)) return;
+      seen.add(clean);
+      ordered.push(clean);
+    };
+
+    const remoteAddr = this.getPeerRemoteAddress(peerId);
+    if (remoteAddr && isPrivateIP(remoteAddr)) {
+      if (remoteAddr !== "127.0.0.1" || this.isSameHostPeer(peerId)) {
+        pushUnique(remoteAddr);
+      }
+    }
+
+    const remoteList = Array.isArray(peer.localIPs) ? peer.localIPs : [];
+    const physicalMyIPs = getLocalIPs({ includeVirtual: false });
+    const allMyIPs = getLocalIPs({ includeVirtual: true });
+
+    for (const candidate of remoteList) {
+      const clean = normalizeIP(candidate);
+      if (!isPrivateIP(clean)) continue;
+      if (physicalMyIPs.some((myIP) => isSameSubnet(myIP, clean))) {
+        pushUnique(clean);
+      }
+    }
+    for (const candidate of remoteList) {
+      const clean = normalizeIP(candidate);
+      if (!isPrivateIP(clean)) continue;
+      if (allMyIPs.some((myIP) => isSameSubnet(myIP, clean))) {
+        pushUnique(clean);
+      }
+    }
+
+    return ordered;
+  }
+
   getConnectionType(peerId) {
     const peer = this.peers.get(peerId);
     if (!peer) return "Hyperswarm (DHT)";
-    
-    if (this.isVerifiedLan(peerId)) {
+
+    this.getPeerRemoteAddress(peerId);
+    const isLan = this.isVerifiedLan(peerId);
+
+    if (peer.isDirectTCP) {
+      return isLan ? "LAN (Direct TCP)" : "Direct (TCP)";
+    }
+    if (isLan) {
       return "LAN (Direct)";
     }
-    if (peer.isDirectTCP) {
-      return "Direct (TCP)";
+    if (peer.socket?.relay) {
+      return "Hyperswarm (Relay)";
     }
     return "Hyperswarm (DHT)";
   }
@@ -841,12 +1095,17 @@ class P2PService {
 
       const normalizedIp = normalizeIP(ip);
       for (const peer of this.peers.values()) {
-        if (
+        if (peer.isDirectTCP) {
+          return;
+        }
+        const liveRemote = this.getPeerRemoteAddress(peer.id);
+        const matchesIp =
           peer.socket?.remoteAddress === ip ||
           peer.socket?.rawStream?.remoteAddress === ip ||
-          peer.remoteAddress === normalizedIp ||
-          peer.socket?.address?.()?.address === ip
-        ) {
+          peer.socket?.rawStream?.remoteHost === ip ||
+          liveRemote === normalizedIp ||
+          peer.socket?.address?.()?.address === ip;
+        if (matchesIp && (this.isVerifiedLan(peer.id) || !peer.capabilities?.includes("direct-tcp-upgrade-v1"))) {
           return;
         }
       }
@@ -1028,4 +1287,15 @@ class P2PService {
   }
 }
 
-module.exports = { P2PService, encodeMessage, decodeMessages, getLocalIPs, isSameSubnet, isPrivateIP, normalizeIP, safeWriteSocket };
+module.exports = {
+  P2PService,
+  encodeMessage,
+  decodeMessages,
+  getLocalIPs,
+  isSameSubnet,
+  isPrivateIP,
+  isValidIPv4,
+  normalizeIP,
+  extractSocketRemoteAddress,
+  safeWriteSocket,
+};

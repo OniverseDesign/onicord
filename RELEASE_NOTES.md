@@ -1,3 +1,12 @@
+# Onicord v0.4.1
+
+## Changes
+
+- **DeepFilterNet3 Neural AI Noise Suppression & Post-AGC Leveler**: Replaced RNNoise (`@jitsi/rnnoise-wasm`, `rnnoise-sync.js`) with **DeepFilterNet3** (`public/worklets/deepfilternet/`, `mic-processor-worklet.js`, `micProcessorPipeline.js`, `useMicTest.js`, `audioSettings.js`) featuring lazy WASM/model loading, automatic worklet error bypass, and a post-denoise dynamics compressor/makeup leveler when AGC is enabled. Added `'wasm-unsafe-eval'` to the production CSP in `electron/main.cjs` so WebAssembly audio worklets run cleanly in packaged builds.
+- **Unified WebRTC Voice Telemetry & SFU-Aware Network Popover**: Upgraded `VoiceBitrateAdapter.js`, `VoicePeerManager.js`, `WebRtcPeerWrapper.js`, `useVoiceConnection.js`, `UserPanel.jsx`, and `NetworkPopover.jsx` with unified live peer stats, route badges (`LAN`, `Direct`, `Relay`, `Via SFU`), WebRTC negotiation indicators, and viewport-clamped popover positioning.
+- **Hardened LAN/IPv6 Detection & Virtual Interface Filtering**: Improved `electron/network/p2pService.cjs`, `electron/network/voiceService.cjs`, and `electron/p2p/roomManager.cjs` with virtual adapter filtering (`VIRTUAL_IFACE_PATTERN`), IPv6 link-local and `/64` subnet matching, `isSameHostPeer` / `getMatchingLanIPs` resolution, `onPeerTransportChanged` live refreshes, and strict `alwaysRelayVoice` suppression of LAN hints.
+- **Window TitleBar, Mica Translucency & Translations**: Set `titleBarStyle: "hidden"` in `electron/main.cjs`, refined Windows 11 Mica surface opacities in `src/styles/tokens/colors.css`, and synced new network popover labels (`viaSfu`, `connectingVoice`, `dataPlane`) across English, Spanish, and Portuguese locales (`en.json`, `es.json`, `pt.json`).
+
 # Onicord v0.4.0
 
 ## Changes

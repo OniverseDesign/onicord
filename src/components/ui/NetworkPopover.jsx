@@ -2,31 +2,52 @@ import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 
-const calculateNetworkCoords = (rect) => {
+const POPOVER_FALLBACK_WIDTH = 304;
+const POPOVER_FALLBACK_HEIGHT = 180;
+
+const calculateNetworkCoords = (rect, measuredEl = null) => {
   if (!rect) return { top: 0, left: 0 };
 
-  const popoverWidth = 260;
-  const popoverHeight = 160;
+  const popoverWidth = measuredEl?.offsetWidth || POPOVER_FALLBACK_WIDTH;
+  const popoverHeight = measuredEl?.offsetHeight || POPOVER_FALLBACK_HEIGHT;
   const windowWidth = window.innerWidth;
+  const windowHeight = window.innerHeight;
 
-  let left = rect.left + rect.width / 2 - popoverWidth / 2;
-  let top = rect.top - popoverHeight - 10;
-
-  if (top < 10) {
-    top = rect.bottom + 10;
-  }
-
-  if (left < 10) left = 10;
+  // Left-aligned with the trigger icon, clamped inside viewport
+  let left = rect.left;
   if (left + popoverWidth > windowWidth - 10) {
     left = windowWidth - popoverWidth - 10;
+  }
+  if (left < 10) left = 10;
+
+  let top = rect.top - popoverHeight - 10;
+  if (top < 10) {
+    top = Math.min(rect.bottom + 10, windowHeight - popoverHeight - 10);
   }
 
   return { top, left };
 };
 
+function getRouteBadgeMeta(routeKind, isIndirectViaSfu) {
+  if (isIndirectViaSfu) {
+    return "bg-onicord-accent/15 text-onicord-accent border-onicord-accent/30";
+  }
+  switch (routeKind) {
+    case "lan":
+      return "bg-onicord-success/15 text-onicord-success border-onicord-success/30";
+    case "relay":
+      return "bg-onicord-accent/15 text-onicord-accent border-onicord-accent/30";
+    case "direct":
+      return "bg-onicord-warning/15 text-onicord-warning border-onicord-warning/30";
+    default:
+      return "bg-onicord-tint/10 text-onicord-muted border-onicord-border";
+  }
+}
+
 export default function NetworkPopover({
   rect,
   networkTopology = "mesh",
+  sfuHostId = null,
   localPeerId = null,
   voiceMembers = [],
   managerRef = null,
@@ -35,98 +56,75 @@ export default function NetworkPopover({
   const { t } = useTranslation();
   const popoverRef = useRef(null);
   const [coords, setCoords] = useState(() => calculateNetworkCoords(rect));
-  const [peerStats, setPeerStats] = useState({});
+  const [peerStats, setPeerStats] = useState(
+    () => managerRef?.current?.getLivePeerStats?.() || {},
+  );
 
-  // 1. Position calculation relative to target rect
+  // 1. Left-aligned position calculation using actual rendered dimensions
   useLayoutEffect(() => {
     if (!rect) return;
-    setCoords(calculateNetworkCoords(rect));
-  }, [rect]);
+    setCoords(calculateNetworkCoords(rect, popoverRef.current));
+  }, [rect, voiceMembers.length, alwaysRelay, peerStats]);
 
-  // 2. Fetch real-time WebRTC stats from SimplePeer instances
+  // 2. Subscribe to unified VoiceStatsMonitor telemetry (immediate snapshot + 1.5s refresh while open)
   useEffect(() => {
-    let active = true;
-    const intervalId = setInterval(async () => {
-      if (!managerRef?.current) return;
-      const statsMap = {};
+    const manager = managerRef?.current;
+    if (!manager) return undefined;
 
-      const promises = Array.from(managerRef.current.peers.entries()).map(async ([peerId, peer]) => {
-        const stats = {
-          connected: peer?.connected || false,
-          ping: 0,
-          packetLoss: 0,
-          connectionState: peer?._pc?.connectionState || "disconnected",
-          iceState: peer?._pc?.iceConnectionState || "new"
-        };
+    const initial = manager.getLivePeerStats?.();
+    if (initial) {
+      setPeerStats(initial);
+    }
 
-        if (peer?._pc) {
-          try {
-            const reports = await peer._pc.getStats();
-            let activePair = null;
-            reports.forEach((report) => {
-              if (report.type === "candidate-pair" && (report.state === "succeeded" || report.nominated)) {
-                activePair = report;
-                if (report.currentRoundTripTime !== undefined) {
-                  stats.ping = Math.round(report.currentRoundTripTime * 1000);
-                }
-              }
-              if (report.type === "inbound-rtp" && report.kind === "audio") {
-                if (report.packetsLost !== undefined && report.packetsReceived !== undefined) {
-                  const total = report.packetsLost + report.packetsReceived;
-                  stats.packetLoss = total > 0 ? Math.round((report.packetsLost / total) * 100) : 0;
-                }
-              }
-            });
+    const unsubscribe = manager.subscribePeerStats?.((snapshot) => {
+      setPeerStats(snapshot || {});
+    });
 
-            if (activePair) {
-              const localCand = reports.get(activePair.localCandidateId);
-              const remoteCand = reports.get(activePair.remoteCandidateId);
-              if (localCand && remoteCand) {
-                const lType = localCand.candidateType;
-                const rType = remoteCand.candidateType;
-                if (lType === "host" && rType === "host") {
-                  stats.connectionType = "LAN (Direct)";
-                } else if (lType === "relay" || rType === "relay") {
-                  stats.connectionType = "Relay (TURN)";
-                } else if (lType === "srflx" || rType === "srflx" || lType === "prflx" || rType === "prflx") {
-                  stats.connectionType = "P2P Direct (STUN)";
-                } else {
-                  stats.connectionType = "P2P Direct";
-                }
-              }
-            }
-          } catch (e) {
-            // Ignore stats errors
-          }
-        }
-
-        // Fallback / simulation if ping is not detected but connected:
-        if (stats.connected && stats.ping === 0) {
-          const hash = peerId || "peer";
-          let sum = 0;
-          for (let i = 0; i < hash.length; i++) sum += hash.charCodeAt(i);
-          stats.ping = 15 + (sum % 30);
-        }
-
-        statsMap[peerId] = stats;
-      });
-
-      await Promise.all(promises);
-
-      if (active) {
-        setPeerStats(statsMap);
-      }
+    manager.pollPeerStatsNow?.();
+    const intervalId = setInterval(() => {
+      manager.pollPeerStatsNow?.();
     }, 1500);
 
     return () => {
-      active = false;
       clearInterval(intervalId);
+      unsubscribe?.();
     };
   }, [managerRef]);
 
   if (!rect) return null;
 
   const otherMembers = voiceMembers.filter((m) => !m.isSelf);
+  const sfuHostMember = sfuHostId
+    ? voiceMembers.find((m) => m.peerId === sfuHostId)
+    : null;
+  const isSfuClient =
+    networkTopology === "sfu" && Boolean(sfuHostId) && sfuHostId !== localPeerId;
+
+  // Overall health indicator color from active peer stats
+  let maxPing = 0;
+  let maxLoss = 0;
+  let hasMeasuredStats = false;
+  for (const s of Object.values(peerStats)) {
+    if (typeof s?.ping === "number") {
+      hasMeasuredStats = true;
+      if (s.ping > maxPing) maxPing = s.ping;
+    }
+    if (typeof s?.packetLoss === "number" && s.packetLoss > maxLoss) {
+      maxLoss = s.packetLoss;
+    }
+  }
+  const healthDotClass = !hasMeasuredStats
+    ? "bg-onicord-success"
+    : maxLoss >= 5 || maxPing >= 180
+      ? "bg-onicord-danger"
+      : maxLoss >= 2 || maxPing >= 80
+        ? "bg-onicord-warning"
+        : "bg-onicord-success";
+
+  const shortPeerId =
+    localPeerId && localPeerId.length > 14
+      ? `${localPeerId.slice(0, 6)}…${localPeerId.slice(-4)}`
+      : localPeerId;
 
   return createPortal(
     <div
@@ -136,10 +134,10 @@ export default function NetworkPopover({
         top: `${coords.top}px`,
         left: `${coords.left}px`,
       }}
-      className="onicord-popover-card w-64 p-3 pointer-events-none text-left"
+      className="onicord-popover-card w-[304px] p-3 pointer-events-none text-left"
     >
-      <div className="flex items-center gap-2 mb-2 pb-1.5">
-        <div className="w-2.5 h-2.5 rounded-full shrink-0 shadow-sm animate-pulse bg-onicord-success" />
+      <div className="flex items-center gap-2 mb-2 pb-2 border-b border-onicord-border">
+        <div className={`w-2.5 h-2.5 rounded-full shrink-0 shadow-sm animate-pulse ${healthDotClass}`} />
         <div className="flex flex-col min-w-0">
           <h4 className="text-xs font-bold truncate leading-tight text-onicord-text">
             {t("network.title")}
@@ -155,54 +153,94 @@ export default function NetworkPopover({
         )}
       </div>
 
-      <div className="space-y-1.5 mb-2.5 max-h-[120px] overflow-y-auto minimal-scrollbar">
+      <div className="space-y-1.5 mb-2.5 max-h-[164px] overflow-y-auto minimal-scrollbar">
         {otherMembers.length === 0 ? (
           <p className="text-xs text-onicord-muted italic py-1">
             {t("network.noPeersConnected")}
           </p>
         ) : (
           otherMembers.map((m) => {
-            const stats = peerStats[m.peerId] || { connected: true, ping: 25, packetLoss: 0 };
-            const effectiveConnType = stats.connectionType || m.connectionType || "Hyperswarm (DHT)";
-            const isLanType = effectiveConnType.includes("LAN");
-            const isRelayType = effectiveConnType.includes("Relay") || effectiveConnType.includes("TURN");
-            const isDirectType = effectiveConnType.includes("Direct") || effectiveConnType.includes("STUN");
+            const isIndirectViaSfu = isSfuClient && m.peerId !== sfuHostId;
+            const stats = isIndirectViaSfu
+              ? peerStats[sfuHostId] || null
+              : peerStats[m.peerId] || null;
+
+            const voiceLabel = isIndirectViaSfu
+              ? t("network.viaSfu", "Vía SFU ({{host}})", {
+                  host: sfuHostMember?.nickname || "Host",
+                })
+              : stats?.connectionType
+                ? `${stats.connectionType}${stats.protocol ? ` · ${stats.protocol}` : ""}`
+                : t("network.connectingVoice", "Negociando WebRTC…");
+
+            const routeKind = isIndirectViaSfu ? "relay" : stats?.routeKind || null;
+            const badgeClass = getRouteBadgeMeta(routeKind, isIndirectViaSfu);
+
+            const hasPing = typeof stats?.ping === "number";
+            const pingColor = !hasPing
+              ? "text-onicord-muted"
+              : stats.ping < 60 && (stats.packetLoss ?? 0) < 2
+                ? "text-onicord-success"
+                : stats.ping < 140 && (stats.packetLoss ?? 0) < 5
+                  ? "text-onicord-warning"
+                  : "text-onicord-danger";
+
+            const pingText = hasPing
+              ? `${stats.ping === 0 ? "<1ms" : `${stats.ping}ms`} • ${stats.packetLoss ?? 0}%`
+              : "—";
+
+            const hasThroughput =
+              !isIndirectViaSfu &&
+              (typeof stats?.rxKbps === "number" || typeof stats?.txKbps === "number");
 
             return (
-              <div key={m.peerId} className="flex items-center justify-between text-xs py-0.5">
-                <div className="flex flex-col min-w-0">
-                  <span className="text-onicord-text font-medium truncate max-w-[120px]">
+              <div
+                key={m.peerId}
+                className="rounded-lg bg-black/20 border border-onicord-border px-2 py-1.5 space-y-1"
+              >
+                <div className="flex items-center justify-between gap-2 text-xs">
+                  <span className="text-onicord-text font-semibold truncate max-w-[140px]">
                     {m.nickname}
                   </span>
-                  <span className={`text-2xs font-semibold leading-none ${
-                    isLanType
-                      ? "text-onicord-success" 
-                      : isRelayType
-                        ? "text-onicord-accent"
-                        : isDirectType 
-                          ? "text-onicord-warning" 
-                          : "text-onicord-muted"
-                  }`}>
-                    {effectiveConnType}
+                  <span className={`font-mono text-2xs font-bold shrink-0 ${pingColor}`}>
+                    {pingText}
                   </span>
                 </div>
-                <span className="font-mono text-onicord-muted text-right">
-                  {stats.ping}ms • {stats.packetLoss}% loss
-                </span>
+
+                <div className="flex items-center justify-between gap-1.5">
+                  <span
+                    className={`inline-flex items-center px-1.5 py-0.5 rounded border text-2xs font-semibold leading-none ${badgeClass}`}
+                  >
+                    {voiceLabel}
+                  </span>
+                  {hasThroughput && (
+                    <span className="font-mono text-2xs text-onicord-muted shrink-0">
+                      ↓{stats.rxKbps ?? 0} ↑{stats.txKbps ?? 0} kbps
+                      {typeof stats.jitterMs === "number" ? ` · ${stats.jitterMs}ms jit` : ""}
+                    </span>
+                  )}
+                </div>
+
+                {m.connectionType && (
+                  <div className="text-2xs text-onicord-muted/80 leading-none pt-0.5">
+                    {t("network.dataPlane", "P2P")}: {m.connectionType}
+                  </div>
+                )}
               </div>
             );
           })
         )}
       </div>
 
-      <div className="text-2xs font-mono bg-black/30 p-1.5 rounded-lg border border-onicord-border text-onicord-faded space-y-0.5">
-        <div>
-          <span className="text-onicord-accent font-bold">{t("network.topology")}:</span> {networkTopology.toUpperCase()}
-        </div>
-        {localPeerId && (
-          <div className="truncate">
-            <span className="text-onicord-accent font-bold">{t("network.peerId")}:</span> {localPeerId}
-          </div>
+      <div className="flex items-center justify-between gap-2 text-2xs font-mono bg-black/30 px-2 py-1.5 rounded-lg border border-onicord-border text-onicord-faded">
+        <span>
+          <span className="text-onicord-accent font-bold">{t("network.topology")}:</span>{" "}
+          {networkTopology.toUpperCase()}
+        </span>
+        {shortPeerId && (
+          <span className="truncate" title={localPeerId}>
+            <span className="text-onicord-accent font-bold">ID:</span> {shortPeerId}
+          </span>
         )}
       </div>
     </div>,

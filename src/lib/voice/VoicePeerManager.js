@@ -7,6 +7,7 @@ import {
   peerVolumeToGain,
   getPeerVolumePercent,
   resolveBrowserNoiseSuppression,
+  resolveBrowserAutoGainControl,
 } from "../audioSettings";
 import { notificationManager } from "../notificationManager";
 import { createNativePeer } from "./WebRtcPeerWrapper";
@@ -66,6 +67,7 @@ export class VoicePeerManager {
     iceServers = [],
     alwaysRelay = false,
     lanPeerIPs = new Map(),
+    sameHostPeers = new Set(),
     initialMuted = false,
     initialDeafened = false,
     onDeviceRebound = null,
@@ -98,6 +100,7 @@ export class VoicePeerManager {
     this._voiceJoinedAt = Date.now();
     this._notifiedPeerJoins = new Set();
     this.lanPeerIPs = lanPeerIPs instanceof Map ? lanPeerIPs : new Map();
+    this.sameHostPeers = sameHostPeers instanceof Set ? sameHostPeers : new Set();
     this._remoteVideoStreams = new Map();
     this.micHardwareError = false;
     this.micErrorMessage = null;
@@ -197,7 +200,22 @@ export class VoicePeerManager {
   }
 
   startStatsMonitoring() {
-    this.statsMonitor.start(this.peers, 4000);
+    this.statsMonitor.start(this.peers, 3000, () => ({
+      lanPeerIPs: this.lanPeerIPs,
+      alwaysRelay: Boolean(this.options.alwaysRelay),
+    }));
+  }
+
+  getLivePeerStats() {
+    return this.statsMonitor.getSnapshot();
+  }
+
+  pollPeerStatsNow() {
+    return this.statsMonitor.pollOnce();
+  }
+
+  subscribePeerStats(cb) {
+    return this.statsMonitor.subscribe(cb);
   }
 
   _cleanupLocalVoice() {
@@ -224,6 +242,7 @@ export class VoicePeerManager {
       }
       this.peers.delete(peerId);
     }
+    this.statsMonitor.removePeer(peerId);
     this.audioEngine.disposePeerAudio(peerId);
     this._remoteVideoStreams.delete(peerId);
   }
@@ -249,6 +268,10 @@ export class VoicePeerManager {
 
   setLanPeerIPs(map) {
     this.lanPeerIPs = map instanceof Map ? map : new Map();
+  }
+
+  setSameHostPeers(set) {
+    this.sameHostPeers = set instanceof Set ? set : new Set();
   }
 
   setOutputDevice(deviceId, label = "") {
@@ -354,7 +377,7 @@ export class VoicePeerManager {
     const baseConfig = {
       echoCancellation: audioSettings?.echoCancellation ?? true,
       noiseSuppression: resolveBrowserNoiseSuppression(audioSettings),
-      autoGainControl: audioSettings?.autoGainControl ?? true,
+      autoGainControl: resolveBrowserAutoGainControl(audioSettings),
     };
 
     if (this.inputDeviceId && this.inputDeviceId !== "default") {
@@ -386,8 +409,15 @@ export class VoicePeerManager {
     const fallbackConstraints = [
       { ...baseConfig, channelCount: { ideal: 1 }, sampleRate: { ideal: 48000 } },
       { ...baseConfig },
-      { echoCancellation: baseConfig.echoCancellation, noiseSuppression: baseConfig.noiseSuppression },
-      { noiseSuppression: baseConfig.noiseSuppression },
+      {
+        echoCancellation: baseConfig.echoCancellation,
+        noiseSuppression: baseConfig.noiseSuppression,
+        autoGainControl: baseConfig.autoGainControl,
+      },
+      {
+        noiseSuppression: baseConfig.noiseSuppression,
+        autoGainControl: baseConfig.autoGainControl,
+      },
     ];
 
     let lastErr = null;
@@ -555,10 +585,13 @@ export class VoicePeerManager {
     const browserNsChanged =
       resolveBrowserNoiseSuppression(oldSettings) !==
       resolveBrowserNoiseSuppression(this.audioSettings);
+    const browserAgcChanged =
+      resolveBrowserAutoGainControl(oldSettings) !==
+      resolveBrowserAutoGainControl(this.audioSettings);
     const hardwareFiltersChanged =
       browserNsChanged ||
-      oldSettings.echoCancellation !== this.audioSettings.echoCancellation ||
-      oldSettings.autoGainControl !== this.audioSettings.autoGainControl;
+      browserAgcChanged ||
+      oldSettings.echoCancellation !== this.audioSettings.echoCancellation;
 
     if (newSettings.outputDeviceId !== undefined) {
       this.outputDeviceId = (newSettings.outputDeviceId && newSettings.outputDeviceId !== "default")
@@ -758,6 +791,7 @@ export class VoicePeerManager {
       isLan,
       peerCount,
       lanPeerIPs: this.lanPeerIPs,
+      sameHostPeers: this.sameHostPeers,
       onRemoteVideoUpdate: (pId, st) => {
         if (st) {
           this._remoteVideoStreams.set(pId, st);
@@ -1102,6 +1136,7 @@ export class VoicePeerManager {
     }
 
     this._remoteVideoStreams.delete(peerId);
+    this.statsMonitor.removePeer(peerId);
     this.audioEngine.disposePeerAudio(peerId);
   }
 

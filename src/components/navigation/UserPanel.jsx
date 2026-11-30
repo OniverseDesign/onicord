@@ -564,6 +564,7 @@ export default function UserPanel({
         <NetworkPopover
           rect={targetRect}
           networkTopology={networkTopology}
+          sfuHostId={sfuHostId}
           localPeerId={localPeerId}
           voiceMembers={voiceMembers}
           managerRef={managerRef}

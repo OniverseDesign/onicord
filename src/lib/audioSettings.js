@@ -14,6 +14,13 @@ export function resolveBrowserNoiseSuppression(audio) {
   return resolveNoiseSuppressionMode(audio) === 'standard'
 }
 
+export function resolveBrowserAutoGainControl(audio) {
+  if (resolveNoiseSuppressionMode(audio) === 'ai') {
+    return false
+  }
+  return audio?.autoGainControl !== undefined ? Boolean(audio.autoGainControl) : true
+}
+
 export const DEFAULT_AUDIO = {
   inputDeviceId: '',
   outputDeviceId: '',
