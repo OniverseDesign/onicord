@@ -127,6 +127,25 @@ export function useVoiceConnection(activeVoiceChannelId, profile, serverIceServe
 
   const hardwareRef = useRef({ inputDeviceId: "", outputDeviceId: "" });
   const audioSettings = normalizeAudioSettings(profile?.audio);
+  const peerVolumesRef = useRef(null);
+  if (peerVolumesRef.current === null) {
+    let savedVolumes = {};
+    try {
+      const raw = localStorage.getItem("onicord_peer_volumes");
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === "object") {
+          savedVolumes = parsed;
+        }
+      }
+    } catch {
+      // Ignore storage read errors
+    }
+    peerVolumesRef.current = {
+      ...(audioSettings.peerVolumes || {}),
+      ...savedVolumes,
+    };
+  }
 
   const refreshState = useCallback(async () => {
     const state = await window.electronAPI?.getVoiceState?.(); 
@@ -312,7 +331,7 @@ export function useVoiceConnection(activeVoiceChannelId, profile, serverIceServe
       audioSettings: audio,
       inputDeviceId: audio.inputDeviceId,
       outputDeviceId: audio.outputDeviceId,
-      peerVolumes: audio.peerVolumes,
+      peerVolumes: { ...(audio.peerVolumes || {}), ...(peerVolumesRef.current || {}) },
       peers: profileRef.current?.peers || {},
       iceServers: iceServersRef.current || [],
       alwaysRelay: alwaysRelayRef.current,
@@ -731,15 +750,31 @@ export function useVoiceConnection(activeVoiceChannelId, profile, serverIceServe
 
   const getPeerVolume = useCallback(
     (peerId) => {
-      if (managerRef.current?.getPeerVolume)
+      if (!peerId) return 100;
+      if (managerRef.current?.getPeerVolume) {
         return managerRef.current.getPeerVolume(peerId);
-      return getPeerVolumePercent(audioSettings.peerVolumes, peerId);
+      }
+      return getPeerVolumePercent(peerVolumesRef.current, peerId);
     },
-    [audioSettings.peerVolumes],
+    [],
   );
 
   const setPeerVolume = useCallback((peerId, percent) => {
-    managerRef.current?.setPeerVolume?.(peerId, percent);
+    if (!peerId) return;
+    const clamped = Math.max(0, Math.min(200, Math.round(Number(percent))));
+    peerVolumesRef.current = {
+      ...(peerVolumesRef.current || {}),
+      [peerId]: clamped,
+    };
+    try {
+      localStorage.setItem(
+        "onicord_peer_volumes",
+        JSON.stringify(peerVolumesRef.current),
+      );
+    } catch {
+      // Ignore storage write errors
+    }
+    managerRef.current?.setPeerVolume?.(peerId, clamped);
   }, []);
 
   const getRemoteStream = useCallback((peerId) => {

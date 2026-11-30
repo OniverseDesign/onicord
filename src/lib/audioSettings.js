@@ -1,3 +1,19 @@
+export const NOISE_SUPPRESSION_MODES = ['off', 'standard', 'ai']
+
+export function resolveNoiseSuppressionMode(audio) {
+  if (NOISE_SUPPRESSION_MODES.includes(audio?.noiseSuppressionMode)) {
+    return audio.noiseSuppressionMode
+  }
+  if (audio?.noiseSuppression === false) {
+    return 'off'
+  }
+  return 'ai'
+}
+
+export function resolveBrowserNoiseSuppression(audio) {
+  return resolveNoiseSuppressionMode(audio) === 'standard'
+}
+
 export const DEFAULT_AUDIO = {
   inputDeviceId: '',
   outputDeviceId: '',
@@ -11,6 +27,7 @@ export const DEFAULT_AUDIO = {
   autoVad: true,
   vadThreshold: 50,
   noiseSuppression: true,
+  noiseSuppressionMode: 'ai',
   echoCancellation: true,
   autoGainControl: true,
   inputMode: 'vad',
@@ -21,6 +38,7 @@ export const DEFAULT_AUDIO = {
 }
 
 export function normalizeAudioSettings(audio) {
+  const noiseSuppressionMode = resolveNoiseSuppressionMode(audio)
   return {
     inputDeviceId: audio?.inputDeviceId || '',
     outputDeviceId: audio?.outputDeviceId || '',
@@ -33,7 +51,8 @@ export function normalizeAudioSettings(audio) {
     outputVolume: audio?.outputVolume !== undefined ? Number(audio.outputVolume) : 100,
     autoVad: audio?.autoVad !== undefined ? Boolean(audio.autoVad) : true,
     vadThreshold: audio?.vadThreshold !== undefined ? Number(audio.vadThreshold) : 50,
-    noiseSuppression: audio?.noiseSuppression !== undefined ? Boolean(audio.noiseSuppression) : true,
+    noiseSuppression: noiseSuppressionMode !== 'off',
+    noiseSuppressionMode,
     echoCancellation: audio?.echoCancellation !== undefined ? Boolean(audio.echoCancellation) : true,
     autoGainControl: audio?.autoGainControl !== undefined ? Boolean(audio.autoGainControl) : true,
     inputMode: audio?.inputMode || 'vad',

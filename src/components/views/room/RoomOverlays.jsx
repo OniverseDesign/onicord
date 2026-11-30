@@ -1,6 +1,6 @@
 import React, { Suspense, lazy } from "react";
 import { useTranslation } from "react-i18next";
-import VoiceUserVolumeMenu from "../../voice/VoiceUserVolumeMenu";
+import InlineUserVolumeControl from "../../voice/InlineUserVolumeControl";
 import UserProfilePopout from "../../ui/UserProfilePopout";
 import ContextMenu from "../../ui/ContextMenu";
 import ConfirmDialogModal from "../../modals/ConfirmDialogModal";
@@ -12,8 +12,6 @@ import { soundEngine } from "../../../lib/soundEngine";
 const ServerSettingsModal = lazy(() => import("../../modals/ServerSettingsModal"));
 
 export default function RoomOverlays({
-  volumeMenu,
-  setVolumeMenu,
   voice,
   userPopout,
   handleCloseUserPopout,
@@ -44,22 +42,7 @@ export default function RoomOverlays({
 
   return (
     <>
-      {/* 1. Voice User Volume Menu */}
-      {volumeMenu && (
-        <VoiceUserVolumeMenu
-          x={volumeMenu.x}
-          y={volumeMenu.y}
-          nickname={volumeMenu.nickname}
-          volume={volumeMenu.volume}
-          onVolumeChange={(v) => {
-            setVolumeMenu((prev) => (prev ? { ...prev, volume: v } : null));
-            voice.setPeerVolume?.(volumeMenu.peerId, v);
-          }}
-          onClose={() => setVolumeMenu(null)}
-        />
-      )}
-
-      {/* 2. User Profile Popout */}
+      {/* 1. User Profile Popout */}
       {userPopout && (
         <UserProfilePopout
           key={
@@ -127,18 +110,22 @@ export default function RoomOverlays({
         </Suspense>
       )}
 
-      {/* 4. Context Menu */}
+      {/* 3. Context Menu */}
       {contextMenu && (
         <ContextMenu
           x={contextMenu.x}
           y={contextMenu.y}
           title={contextMenu.title}
+          className={contextMenu.type === "member" ? "w-60" : undefined}
           onClose={() => setContextMenu(null)}
           items={(() => {
             if (contextMenu.type === "member") {
               const { targetUser } = contextMenu;
-              const targetId = targetUser.id || targetUser.userId;
-              const isSelf = targetId === profile?.id;
+              const targetId = targetUser.id || targetUser.userId || targetUser.peerId;
+              const isSelf = Boolean(
+                targetUser.isSelf || (profile?.id && targetId === profile.id)
+              );
+              const volumeKey = targetUser.peerId || targetId;
               const ownerId = server?.ownerId;
               const isLocalOwner = Boolean(server?.isOwner || (ownerId && ownerId === profile?.id));
               const isLocalAdmin = isLocalOwner || checkPermission(server, profile?.id, "admin");
@@ -146,16 +133,33 @@ export default function RoomOverlays({
               const targetIsAdmin = checkPermission(server, targetId, "admin");
               const canModerate = !isSelf && !targetIsOwner && (isLocalOwner || (isLocalAdmin && !targetIsAdmin));
 
-              const menuItems = [
-                {
-                  label: t("contextMenu.viewProfile", "Ver perfil"),
-                  icon: <MaterialIcon name="person" size={16} />,
-                  onClick: () => {
-                    handleUserClick(null, targetUser);
-                    setContextMenu(null);
+              const menuItems = [];
+
+              if (!isSelf && volumeKey) {
+                menuItems.push(
+                  {
+                    type: "custom",
+                    key: `volume-${volumeKey}`,
+                    render: () => (
+                      <InlineUserVolumeControl
+                        key={volumeKey}
+                        volume={voice.getPeerVolume?.(volumeKey) ?? 100}
+                        onVolumeChange={(v) => voice.setPeerVolume?.(volumeKey, v)}
+                      />
+                    ),
                   },
+                  "SEPARATOR"
+                );
+              }
+
+              menuItems.push({
+                label: t("contextMenu.viewProfile", "Ver perfil"),
+                icon: <MaterialIcon name="person" size={16} />,
+                onClick: () => {
+                  handleUserClick(null, targetUser);
+                  setContextMenu(null);
                 },
-              ];
+              });
 
               if (!isSelf) {
                 menuItems.push({
@@ -189,10 +193,11 @@ export default function RoomOverlays({
 
               if (canModerate) {
                 menuItems.push(
+                  "SEPARATOR",
                   {
                     label: t("settings.members.kickButton", "Expulsar miembro"),
                     icon: <MaterialIcon name="person_remove" size={16} />,
-                    danger: true,
+                    variant: "danger",
                     onClick: () => {
                       setContextMenu(null);
                       setModerationConfirm({
@@ -205,7 +210,7 @@ export default function RoomOverlays({
                   {
                     label: t("settings.members.banButton", "Banear miembro"),
                     icon: <MaterialIcon name="block" size={16} />,
-                    danger: true,
+                    variant: "danger",
                     onClick: () => {
                       setContextMenu(null);
                       setModerationConfirm({
@@ -219,26 +224,6 @@ export default function RoomOverlays({
               }
 
               return menuItems;
-            }
-            if (contextMenu.type === "voice_user") {
-              const { targetUser } = contextMenu;
-              return [
-                {
-                  label: t("voice.userVolume", "Volumen de usuario"),
-                  icon: <MaterialIcon name="volume_up" size={16} />,
-                  onClick: () => {
-                    const currentVol = voice.getPeerVolume?.(targetUser.peerId) ?? 100;
-                    setVolumeMenu({
-                      x: contextMenu.x,
-                      y: contextMenu.y,
-                      peerId: targetUser.peerId,
-                      nickname: targetUser.nickname,
-                      volume: currentVol,
-                    });
-                    setContextMenu(null);
-                  },
-                },
-              ];
             }
             if (contextMenu.type === "channel") {
               const { channel } = contextMenu;

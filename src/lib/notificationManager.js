@@ -94,7 +94,7 @@ class NotificationManager {
     soundEngine.playCue(cue);
   }
 
-  showToast(title, message, type = "info", duration = 7500, action = null, avatar = null, senderName = null) {
+  showToast(title, message, type = "info", duration = 7500, action = null, avatar = null, senderName = null, options = null) {
     if (this.settings && this.settings.enableNotifications === false) return;
     if (this.isDoNotDisturb() && (type === "message" || action?.type === "message")) {
       return;
@@ -103,7 +103,9 @@ class NotificationManager {
     if (window.__ONICORD_STREAMER_MODE__ && (type === "message" || action?.type === "message")) {
       return;
     }
-    this.playSound("notification");
+    if (!options?.silent) {
+      this.playSound("notification");
+    }
     const safeId =
       Math.random().toString(36).substring(2, 10) + Date.now().toString(36);
 
@@ -128,6 +130,9 @@ class NotificationManager {
           action: finalAction,
           avatar: finalAvatar,
           senderName: finalSenderName,
+          icon: options?.icon || null,
+          buttons: Array.isArray(options?.buttons) ? options.buttons : null,
+          onDismiss: typeof options?.onDismiss === "function" ? options.onDismiss : null,
         },
       }),
     );

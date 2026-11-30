@@ -15,6 +15,7 @@ import { MusicProvider, useMusicSession } from "./context/MusicContext";
 import { WatchPartyProvider, useWatchParty } from "./context/WatchPartyContext";
 import { StreamerModeProvider } from "./context/StreamerModeContext";
 import { useAppUpdater } from "./hooks/useAppUpdater";
+import { useSupportPrompt } from "./hooks/useSupportPrompt";
 import { initGlobalPlaytimeTracker } from "./lib/playtimeTracker";
 import { initCustomEmojisSync } from "./lib/emojiData";
 import IconOnicord from "./components/icons/Onicord.svg?react";
@@ -153,6 +154,33 @@ function TitleBar() {
   const { t } = useTranslation();
   const api = window.electronAPI;
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [windowControlsOverride, setWindowControlsOverride] = useState(() => {
+    try {
+      return localStorage.getItem("onicord_dev_window_controls_style") || "auto";
+    } catch {
+      return "auto";
+    }
+  });
+  const [isWindowFocused, setIsWindowFocused] = useState(() =>
+    typeof document !== "undefined" ? document.hasFocus() : true
+  );
+  const [linuxButtonPosition, setLinuxButtonPosition] = useState("right");
+
+  useEffect(() => {
+    if (!api?.getLinuxButtonPosition) return;
+    let cancelled = false;
+    api
+      .getLinuxButtonPosition()
+      .then((pos) => {
+        if (!cancelled && (pos === "left" || pos === "right")) {
+          setLinuxButtonPosition(pos);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [api]);
 
   useEffect(() => {
     if (!api?.onFullscreenChange) return;
@@ -174,7 +202,212 @@ function TitleBar() {
     };
   }, []);
 
+  useEffect(() => {
+    const handleStyleChanged = (e) => {
+      try {
+        const next = e?.detail?.style || localStorage.getItem("onicord_dev_window_controls_style") || "auto";
+        setWindowControlsOverride(next);
+      } catch {
+        setWindowControlsOverride("auto");
+      }
+    };
+    const handleStorage = (e) => {
+      if (e.key === "onicord_dev_window_controls_style") {
+        setWindowControlsOverride(e.newValue || "auto");
+      }
+    };
+    const handleFocus = () => setIsWindowFocused(true);
+    const handleBlur = () => setIsWindowFocused(false);
+
+    window.addEventListener("onicord:dev-window-controls-changed", handleStyleChanged);
+    window.addEventListener("storage", handleStorage);
+    window.addEventListener("focus", handleFocus);
+    window.addEventListener("blur", handleBlur);
+    return () => {
+      window.removeEventListener("onicord:dev-window-controls-changed", handleStyleChanged);
+      window.removeEventListener("storage", handleStorage);
+      window.removeEventListener("focus", handleFocus);
+      window.removeEventListener("blur", handleBlur);
+    };
+  }, []);
+
   if (!api || isFullscreen) return null;
+
+  const isNativeMac =
+    api?.platform === "darwin" ||
+    (!api?.platform && /Mac/i.test(navigator.platform || navigator.userAgent));
+  const isNativeLinux =
+    api?.platform === "linux" ||
+    (!api?.platform && /Linux/i.test(navigator.platform || navigator.userAgent) && !/Android/i.test(navigator.userAgent));
+  const windowControlsMode =
+    windowControlsOverride === "mac" || windowControlsOverride === "linux" || windowControlsOverride === "windows"
+      ? windowControlsOverride
+      : isNativeMac
+        ? "mac"
+        : isNativeLinux
+          ? "linux"
+          : "windows";
+
+  if (windowControlsMode === "mac") {
+    return (
+      <div className="titlebar-drag flex h-[22px] w-full items-center justify-between bg-onicord-mantle px-2 text-xs font-medium text-onicord-text select-none z-titlebar">
+        <div className="flex items-center gap-3 pl-2.5 mt-4">
+          <div
+            className={`titlebar-nodrag onicord-mac-controls${
+              isWindowFocused ? "" : " onicord-mac-controls-unfocused"
+            }`}
+          >
+            <Tooltip content={t("common.close")} side="bottom">
+              <button
+                type="button"
+                aria-label={t("common.close")}
+                onClick={() => api.closeWindow()}
+                className="onicord-mac-btn onicord-mac-btn-close"
+              >
+                <svg className="onicord-mac-btn-icon" viewBox="0 0 8 8" fill="none">
+                  <path
+                    d="M1.75 1.75L6.25 6.25M6.25 1.75L1.75 6.25"
+                    stroke="currentColor"
+                    strokeWidth="1.2"
+                    strokeLinecap="round"
+                  />
+                </svg>
+              </button>
+            </Tooltip>
+            <Tooltip content={t("common.minimize")} side="bottom">
+              <button
+                type="button"
+                aria-label={t("common.minimize")}
+                onClick={() => api.minimizeWindow()}
+                className="onicord-mac-btn onicord-mac-btn-minimize"
+              >
+                <svg className="onicord-mac-btn-icon" viewBox="0 0 8 8" fill="none">
+                  <path
+                    d="M1.5 4H6.5"
+                    stroke="currentColor"
+                    strokeWidth="1.2"
+                    strokeLinecap="round"
+                  />
+                </svg>
+              </button>
+            </Tooltip>
+            <Tooltip content={t("common.maximize")} side="bottom">
+              <button
+                type="button"
+                aria-label={t("common.maximize")}
+                onClick={() => api.maximizeWindow()}
+                className="onicord-mac-btn onicord-mac-btn-maximize"
+              >
+                <svg className="onicord-mac-btn-icon" viewBox="0 0 8 8" fill="currentColor">
+                  <path d="M1.5 5.2V1.8C1.5 1.63 1.63 1.5 1.8 1.5H5.2L1.5 5.2ZM6.5 2.8V6.2C6.5 6.37 6.37 6.5 6.2 6.5H2.8L6.5 2.8Z" />
+                </svg>
+              </button>
+            </Tooltip>
+          </div>
+          <div className="flex items-center pointer-events-none">
+            <IconOnicord className="w-16 text-onicord-accent" />
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (windowControlsMode === "linux") {
+    const linuxButtonsByAction = {
+      minimize: (
+        <Tooltip key="minimize" content={t("common.minimize")} side="bottom">
+          <button
+            type="button"
+            aria-label={t("common.minimize")}
+            onClick={() => api.minimizeWindow()}
+            className="onicord-linux-btn"
+          >
+            <svg className="w-2.5 h-2.5" viewBox="0 0 10 10" fill="none">
+              <path
+                d="M2 5.5H8"
+                stroke="currentColor"
+                strokeWidth="1.25"
+                strokeLinecap="round"
+              />
+            </svg>
+          </button>
+        </Tooltip>
+      ),
+      maximize: (
+        <Tooltip key="maximize" content={t("common.maximize")} side="bottom">
+          <button
+            type="button"
+            aria-label={t("common.maximize")}
+            onClick={() => api.maximizeWindow()}
+            className="onicord-linux-btn"
+          >
+            <svg className="w-2.5 h-2.5" viewBox="0 0 10 10" fill="none">
+              <rect
+                x="2"
+                y="2"
+                width="6"
+                height="6"
+                rx="1"
+                stroke="currentColor"
+                strokeWidth="1.2"
+              />
+            </svg>
+          </button>
+        </Tooltip>
+      ),
+      close: (
+        <Tooltip key="close" content={t("common.close")} side="bottom">
+          <button
+            type="button"
+            aria-label={t("common.close")}
+            onClick={() => api.closeWindow()}
+            className="onicord-linux-btn onicord-linux-btn-close"
+          >
+            <svg className="w-2.5 h-2.5" viewBox="0 0 10 10" fill="none">
+              <path
+                d="M2.25 2.25L7.75 7.75M7.75 2.25L2.25 7.75"
+                stroke="currentColor"
+                strokeWidth="1.25"
+                strokeLinecap="round"
+              />
+            </svg>
+          </button>
+        </Tooltip>
+      ),
+    };
+
+    const isLinuxLeft = linuxButtonPosition === "left";
+    const orderedLinuxButtons = (
+      isLinuxLeft ? ["close", "minimize", "maximize"] : ["minimize", "maximize", "close"]
+    ).map((key) => linuxButtonsByAction[key]);
+
+    if (isLinuxLeft) {
+      return (
+        <div className="titlebar-drag flex h-[22px] w-full items-center justify-between bg-onicord-mantle px-2 text-xs font-medium text-onicord-text select-none z-titlebar">
+          <div className="flex items-center gap-3 pl-2.5 mt-4">
+            <div className="titlebar-nodrag onicord-linux-controls">
+              {orderedLinuxButtons}
+            </div>
+            <div className="flex items-center pointer-events-none">
+              <IconOnicord className="w-16 text-onicord-accent" />
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    return (
+      <div className="titlebar-drag flex h-[22px] w-full items-center justify-between bg-onicord-mantle px-2 text-xs font-medium text-onicord-text select-none z-titlebar">
+        <div className="flex items-center gap-2 p-3 mt-4 pointer-events-none">
+          <IconOnicord className="w-16 text-onicord-accent" />
+        </div>
+        <div className="titlebar-nodrag flex h-full mt-3 pr-2 items-center onicord-linux-controls">
+          {orderedLinuxButtons}
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="titlebar-drag flex h-[22px] w-full items-center justify-between bg-onicord-mantle px-2 text-xs font-medium text-onicord-text select-none z-titlebar">
       <div className="flex items-center gap-2 p-3 mt-4 pointer-events-none">
@@ -254,6 +487,7 @@ function MediaActivityThrottlingSync() {
 export default function App() {
   const { t } = useTranslation();
   useAppUpdater();
+  useSupportPrompt();
 
   useEffect(() => {
     const cleanup = initGlobalPlaytimeTracker();

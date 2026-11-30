@@ -8,6 +8,7 @@ const {
   isAuthorizedSignerKey,
   buildSignableActiveInvite,
   buildSignableKeyEnvelope,
+  mergeFlameData,
 } = require("./roomMetaStore.cjs");
 const { FileIndexStore } = require("./fileIndexStore.cjs");
 const { P2PService, encodeMessage, topicFromRoomCode, safeWriteSocket } = require("../network/p2pService.cjs");
@@ -62,6 +63,7 @@ class RoomManager {
     this._roomKeyRings = new Map();
     this._inviteExpiryTimers = new Map();
     this._pendingInviteRedeems = new Map();
+    this._pendingV2Migrations = new Map();
 
     this.chatStore = userDataPath ? new ChatStore(userDataPath) : null;
     this.roomMetaStore = userDataPath ? new RoomMetaStore(userDataPath) : null;
@@ -219,6 +221,104 @@ class RoomManager {
       }
     }
     return state;
+  }
+
+  _extractServerFlame(profileObj, roomCode) {
+    const flameMap = profileObj?.flame;
+    if (!flameMap || typeof flameMap !== "object") return null;
+    const code = String(roomCode || "").trim().toUpperCase();
+    if (!code) return null;
+    if (flameMap[code] && typeof flameMap[code] === "object") {
+      return flameMap[code];
+    }
+    if (roomCode && flameMap[roomCode] && typeof flameMap[roomCode] === "object") {
+      return flameMap[roomCode];
+    }
+    if ("currentStreak" in flameMap) {
+      const fCode = flameMap.serverId ? String(flameMap.serverId).trim().toUpperCase() : "";
+      if (!fCode || fCode === code) {
+        return flameMap;
+      }
+    }
+    return null;
+  }
+
+  _clearPendingV2Migration(roomCode) {
+    const code = String(roomCode || "").trim().toUpperCase();
+    if (!code || !this._pendingV2Migrations) return;
+    const timer = this._pendingV2Migrations.get(code);
+    if (timer) {
+      clearTimeout(timer);
+      this._pendingV2Migrations.delete(code);
+    }
+  }
+
+  async _performOwnerV2Migration(normalized, profile, { rejoinOnTopic = false } = {}) {
+    if (this.isPreview || !this.userDataPath || !this.p2pService) return null;
+    if (!this.rooms.has(normalized) && this.roomCode !== normalized) return null;
+
+    let roomMeta = this.roomMetaStore
+      ? await this.roomMetaStore.load(normalized).catch(() => null)
+      : null;
+    const { ServerStore } = require("./serverStore.cjs");
+    const serverStore = new ServerStore(this.userDataPath);
+    const serverRecord = await serverStore.getByRoomCode(normalized).catch(() => null);
+    let roomSecret = this._roomSecrets.get(normalized) || serverRecord?.roomSecret || null;
+
+    if (roomMeta?.ownerPublicKey && roomSecret && roomMeta?.roomSecretMigration) {
+      return { roomMeta, roomSecret };
+    }
+
+    const kp = this.p2pService.swarm?.keyPair;
+    const localPub = this.p2pService._resolveLocalPeerId();
+    if (!kp?.secretKey || !localPub) return null;
+
+    const cryptoService = require("../services/cryptoService.cjs");
+    const isLegacyRoom = Boolean(!roomSecret || !roomMeta?.ownerPublicKey);
+    let generatedNewSecret = false;
+    if (!roomSecret || !cryptoService.isValidRoomSecret(roomSecret)) {
+      roomSecret = crypto.randomBytes(32).toString("base64url");
+      this._roomSecrets.set(normalized, roomSecret);
+      generatedNewSecret = true;
+      if (serverRecord) {
+        await serverStore.setRoomSecret(normalized, roomSecret);
+      }
+    }
+
+    const migratedAt = Date.now();
+    const sig = cryptoService.signPayload(
+      { roomCode: normalized, roomSecret, migratedAt },
+      kp.secretKey
+    );
+    const migrationEnvelope = {
+      roomCode: normalized,
+      roomSecret,
+      migratedAt,
+      signedByPublicKey: localPub,
+      signature: sig,
+      legacyMigrated: isLegacyRoom,
+    };
+
+    if (this.roomMetaStore) {
+      const bumpPatch = {
+        ownerId: roomMeta?.ownerId || profile?.id || null,
+        ownerPublicKey: roomMeta?.ownerPublicKey || localPub,
+        roomSecretMigration: migrationEnvelope,
+      };
+      roomMeta = await this.roomMetaStore.bump(normalized, bumpPatch, profile?.id || "local", kp);
+      this.p2pService._broadcast("meta-update", roomMeta, normalized);
+    }
+
+    if (rejoinOnTopic && generatedNewSecret && (this.rooms.has(normalized) || this.roomCode === normalized)) {
+      const isPublicDiscover = Boolean(serverRecord?.discoverConfig?.enabled || roomMeta?.discoverConfig?.enabled);
+      await this.p2pService.joinRoom(normalized, {
+        roomSecret,
+        keepLegacyTopic: isPublicDiscover || isLegacyRoom,
+      });
+    }
+
+    this.p2pService._broadcast("room-secret-migrate", migrationEnvelope, normalized);
+    return { roomMeta, roomSecret };
   }
 
   _clearInviteExpiryTimer(roomCode) {
@@ -1246,48 +1346,32 @@ class RoomManager {
         roomMeta = await this.roomMetaStore.load(normalized).catch(() => null);
       }
 
-      // Auto-migrate legacy v1 -> v2 when the room owner connects
+      // Auto-migrate legacy v1 -> v2 when the room owner connects.
+      // For existing multi-member legacy rooms, join first and defer the migration bump so
+      // online peers/admins can sync newer v1 metadata (channels, roles, etc.) before we bump.
+      const isExistingMultiMemberLegacyRoom = Boolean(
+        !roomMeta?.ownerPublicKey &&
+          ((roomMeta?.version || 0) > 1 || Object.keys(roomMeta?.savedMembers || {}).length > 1)
+      );
       if (isHost && (!roomMeta?.ownerPublicKey || !roomSecret || !roomMeta?.roomSecretMigration)) {
-        try {
-          const kp = this.p2pService.swarm?.keyPair;
-          const localPub = this.p2pService._resolveLocalPeerId();
-          if (kp?.secretKey && localPub) {
-            const cryptoService = require("../services/cryptoService.cjs");
-            const isLegacyRoom = Boolean(!roomSecret || !roomMeta?.ownerPublicKey);
-            if (!roomSecret || !cryptoService.isValidRoomSecret(roomSecret)) {
-              roomSecret = crypto.randomBytes(32).toString("base64url");
-              this._roomSecrets.set(normalized, roomSecret);
-              if (serverRecord) {
-                const { ServerStore } = require("./serverStore.cjs");
-                await new ServerStore(this.userDataPath).setRoomSecret(normalized, roomSecret);
-              }
-            }
-            const migratedAt = Date.now();
-            const sig = cryptoService.signPayload(
-              { roomCode: normalized, roomSecret, migratedAt },
-              kp.secretKey
-            );
-            const migrationEnvelope = {
-              roomCode: normalized,
-              roomSecret,
-              migratedAt,
-              signedByPublicKey: localPub,
-              signature: sig,
-              legacyMigrated: isLegacyRoom,
-            };
-            if (this.roomMetaStore) {
-              const bumpPatch = {
-                ownerId: roomMeta?.ownerId || profile?.id || null,
-                ownerPublicKey: roomMeta?.ownerPublicKey || localPub,
-                roomSecretMigration: migrationEnvelope,
-              };
-              roomMeta = await this.roomMetaStore.bump(normalized, bumpPatch, profile?.id || "local", kp);
-              this.p2pService._broadcast("meta-update", roomMeta, normalized);
-            }
-            this.p2pService._broadcast("room-secret-migrate", migrationEnvelope, normalized);
+        if (isExistingMultiMemberLegacyRoom) {
+          this._clearPendingV2Migration(normalized);
+          const migTimer = setTimeout(() => {
+            this._pendingV2Migrations.delete(normalized);
+            this._performOwnerV2Migration(normalized, profile, { rejoinOnTopic: true }).catch((migErr) => {
+              console.warn(`[RoomManager AutoMigrate] Warning for ${normalized}:`, migErr.message);
+            });
+          }, 4000);
+          if (typeof migTimer.unref === "function") migTimer.unref();
+          this._pendingV2Migrations.set(normalized, migTimer);
+        } else {
+          try {
+            const migrated = await this._performOwnerV2Migration(normalized, profile, { rejoinOnTopic: false });
+            if (migrated?.roomMeta) roomMeta = migrated.roomMeta;
+            if (migrated?.roomSecret) roomSecret = migrated.roomSecret;
+          } catch (migErr) {
+            console.warn(`[RoomManager AutoMigrate] Warning for ${normalized}:`, migErr.message);
           }
-        } catch (migErr) {
-          console.warn(`[RoomManager AutoMigrate] Warning for ${normalized}:`, migErr.message);
         }
       }
 
@@ -1377,7 +1461,10 @@ class RoomManager {
           clearedSelfKick = true;
         }
         const oldMember = meta.savedMembers[profile.id];
+        const localFlame = this._extractServerFlame(profile, normalized);
+        const mergedLocalFlame = mergeFlameData(oldMember?.flame, localFlame);
         meta.savedMembers[profile.id] = {
+          ...(oldMember || {}),
           id: profile.id,
           nickname: effective.nickname,
           avatar: effective.avatar,
@@ -1386,6 +1473,7 @@ class RoomManager {
           profileColor: effective.profileColor || "",
           customStatus: effective.customStatus || "",
           globalNickname: profile.nickname || null,
+          ...(mergedLocalFlame ? { flame: mergedLocalFlame } : {}),
           updatedAt: Date.now(),
           joinedAt: clearedSelfKick ? Date.now() : (oldMember?.joinedAt || oldMember?.updatedAt || Date.now()),
         };
@@ -1415,6 +1503,7 @@ class RoomManager {
               profileColor: effective.profileColor || "",
               customStatus: effective.customStatus || "",
               globalNickname: profile.nickname || null,
+              ...(mergedLocalFlame ? { flame: mergedLocalFlame } : {}),
               updatedAt: Date.now(),
             },
           }, normalized);
@@ -1552,6 +1641,7 @@ class RoomManager {
     }
 
     this._clearInviteExpiryTimer(normalized);
+    this._clearPendingV2Migration(normalized);
     this.rooms.delete(normalized);
     this.chatService.clearRoomCode(normalized);
     await this.p2pService.leaveRoom(normalized);
@@ -1573,6 +1663,12 @@ class RoomManager {
       clearTimeout(timer);
     }
     this._inviteExpiryTimers.clear();
+    if (this._pendingV2Migrations) {
+      for (const timer of this._pendingV2Migrations.values()) {
+        clearTimeout(timer);
+      }
+      this._pendingV2Migrations.clear();
+    }
     this.voiceService.stopPingInterval();
     if (this.roomCode) {
       this.chatService.clearRoomCode(this.roomCode);
@@ -2006,6 +2102,12 @@ class RoomManager {
                 targetHasCustom = true;
               }
 
+              const incomingFlame = this._extractServerFlame(payload, targetCode);
+              const mergedFlame = mergeFlameData(antiguo?.flame, incomingFlame);
+              const flameChanged = Boolean(
+                mergedFlame && JSON.stringify(mergedFlame) !== JSON.stringify(antiguo?.flame || null)
+              );
+
               const needsUpdate =
                 clearedKick ||
                 !antiguo ||
@@ -2016,7 +2118,8 @@ class RoomManager {
                 antiguo.customLink !== targetCustomLink ||
                 antiguo.profileColor !== targetProfileColor ||
                 antiguo.customStatus !== targetCustomStatus ||
-                antiguo.globalNickname !== payload.nickname;
+                antiguo.globalNickname !== payload.nickname ||
+                flameChanged;
 
               if (needsUpdate) {
                 meta.savedMembers[payload.id] = {
@@ -2030,6 +2133,7 @@ class RoomManager {
                   customStatus: targetCustomStatus,
                   globalNickname: payload.nickname || antiguo?.globalNickname || null,
                   hasCustomProfile: targetHasCustom,
+                  ...(mergedFlame ? { flame: mergedFlame } : {}),
                   updatedAt: Date.now(),
                   joinedAt: clearedKick
                     ? Date.now()
@@ -2174,7 +2278,7 @@ class RoomManager {
             if (m?.roomSecretMigration && m?.ownerPublicKey) {
               this.p2pService._sendToPeer(peerId, "room-secret-migrate", m.roomSecretMigration);
             }
-            // Self-heal adminPublicKeys when Owner sees a verified Admin peer
+            // Self-heal adminPublicKeys when Owner sees a verified Admin peer (delayed so initial sync finishes first)
             const myId = this.profile?.id || this.p2pService?.profile?.id;
             const localPub = this.p2pService?._resolveLocalPeerId?.();
             const isLocalOwner = Boolean(
@@ -2183,12 +2287,29 @@ class RoomManager {
             if (isLocalOwner && payload?.id && checkAdminPermission(m, payload.id)) {
               const currentAdminKey = m?.adminPublicKeys?.[payload.id]?.toLowerCase?.();
               if (currentAdminKey !== String(peerId).toLowerCase()) {
-                try {
-                  const nextAdminKeys = { ...(m.adminPublicKeys || {}), [payload.id]: String(peerId).toLowerCase() };
-                  const kp = this.p2pService?.getKeyPair?.() || this.p2pService?.swarm?.keyPair;
-                  const updatedM = await this.roomMetaStore.bump(code, { adminPublicKeys: nextAdminKeys }, myId || "local", kp);
-                  this.p2pService._broadcast("meta-update", updatedM, code);
-                } catch {}
+                const adminSelfHealTimer = setTimeout(async () => {
+                  try {
+                    if (!this.rooms.has(code) && this.roomCode !== code) return;
+                    const latestMeta = await this.roomMetaStore.load(code);
+                    if (!latestMeta?.ownerPublicKey) return;
+                    if (!checkAdminPermission(latestMeta, payload.id)) return;
+                    const latestAdminKey = latestMeta?.adminPublicKeys?.[payload.id]?.toLowerCase?.();
+                    if (latestAdminKey === String(peerId).toLowerCase()) return;
+                    const nextAdminKeys = {
+                      ...(latestMeta.adminPublicKeys || {}),
+                      [payload.id]: String(peerId).toLowerCase(),
+                    };
+                    const kp = this.p2pService?.getKeyPair?.() || this.p2pService?.swarm?.keyPair;
+                    const updatedM = await this.roomMetaStore.bump(
+                      code,
+                      { adminPublicKeys: nextAdminKeys },
+                      myId || "local",
+                      kp
+                    );
+                    this.p2pService._broadcast("meta-update", updatedM, code);
+                  } catch {}
+                }, 1500);
+                if (typeof adminSelfHealTimer.unref === "function") adminSelfHealTimer.unref();
               }
             }
           }).catch(() => {});
@@ -2208,6 +2329,7 @@ class RoomManager {
         try {
           const profileService = require("../services/profileService.cjs");
           const myEffective = profileService.getEffectiveProfile(this.p2pService.profile, code);
+          const localFlame = this._extractServerFlame(this.p2pService.profile, code);
           if (myEffective) {
             this.p2pService._sendToPeer(peerId, "member-profile-update", {
               roomCode: code,
@@ -2220,6 +2342,7 @@ class RoomManager {
                 customStatus: myEffective.customStatus || "",
                 globalNickname: this.p2pService.profile?.nickname || null,
                 hasCustomProfile: Boolean(myEffective.isServerProfile),
+                ...(localFlame ? { flame: localFlame } : {}),
                 updatedAt: Date.now(),
               },
             });

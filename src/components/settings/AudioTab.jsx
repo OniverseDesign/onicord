@@ -2,7 +2,8 @@ import React, { useMemo, useEffect, useState, useRef, useCallback } from "react"
 import { useTranslation } from "react-i18next";
 import MaterialIcon from "../icons/MaterialIcon";
 import Select from "../ui/Select";
-import { DEFAULT_AUDIO } from "../../lib/audioSettings";
+import SegmentedControl from "../ui/SegmentedControl";
+import { DEFAULT_AUDIO, resolveNoiseSuppressionMode } from "../../lib/audioSettings";
 import { acquireWebcamStream } from "../../lib/voice/webcamCompositor";
 
 function buildDeviceOptions(devices, selectedId, selectedLabel, defaultLabel, fallbackPrefix, disconnectedText) {
@@ -41,7 +42,10 @@ export default function AudioTab({
   refreshDevices,
   isTestingMic,
   micLevel,
+  isGateOpen = false,
+  isMonitoring = false,
   toggleMicTest,
+  toggleMonitoring,
 }) {
   const { t } = useTranslation();
   const [isTestingCamera, setIsTestingCamera] = useState(false);
@@ -474,13 +478,46 @@ export default function AudioTab({
               >
                 {isTestingMic ? t("settings.voiceVideo.stopTest", "Detener Prueba") : t("settings.voiceVideo.testMic", "Probar Micrófono")}
               </button>
+              {toggleMonitoring && (
+                <button
+                  type="button"
+                  onClick={toggleMonitoring}
+                  className={`px-3.5 py-2 text-xs font-semibold rounded-xl transition-all w-full sm:w-auto shrink-0 cursor-pointer inline-flex items-center justify-center gap-1.5 border ${
+                    isMonitoring
+                      ? "bg-onicord-accent/15 text-onicord-accent border-onicord-accent/40 hover:bg-onicord-accent/25"
+                      : "bg-onicord-base/50 text-onicord-muted border-onicord-border hover:text-onicord-text hover:border-onicord-border-strong"
+                  }`}
+                >
+                  <MaterialIcon name={isMonitoring ? "hearing" : "headphones"} size={15} />
+                  <span>
+                    {isMonitoring
+                      ? t("settings.voiceVideo.stopListening", "Dejar de escucharme")
+                      : t("settings.voiceVideo.listenSelf", "Escucharme")}
+                  </span>
+                </button>
+              )}
               <div className="flex-1 w-full h-3 bg-onicord-base/60 rounded-full overflow-hidden relative border border-onicord-border shadow-inner">
                 <div
-                  className="absolute top-0 left-0 h-full bg-onicord-accent transition-all duration-75 ease-out rounded-full"
+                  className={`absolute top-0 left-0 h-full transition-all duration-75 ease-out rounded-full ${
+                    isTestingMic && !isGateOpen && audio.inputMode !== "ptt"
+                      ? "bg-onicord-muted/60"
+                      : "bg-onicord-accent"
+                  }`}
                   style={{ width: `${micLevel}%` }}
                 />
               </div>
             </div>
+            {isMonitoring && (
+              <p className="text-[11px] text-onicord-muted flex items-center gap-1.5 pt-0.5">
+                <MaterialIcon name="info" size={14} className="text-onicord-accent shrink-0" />
+                <span>
+                  {t(
+                    "settings.voiceVideo.listenSelfHint",
+                    "Monitoreo activo con los filtros actuales. Usa auriculares para evitar acoples."
+                  )}
+                </span>
+              </p>
+            )}
           </div>
 
           {/* Automatic Sensitivity & VAD Slider */}
@@ -509,26 +546,28 @@ export default function AudioTab({
           {!audio.autoVad && (
             <div className="py-3">
               <div className="flex justify-between text-xs text-onicord-muted mb-1 font-mono">
-                <span>0dB</span>
-                <span className="text-onicord-accent font-bold">Umbral: {audio.vadThreshold || 50}%</span>
-                <span>100dB</span>
+                <span>{"-60 dB"}</span>
+                <span className="text-onicord-accent font-bold">
+                  {t("settings.voiceVideo.vadThresholdLabel", "Umbral")}: {Math.round(-60 + ((audio.vadThreshold ?? 50) / 100) * 60)} dB
+                </span>
+                <span>{"0 dB"}</span>
               </div>
               <div className="relative w-full h-4 bg-onicord-base/60 rounded-full overflow-hidden border border-onicord-border shadow-inner group">
                 <div
                   className={`absolute top-0 left-0 h-full transition-all duration-75 ${
-                    micLevel > (audio.vadThreshold || 50) ? "bg-onicord-accent" : "bg-onicord-warning"
+                    isGateOpen || micLevel > (audio.vadThreshold ?? 50) ? "bg-onicord-accent" : "bg-onicord-warning"
                   }`}
                   style={{ width: `${micLevel}%` }}
                 />
                 <div
                   className="absolute top-0 bottom-0 w-1 bg-white shadow-md z-10 pointer-events-none"
-                  style={{ left: `${audio.vadThreshold || 50}%` }}
+                  style={{ left: `${audio.vadThreshold ?? 50}%` }}
                 />
                 <input
                   type="range"
                   min="0"
                   max="100"
-                  value={audio.vadThreshold || 50}
+                  value={audio.vadThreshold ?? 50}
                   onChange={(e) =>
                     setAudio({
                       ...audio,
@@ -550,26 +589,43 @@ export default function AudioTab({
         </h3>
 
         <div>
-          <div data-setting-id="noiseSuppression" className="onicord-settings-row transition-all">
-            <div className="min-w-0 pr-4">
+          <div data-setting-id="noiseSuppression" className="onicord-settings-row flex-col items-stretch gap-3 transition-all">
+            <div className="min-w-0">
               <p className="onicord-settings-row-title">
                 {t("settings.voiceVideo.noiseSuppression", "Supresión de Ruido")}
               </p>
               <p className="onicord-settings-row-desc">
-                {t("settings.voiceVideo.noiseSuppressionDesc", "Filtra el ruido de fondo innecesario como teclados o ventiladores.")}
+                {t("settings.voiceVideo.noiseSuppressionModeDesc", "Elige entre supresión neuronal por IA (teclados, ventiladores), el filtro estándar del sistema o audio sin filtrar.")}
               </p>
             </div>
-            <label className="relative inline-flex items-center cursor-pointer select-none shrink-0">
-              <input
-                type="checkbox"
-                checked={audio.noiseSuppression ?? true}
-                onChange={(e) =>
-                  setAudio({ ...audio, noiseSuppression: e.target.checked })
-                }
-                className="sr-only peer"
-              />
-              <div className="onicord-toggle-slider" />
-            </label>
+            <SegmentedControl
+              playSound
+              value={resolveNoiseSuppressionMode(audio)}
+              onChange={(mode) =>
+                setAudio((a) => ({
+                  ...a,
+                  noiseSuppressionMode: mode,
+                  noiseSuppression: mode !== "off",
+                }))
+              }
+              options={[
+                {
+                  value: "ai",
+                  icon: "auto_awesome",
+                  label: t("settings.voiceVideo.noiseSuppressionAi", "Mejorado con IA"),
+                },
+                {
+                  value: "standard",
+                  icon: "tune",
+                  label: t("settings.voiceVideo.noiseSuppressionStandard", "Estándar"),
+                },
+                {
+                  value: "off",
+                  icon: "mic_none",
+                  label: t("settings.voiceVideo.noiseSuppressionOff", "Desactivada"),
+                },
+              ]}
+            />
           </div>
 
           <div data-setting-id="echoCancellation" className="onicord-settings-row transition-all">

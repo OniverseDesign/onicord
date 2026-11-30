@@ -6,6 +6,7 @@ import MaterialIcon from "../icons/MaterialIcon";
 import Select from "../ui/Select";
 import { updateAppBadge } from "../../lib/badgeIconGenerator";
 import { resetV2All } from "../../lib/bento-v2/layoutStorage";
+import { triggerSupportToast, resetSupportPromptState } from "../../lib/supportPrompt";
 
 export default function DevSandboxTab({ profile, onProfileChange, servers = [], activeServerId = null }) {
   const { t } = useTranslation();
@@ -24,6 +25,32 @@ export default function DevSandboxTab({ profile, onProfileChange, servers = [], 
   const [dashboardVersion, setDashboardVersion] = useState(
     () => localStorage.getItem("onicord_dev_dashboard_version") || "v2"
   );
+  const [windowControlsStyle, setWindowControlsStyle] = useState(() => {
+    try {
+      return localStorage.getItem("onicord_dev_window_controls_style") || "auto";
+    } catch {
+      return "auto";
+    }
+  });
+
+  const handleSelectWindowControlsStyle = (style) => {
+    setWindowControlsStyle(style);
+    try {
+      localStorage.setItem("onicord_dev_window_controls_style", style);
+    } catch (_) {}
+    window.dispatchEvent(
+      new CustomEvent("onicord:dev-window-controls-changed", { detail: { style } })
+    );
+    const toastMessage =
+      style === "mac"
+        ? t("settings.devSandbox.windowControlsToastMac", "Estilo de controles de ventana macOS activado")
+        : style === "linux"
+          ? t("settings.devSandbox.windowControlsToastLinux", "Estilo de controles de ventana Linux (GTK) activado")
+          : style === "windows"
+            ? t("settings.devSandbox.windowControlsToastWindows", "Estilo de controles de ventana Windows activado")
+            : t("settings.devSandbox.windowControlsToastAuto", "Estilo de controles de ventana en automático (SO)");
+    notificationManager.showToast("Developer", toastMessage, "info");
+  };
 
   const handleSelectDashboardVersion = (version) => {
     setDashboardVersion(version);
@@ -487,6 +514,76 @@ export default function DevSandboxTab({ profile, onProfileChange, servers = [], 
               <span>Reiniciar layout v2</span>
             </button>
           )}
+        </div>
+      </div>
+
+      {/* CARD 8: WINDOW CONTROLS STYLE (MACOS / WINDOWS) */}
+      <div className="onicord-settings-card">
+        <h3 className="onicord-settings-section-title">
+          <span>{t("settings.devSandbox.windowControlsStyleTitle", "Estilo de Botones de Ventana (TitleBar)")}</span>
+        </h3>
+        <p className="onicord-settings-row-desc -mt-2">
+          {t("settings.devSandbox.windowControlsStyleDesc", "Previsualiza el estilo circular tipo macOS (izquierda del logo) o el estilo Windows (derecha), o déjalo en automático según el sistema operativo.")}
+        </p>
+
+        <div className="flex flex-wrap items-center gap-2 pt-2">
+          {[
+            { id: "auto", icon: "devices", label: t("settings.devSandbox.windowControlsAuto", "Auto (SO)") },
+            { id: "mac", icon: "laptop_mac", label: t("settings.devSandbox.windowControlsMac", "macOS") },
+            { id: "linux", icon: "terminal", label: t("settings.devSandbox.windowControlsLinux", "Linux") },
+            { id: "windows", icon: "desktop_windows", label: t("settings.devSandbox.windowControlsWindows", "Windows") },
+          ].map((opt) => (
+            <button
+              key={opt.id}
+              type="button"
+              onClick={() => handleSelectWindowControlsStyle(opt.id)}
+              className={`px-3.5 py-1.5 rounded-xl text-xs font-bold cursor-pointer flex items-center gap-1.5 transition-all active:scale-95 border ${
+                windowControlsStyle === opt.id
+                  ? "bg-onicord-accent text-onicord-on-accent border-transparent"
+                  : "bg-onicord-base hover:bg-onicord-hover text-onicord-text border-onicord-border-strong"
+              }`}
+            >
+              <MaterialIcon name={opt.icon} size={15} />
+              <span>{opt.label}</span>
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* CARD 9: SUPPORT / DONATION PROMPT */}
+      <div className="onicord-settings-card">
+        <h3 className="onicord-settings-section-title">
+          <span>Toast de Apoyo / Donación</span>
+        </h3>
+        <p className="onicord-settings-row-desc -mt-2">
+          Prueba el recordatorio no intrusivo de apoyo al desarrollo o reinicia su estado guardado en localStorage.
+        </p>
+
+        <div className="flex flex-wrap items-center gap-2 pt-2">
+          <button
+            type="button"
+            onClick={() => triggerSupportToast({ force: true })}
+            className="px-3.5 py-1.5 rounded-xl bg-onicord-warning-vivid/20 hover:bg-onicord-warning-vivid/30 text-onicord-warning-vivid border border-onicord-warning-vivid/50 text-xs font-bold cursor-pointer flex items-center gap-1.5 transition-all active:scale-95"
+          >
+            <MaterialIcon name="coffee" size={15} />
+            <span>Probar toast de donación</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              resetSupportPromptState();
+              notificationManager.showToast(
+                "Support Prompt",
+                "Estado del toast de donación reiniciado.",
+                "success"
+              );
+            }}
+            className="px-3.5 py-1.5 rounded-xl bg-onicord-base hover:bg-onicord-hover text-onicord-text border border-onicord-border-strong text-xs font-bold cursor-pointer flex items-center gap-1.5 transition-all active:scale-95"
+          >
+            <MaterialIcon name="restart_alt" size={15} />
+            <span>Reiniciar estado de donación</span>
+          </button>
         </div>
       </div>
     </div>

@@ -75,9 +75,12 @@ export default function HomeDashboardV2({
 
   // Active drag / resize state
   const [activeOp, setActiveOp] = useState(null);
-  const [pxDelta, setPxDelta] = useState({ x: 0, y: 0 });
+  const layoutRef = useRef(layout);
+  layoutRef.current = layout;
+  const activeCardElRef = useRef(null);
   const initialLayoutRef = useRef(null);
   const initialCardRectRef = useRef({ left: 0, top: 0, width: 0, height: 0 });
+  const liveRectRef = useRef({ left: 0, top: 0, width: 0, height: 0 });
   const pointerStartRef = useRef({ x: 0, y: 0 });
   const pendingDragRef = useRef(null);
 
@@ -197,11 +200,12 @@ export default function HomeDashboardV2({
     setUndoStack((prev) => {
       if (prev.length === 0) return prev;
       const target = prev[prev.length - 1];
-      captureRects();
-      setV2State((curr) => {
-        setRedoStack((r) => [...r, cloneLayout(curr.layout)]);
+      const currentLayout = layoutRef.current;
+      queueMicrotask(() => {
+        captureRects();
+        setRedoStack((r) => [...r, cloneLayout(currentLayout)]);
         saveV2Layout(target);
-        return { ...curr, layout: cloneLayout(target) };
+        setV2State((curr) => ({ ...curr, layout: cloneLayout(target) }));
       });
       return prev.slice(0, -1);
     });
@@ -211,11 +215,12 @@ export default function HomeDashboardV2({
     setRedoStack((prev) => {
       if (prev.length === 0) return prev;
       const target = prev[prev.length - 1];
-      captureRects();
-      setV2State((curr) => {
-        setUndoStack((u) => [...u, cloneLayout(curr.layout)]);
+      const currentLayout = layoutRef.current;
+      queueMicrotask(() => {
+        captureRects();
+        setUndoStack((u) => [...u, cloneLayout(currentLayout)]);
         saveV2Layout(target);
-        return { ...curr, layout: cloneLayout(target) };
+        setV2State((curr) => ({ ...curr, layout: cloneLayout(target) }));
       });
       return prev.slice(0, -1);
     });
@@ -231,8 +236,8 @@ export default function HomeDashboardV2({
         const restored = cloneLayout(initialLayoutRef.current);
         setV2State((curr) => ({ ...curr, layout: restored }));
         setActiveOp(null);
-        setPxDelta({ x: 0, y: 0 });
         initialLayoutRef.current = null;
+        activeCardElRef.current = null;
         return;
       }
 
@@ -258,11 +263,15 @@ export default function HomeDashboardV2({
     if (!activeOp) return;
 
     let rafId = null;
+    let finished = false;
 
     const onPointerMove = (e) => {
+      const clientX = e.clientX;
+      const clientY = e.clientY;
       if (rafId) return;
       rafId = requestAnimationFrame(() => {
         rafId = null;
+        if (finished) return;
         const gridEl = gridRef.current;
         const baseLayout = initialLayoutRef.current;
         if (!gridEl || !baseLayout) return;
@@ -270,74 +279,112 @@ export default function HomeDashboardV2({
         const gridRect = gridEl.getBoundingClientRect();
         const stepX = (gridRect.width + GRID_GAP_PX) / GRID_COLS;
         const stepY = cellSize + GRID_GAP_PX;
+        if (!Number.isFinite(stepX) || stepX <= 0 || !Number.isFinite(stepY) || stepY <= 0) {
+          return;
+        }
 
-        const dx = e.clientX - pointerStartRef.current.x;
-        const dy = e.clientY - pointerStartRef.current.y;
-        setPxDelta({ x: dx, y: dy });
+        const dx = clientX - pointerStartRef.current.x;
+        const dy = clientY - pointerStartRef.current.y;
+
+        const baseRect = initialCardRectRef.current;
+        let left = baseRect.left;
+        let top = baseRect.top;
+        let width = baseRect.width;
+        let height = baseRect.height;
+
+        if (activeOp.type === "drag") {
+          left += dx;
+          top += dy;
+        } else if (activeOp.type === "resize") {
+          const dir = activeOp.direction || "";
+          const minWpx = cellSize;
+          const minHpx = cellSize;
+          if (dir.includes("e")) width = Math.max(minWpx, baseRect.width + dx);
+          if (dir.includes("s")) height = Math.max(minHpx, baseRect.height + dy);
+          if (dir.includes("w")) {
+            const nextW = Math.max(minWpx, baseRect.width - dx);
+            left = baseRect.left + (baseRect.width - nextW);
+            width = nextW;
+          }
+          if (dir.includes("n")) {
+            const nextH = Math.max(minHpx, baseRect.height - dy);
+            top = baseRect.top + (baseRect.height - nextH);
+            height = nextH;
+          }
+        }
+
+        liveRectRef.current = { left, top, width, height };
+        const cardEl = activeCardElRef.current;
+        if (cardEl) {
+          if (activeOp.type === "resize") {
+            cardEl.style.width = `${width}px`;
+            cardEl.style.height = `${height}px`;
+          }
+          cardEl.style.transform = `translate3d(${left}px, ${top}px, 0) scale(0.985)`;
+        }
 
         const cellDeltaX = Math.round(dx / stepX);
         const cellDeltaY = Math.round(dy / stepY);
-
         const orig = baseLayout[activeOp.key];
         if (!orig) return;
 
-        setV2State((curr) => {
-          let nextLayout = curr.layout;
+        let nextLayout = layoutRef.current;
+        if (activeOp.type === "drag") {
+          const targetX = orig.x + cellDeltaX;
+          const targetY = Math.max(1, orig.y + cellDeltaY);
+          nextLayout = resolveDrag(
+            baseLayout,
+            activeOp.key,
+            targetX,
+            targetY,
+            constraintsMap
+          );
+        } else if (activeOp.type === "resize") {
+          const dir = activeOp.direction;
+          const c = constraintsMap[activeOp.key] || DEFAULT_CONSTRAINTS;
+          let nextGeo = { ...orig };
 
-          if (activeOp.type === "drag") {
-            const targetX = orig.x + cellDeltaX;
-            const targetY = Math.max(1, orig.y + cellDeltaY);
-            nextLayout = resolveDrag(
-              baseLayout,
-              activeOp.key,
-              targetX,
-              targetY,
-              constraintsMap
-            );
-          } else if (activeOp.type === "resize") {
-            const dir = activeOp.direction;
-            const c = constraintsMap[activeOp.key] || DEFAULT_CONSTRAINTS;
-            let nextGeo = { ...orig };
-
-            if (dir.includes("e")) {
-              nextGeo.w = orig.w + cellDeltaX;
-            }
-            if (dir.includes("s")) {
-              nextGeo.h = orig.h + cellDeltaY;
-            }
-            if (dir.includes("w")) {
-              const clampedX = Math.max(1, Math.min(orig.x + orig.w - c.minW, orig.x + cellDeltaX));
-              nextGeo.x = clampedX;
-              nextGeo.w = orig.w + (orig.x - clampedX);
-            }
-            if (dir.includes("n")) {
-              const clampedY = Math.max(1, Math.min(orig.y + orig.h - c.minH, orig.y + cellDeltaY));
-              nextGeo.y = clampedY;
-              nextGeo.h = orig.h + (orig.y - clampedY);
-            }
-
-            nextGeo = clampGeo(nextGeo, c);
-            nextLayout = resolveResize(
-              baseLayout,
-              activeOp.key,
-              nextGeo,
-              dir,
-              constraintsMap
-            );
+          if (dir.includes("e")) {
+            nextGeo.w = orig.w + cellDeltaX;
+          }
+          if (dir.includes("s")) {
+            nextGeo.h = orig.h + cellDeltaY;
+          }
+          if (dir.includes("w")) {
+            const clampedX = Math.max(1, Math.min(orig.x + orig.w - c.minW, orig.x + cellDeltaX));
+            nextGeo.x = clampedX;
+            nextGeo.w = orig.w + (orig.x - clampedX);
+          }
+          if (dir.includes("n")) {
+            const clampedY = Math.max(1, Math.min(orig.y + orig.h - c.minH, orig.y + cellDeltaY));
+            nextGeo.y = clampedY;
+            nextGeo.h = orig.h + (orig.y - clampedY);
           }
 
-          if (layoutsEqual(curr.layout, nextLayout)) {
-            return curr;
-          }
+          nextGeo = clampGeo(nextGeo, c);
+          nextLayout = resolveResize(
+            baseLayout,
+            activeOp.key,
+            nextGeo,
+            dir,
+            constraintsMap
+          );
+        }
 
+        if (!layoutsEqual(layoutRef.current, nextLayout)) {
           captureRects();
           soundEngine.playWidgetSnap();
-          return { ...curr, layout: nextLayout };
-        });
+          setV2State((curr) =>
+            layoutsEqual(curr.layout, nextLayout) ? curr : { ...curr, layout: nextLayout }
+          );
+        }
       });
     };
 
     const onPointerUp = () => {
+      if (finished) return;
+      finished = true;
+
       if (rafId) {
         cancelAnimationFrame(rafId);
         rafId = null;
@@ -346,27 +393,33 @@ export default function HomeDashboardV2({
       else soundEngine.playCue("release");
 
       const startLayout = initialLayoutRef.current;
+      const finalLayout = layoutRef.current;
       initialLayoutRef.current = null;
+      activeCardElRef.current = null;
 
-      setV2State((curr) => {
-        if (startLayout && !layoutsEqual(startLayout, curr.layout)) {
-          saveV2Layout(curr.layout);
-          queueMicrotask(() => pushUndoSnapshot(startLayout));
-        }
-        return curr;
-      });
+      if (startLayout && !layoutsEqual(startLayout, finalLayout)) {
+        saveV2Layout(finalLayout);
+        pushUndoSnapshot(startLayout);
+      }
 
       setActiveOp(null);
-      setPxDelta({ x: 0, y: 0 });
+    };
+
+    const onVisibilityChange = () => {
+      if (document.hidden) onPointerUp();
     };
 
     window.addEventListener("pointermove", onPointerMove);
     window.addEventListener("pointerup", onPointerUp);
     window.addEventListener("pointercancel", onPointerUp);
+    window.addEventListener("blur", onPointerUp);
+    document.addEventListener("visibilitychange", onVisibilityChange);
     return () => {
       window.removeEventListener("pointermove", onPointerMove);
       window.removeEventListener("pointerup", onPointerUp);
       window.removeEventListener("pointercancel", onPointerUp);
+      window.removeEventListener("blur", onPointerUp);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
       if (rafId) cancelAnimationFrame(rafId);
     };
   }, [activeOp, cellSize, constraintsMap, captureRects, pushUndoSnapshot]);
@@ -391,10 +444,12 @@ export default function HomeDashboardV2({
     window.addEventListener("pointermove", onMoveCancelCheck);
     window.addEventListener("pointerup", onUpClear);
     window.addEventListener("pointercancel", onUpClear);
+    window.addEventListener("blur", onUpClear);
     return () => {
       window.removeEventListener("pointermove", onMoveCancelCheck);
       window.removeEventListener("pointerup", onUpClear);
       window.removeEventListener("pointercancel", onUpClear);
+      window.removeEventListener("blur", onUpClear);
     };
   }, []);
 
@@ -403,20 +458,22 @@ export default function HomeDashboardV2({
       if (!gridRef.current || !cardEl) return;
       const cardRect = cardEl.getBoundingClientRect();
       const gridRect = gridRef.current.getBoundingClientRect();
-
-      initialLayoutRef.current = cloneLayout(layout);
-      initialCardRectRef.current = {
+      const startRect = {
         left: cardRect.left - gridRect.left,
         top: cardRect.top - gridRect.top,
         width: cardRect.width,
         height: cardRect.height,
       };
+
+      initialLayoutRef.current = cloneLayout(layoutRef.current);
+      initialCardRectRef.current = startRect;
+      liveRectRef.current = { ...startRect };
+      activeCardElRef.current = cardEl;
       pointerStartRef.current = { x: clientX, y: clientY };
-      setPxDelta({ x: 0, y: 0 });
       setActiveOp({ type, key, direction });
       soundEngine.playCue(type === "drag" ? "drag-start" : "press");
     },
-    [layout]
+    []
   );
 
   const handleWidgetPointerDown = (e, key) => {
@@ -677,42 +734,15 @@ export default function HomeDashboardV2({
             };
 
             if (isSelected) {
-              const rect = initialCardRectRef.current;
-              const dir = activeOp.direction || "";
-              const minWpx = cellSize;
-              const minHpx = cellSize;
-
-              let left = rect.left;
-              let top = rect.top;
-              let width = rect.width;
-              let height = rect.height;
-
-              if (activeOp.type === "drag") {
-                left += pxDelta.x;
-                top += pxDelta.y;
-              } else if (activeOp.type === "resize") {
-                if (dir.includes("e")) width = Math.max(minWpx, rect.width + pxDelta.x);
-                if (dir.includes("s")) height = Math.max(minHpx, rect.height + pxDelta.y);
-                if (dir.includes("w")) {
-                  const nextW = Math.max(minWpx, rect.width - pxDelta.x);
-                  left = rect.left + (rect.width - nextW);
-                  width = nextW;
-                }
-                if (dir.includes("n")) {
-                  const nextH = Math.max(minHpx, rect.height - pxDelta.y);
-                  top = rect.top + (rect.height - nextH);
-                  height = nextH;
-                }
-              }
-
+              const rect = liveRectRef.current;
               wrapperStyle = {
                 position: "absolute",
                 zIndex: 40,
                 left: 0,
                 top: 0,
-                width: `${width}px`,
-                height: `${height}px`,
-                transform: `translate3d(${left}px, ${top}px, 0) scale(0.985)`,
+                width: `${rect.width}px`,
+                height: `${rect.height}px`,
+                transform: `translate3d(${rect.left}px, ${rect.top}px, 0) scale(0.985)`,
               };
             }
 

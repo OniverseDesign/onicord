@@ -6,9 +6,11 @@ import SmartAnimatedImage from "../ui/SmartAnimatedImage";
 export default function DiscoverServerCard({
   server,
   isMember = false,
+  isOwnerOrphan = false,
   onJoin,
   onRequestAccess,
   onVisit,
+  onUnannounce,
   busy = false,
 }) {
   const { t } = useTranslation();
@@ -128,6 +130,21 @@ export default function DiscoverServerCard({
 
         {/* 4. Action Button Footer (No horizontal divider) */}
         <div className="pt-1 flex items-center justify-end gap-2 mt-auto">
+          {isOwnerOrphan && onUnannounce && !busy && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                onUnannounce(server);
+              }}
+              title={t("discover.unannounceOrphanTooltip", "Desactivar Discover (eres el propietario)")}
+              className="h-8 px-2.5 rounded-onicord-button text-xs font-semibold bg-onicord-danger/10 hover:bg-onicord-danger/20 text-onicord-danger border border-onicord-danger/30 transition-all flex items-center gap-1 cursor-pointer shrink-0"
+            >
+              <MaterialIcon name="public_off" size={14} />
+              <span>{t("discover.unannounceShortBtn", "Desactivar")}</span>
+            </button>
+          )}
           <div className="shrink-0">
             {busy ? (
               <div className="h-8 px-3 rounded-onicord-button bg-onicord-base text-onicord-muted border border-onicord-island flex items-center gap-1.5 text-xs">

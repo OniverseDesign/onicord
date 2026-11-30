@@ -1,14 +1,5 @@
 @layer components {
   /* 🎛️ BENTO V2 ENGINE & WIDGET SYSTEM STYLES */
-  .bento-v2-dot-grid {
-    background-image: radial-gradient(
-      circle,
-      rgb(var(--onicord-tint-rgb) / 0.16) 1.25px,
-      transparent 1.25px
-    );
-    background-size: 20px 20px;
-  }
-
   .bento-v2-grid-cell {
     background-color: rgb(var(--onicord-tint-rgb) / 0.025);
     border: 1px solid rgb(var(--onicord-tint-rgb) / 0.09);

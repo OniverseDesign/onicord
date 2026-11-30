@@ -313,7 +313,6 @@ export default function RoomView({
     return () => onChannelChange?.(null);
   }, [textChannelId, onChannelChange]);
 
-  const [volumeMenu, setVolumeMenu] = useState(null);
   const [userPopout, setUserPopout] = useState(null);
   const closingPopoutTimerRef = useRef(null);
 
@@ -1701,25 +1700,84 @@ export default function RoomView({
     });
   };
 
-  const handleVoiceUserContextMenu = (e, targetUser) => {
-    e.preventDefault();
-    setContextMenu({
-      type: "voice_user",
-      x: e.clientX,
-      y: e.clientY,
-      title: targetUser.nickname,
-      targetUser,
-    });
-  };
-
   const handleMemberContextMenu = (e, targetUser) => {
     e.preventDefault();
+    e.stopPropagation();
+
+    const targetIds = new Set(
+      [targetUser?.id, targetUser?.userId, targetUser?.peerId].filter(Boolean)
+    );
+    const matchesTarget = (entry) =>
+      Boolean(
+        entry &&
+          ((entry.id && targetIds.has(entry.id)) ||
+            (entry.userId && targetIds.has(entry.userId)) ||
+            (entry.peerId && targetIds.has(entry.peerId)))
+      );
+
+    const memberMatch = Array.isArray(sanitizedMembersList)
+      ? sanitizedMembersList.find(matchesTarget)
+      : null;
+    const voiceMatch = Array.isArray(voiceMembersDisplay)
+      ? voiceMembersDisplay.find(matchesTarget)
+      : null;
+    const peerMatch = Array.isArray(peers)
+      ? peers.find(matchesTarget)
+      : null;
+
+    const enrichedUser = {
+      ...(peerMatch || {}),
+      ...(memberMatch || {}),
+      ...(voiceMatch || {}),
+      ...(targetUser || {}),
+      id:
+        memberMatch?.id ||
+        voiceMatch?.id ||
+        targetUser?.id ||
+        targetUser?.userId ||
+        peerMatch?.userId ||
+        peerMatch?.id ||
+        targetUser?.peerId,
+      userId:
+        memberMatch?.userId ||
+        peerMatch?.userId ||
+        targetUser?.userId ||
+        voiceMatch?.userId ||
+        memberMatch?.id ||
+        targetUser?.id,
+      peerId:
+        voiceMatch?.peerId ||
+        targetUser?.peerId ||
+        peerMatch?.peerId ||
+        memberMatch?.peerId ||
+        null,
+      nickname:
+        memberMatch?.nickname ||
+        voiceMatch?.nickname ||
+        targetUser?.nickname ||
+        peerMatch?.nickname ||
+        t("common.user", "Usuario"),
+      verificationStatus:
+        targetUser?.verificationStatus ||
+        memberMatch?.verificationStatus ||
+        peerMatch?.verificationStatus,
+      isSelf: Boolean(
+        targetUser?.isSelf ||
+          memberMatch?.isSelf ||
+          voiceMatch?.isSelf ||
+          (profile?.id &&
+            (targetUser?.id === profile.id ||
+              targetUser?.userId === profile.id ||
+              memberMatch?.id === profile.id))
+      ),
+    };
+
     setContextMenu({
       type: "member",
       x: e.clientX,
       y: e.clientY,
-      title: targetUser.nickname || t("common.user", "Usuario"),
-      targetUser,
+      title: enrichedUser.nickname || t("common.user", "Usuario"),
+      targetUser: enrichedUser,
     });
   };
 
@@ -1742,7 +1800,7 @@ export default function RoomView({
         serverFlame={serverFlame}
         getChannelUnreadCount={getChannelUnreadCount}
         handleChannelContextMenu={handleChannelContextMenu}
-        handleVoiceUserContextMenu={handleVoiceUserContextMenu}
+        handleMemberContextMenu={handleMemberContextMenu}
         setShowSettings={setShowSettings}
         activeStreamUserIdRef={activeStreamUserIdRef}
         setActiveStreamUserId={setActiveStreamUserId}
@@ -2085,7 +2143,6 @@ export default function RoomView({
         sanitizedMembersList={sanitizedMembersList}
         voiceMembersDisplay={voiceMembersDisplay}
         voice={voice}
-        handleVoiceUserContextMenu={handleVoiceUserContextMenu}
         handleMemberContextMenu={handleMemberContextMenu}
         handleUserClick={handleUserClick}
         profile={profile}
@@ -2097,8 +2154,6 @@ export default function RoomView({
 
       {/* Modales, Menús Contextuales y Popouts */}
       <RoomOverlays
-        volumeMenu={volumeMenu}
-        setVolumeMenu={setVolumeMenu}
         voice={voice}
         userPopout={userPopout}
         handleCloseUserPopout={handleCloseUserPopout}

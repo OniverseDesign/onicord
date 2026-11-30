@@ -65,6 +65,10 @@ export function loadV2State(configs = []) {
 
   configs.forEach((cfg) => {
     if (hiddenSet.has(cfg.id)) return;
+    if (!sourceLayout[cfg.id] && cfg.defaultHidden) {
+      hiddenSet.add(cfg.id);
+      return;
+    }
     const candidate = sourceLayout[cfg.id] || cfg.defaultGeo || DEFAULT_V2_LAYOUT[cfg.id];
     if (candidate) {
       layout[cfg.id] = clampGeo(candidate, constraintsMap[cfg.id]);

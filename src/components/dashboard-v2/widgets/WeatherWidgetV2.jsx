@@ -168,10 +168,19 @@ export default function WeatherWidgetV2() {
     const iconEl = compactIconRef.current;
     if (!body || !textEl || !iconEl) return;
 
-    const fitCompactLayout = () => {
+    let rafId = null;
+    let lastW = 0;
+    let lastH = 0;
+
+    const fitCompactLayout = (force = false) => {
       const availW = body.clientWidth;
       const availH = body.clientHeight;
       if (availW <= 0 || availH <= 0) return;
+      if (!force && Math.abs(availW - lastW) < 2 && Math.abs(availH - lastH) < 2) {
+        return;
+      }
+      lastW = availW;
+      lastH = availH;
 
       let iconPx = Math.round(Math.max(22, Math.min(availW * 0.24, availH * 0.36, 68)));
       iconEl.style.fontSize = `${iconPx}px`;
@@ -204,10 +213,19 @@ export default function WeatherWidgetV2() {
       }
     };
 
-    fitCompactLayout();
-    const obs = new ResizeObserver(fitCompactLayout);
+    fitCompactLayout(true);
+    const obs = new ResizeObserver(() => {
+      if (rafId) cancelAnimationFrame(rafId);
+      rafId = requestAnimationFrame(() => {
+        rafId = null;
+        fitCompactLayout(false);
+      });
+    });
     obs.observe(body);
-    return () => obs.disconnect();
+    return () => {
+      if (rafId) cancelAnimationFrame(rafId);
+      obs.disconnect();
+    };
   }, [sizeMode, editing, weather?.temperature, weather?.city, conditionText, i18n.language]);
 
   const searchButton = (

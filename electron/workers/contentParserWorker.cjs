@@ -133,11 +133,13 @@ function parseJsonFeed({ jsonStr }) {
         description: cleanText(d.selftext || d.title),
         pubDate: d.created_utc ? new Date(d.created_utc * 1000).toISOString() : null,
         image:
-          d.thumbnail && d.thumbnail.startsWith("http")
-            ? d.thumbnail
-            : d.url_overridden_by_dest?.match(/\.(jpe?g|png|webp|gif)$/i)
+          d.preview?.images?.[0]?.source?.url?.startsWith("http")
+            ? d.preview.images[0].source.url
+            : d.url_overridden_by_dest?.match(/\.(jpe?g|png|webp|gif)(?:\?.*)?$/i)
               ? d.url_overridden_by_dest
-              : null,
+              : d.thumbnail && d.thumbnail.startsWith("http")
+                ? d.thumbnail
+                : null,
         author: d.author ? `u/${d.author}` : null,
       });
     }

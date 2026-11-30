@@ -15,6 +15,12 @@ import {
 } from "./whiteboardConstants";
 import { ANCHOR_SIDES, getAnchorPos } from "./whiteboardGeometry";
 import { buildSmartConnectorPath } from "./connectorRouting";
+import {
+  sanitizeWhiteboardHtml,
+  toggleRichTextBullets,
+  applyInlineSpanFormat,
+  toggleSelectionBulletsInEditor,
+} from "./whiteboardRichText";
 import { useWhiteboardSync } from "./useWhiteboardSync";
 import { useWhiteboardShortcuts } from "./useWhiteboardShortcuts";
 import { normalizeKeybindings } from "../../lib/defaultKeybindings";
@@ -67,6 +73,20 @@ export default function WhiteboardStage({
   const [contextColorOpen, setContextColorOpen] = useState(false);
   const [contextShapeOpen, setContextShapeOpen] = useState(false);
   const [contextAlignOpen, setContextAlignOpen] = useState(false);
+  const [contextSizeOpen, setContextSizeOpen] = useState(false);
+  const [contextWeightOpen, setContextWeightOpen] = useState(false);
+  const [contextTextAlignOpen, setContextTextAlignOpen] = useState(false);
+  const activeEditorRef = useRef(null);
+  const savedRangeRef = useRef(null);
+  const [activeInlineFormats, setActiveInlineFormats] = useState({
+    bold: false,
+    italic: false,
+    strike: false,
+    bullet: false,
+    hasSelection: false,
+    inlineSizeToken: null,
+    inlineWeight: null,
+  });
 
   // Interaction refs
   const spacePressed = useRef(false);
@@ -114,6 +134,58 @@ export default function WhiteboardStage({
   useEffect(() => {
     emitWbEvent({ type: "editing-element", elementId: editingId || null });
   }, [editingId, emitWbEvent]);
+
+  const refreshInlineFormats = useCallback(() => {
+    const editor = activeEditorRef.current;
+    if (!editingId || !editor) {
+      savedRangeRef.current = null;
+      setActiveInlineFormats({
+        bold: false,
+        italic: false,
+        strike: false,
+        bullet: false,
+        hasSelection: false,
+        inlineSizeToken: null,
+        inlineWeight: null,
+      });
+      return;
+    }
+    const sel = window.getSelection();
+    const inside =
+      sel &&
+      sel.rangeCount > 0 &&
+      editor.contains(sel.anchorNode) &&
+      editor.contains(sel.focusNode);
+    if (!inside) return;
+
+    const range = sel.getRangeAt(0);
+    savedRangeRef.current = range.cloneRange();
+    const anchorEl =
+      sel.anchorNode?.nodeType === 1
+        ? sel.anchorNode
+        : sel.anchorNode?.parentElement;
+    const inlineSizeToken = anchorEl?.closest?.("span[data-fs]")?.getAttribute("data-fs") || null;
+    const inlineWeightRaw = anchorEl?.closest?.("span[data-fw]")?.getAttribute("data-fw") || null;
+
+    setActiveInlineFormats({
+      bold: Boolean(document.queryCommandState?.("bold")),
+      italic: Boolean(document.queryCommandState?.("italic")),
+      strike: Boolean(document.queryCommandState?.("strikeThrough")),
+      bullet: Boolean(document.queryCommandState?.("insertUnorderedList")),
+      hasSelection: !sel.isCollapsed,
+      inlineSizeToken,
+      inlineWeight: inlineWeightRaw ? Number(inlineWeightRaw) : null,
+    });
+  }, [editingId]);
+
+  useEffect(() => {
+    if (!editingId) {
+      refreshInlineFormats();
+      return;
+    }
+    document.addEventListener("selectionchange", refreshInlineFormats);
+    return () => document.removeEventListener("selectionchange", refreshInlineFormats);
+  }, [editingId, refreshInlineFormats]);
 
   // Observe container size
   useEffect(() => {
@@ -429,7 +501,10 @@ export default function WhiteboardStage({
     setContextColorOpen(false);
     setContextShapeOpen(false);
     setContextAlignOpen(false);
-    if (editingId) setEditingId(null);
+    setContextSizeOpen(false);
+    setContextWeightOpen(false);
+    setContextTextAlignOpen(false);
+    if (editingId) handleFinishEdit();
 
     const rect = containerRef.current?.getBoundingClientRect();
     if (!rect) return;
@@ -1135,6 +1210,185 @@ export default function WhiteboardStage({
     emitWbEvent({ type: "op:upsert", element: updatedEl });
   };
 
+  const handleRichTextChange = (id, newText, newRichText) => {
+    const current = elementsMapRef.current.get(id);
+    if (!current || current.locked) return;
+    const updatedEl = {
+      ...current,
+      text: newText,
+      richText: newRichText,
+      updatedAt: Date.now(),
+      updatedBy: myId,
+    };
+    setElementsMap((prev) => {
+      const next = new Map(prev);
+      next.set(id, updatedEl);
+      saveToStorage(next);
+      return next;
+    });
+    emitWbEvent({ type: "op:upsert", element: updatedEl });
+  };
+
+  const syncActiveEditorHtml = useCallback(() => {
+    const editor = activeEditorRef.current;
+    if (!editingId || !editor) return;
+    const cleanHtml = sanitizeWhiteboardHtml(editor.innerHTML);
+    const plain = (editor.innerText || "").replace(/\r\n/g, "\n").replace(/\n$/, "");
+    handleRichTextChange(editingId, plain, cleanHtml);
+    refreshInlineFormats();
+  }, [editingId, refreshInlineFormats]);
+
+  const restoreSavedRangeIfNeeded = useCallback(() => {
+    const editor = activeEditorRef.current;
+    if (!editingId || !editor) return { hasInlineEditor: false, hasInlineRange: false };
+    const sel = window.getSelection();
+    const currentlyInside =
+      sel &&
+      sel.rangeCount > 0 &&
+      editor.contains(sel.anchorNode) &&
+      editor.contains(sel.focusNode);
+
+    if (!currentlyInside && savedRangeRef.current) {
+      const sr = savedRangeRef.current;
+      if (editor.contains(sr.startContainer) && editor.contains(sr.endContainer)) {
+        editor.focus();
+        if (sel) {
+          sel.removeAllRanges();
+          sel.addRange(sr);
+        }
+      }
+    }
+
+    const activeSel = window.getSelection();
+    const hasInlineEditor = Boolean(
+      activeSel &&
+        activeSel.rangeCount > 0 &&
+        editor.contains(activeSel.anchorNode)
+    );
+    return {
+      hasInlineEditor,
+      hasInlineRange: hasInlineEditor && !activeSel.isCollapsed,
+    };
+  }, [editingId]);
+
+  const handleApplyTextFormat = useCallback(
+    (cmd, value) => {
+      const textItems = selectedElements.filter(
+        (el) => !el.locked && (el.type === "text" || el.type === "sticky" || el.type === "shape")
+      );
+      if (textItems.length === 0) return;
+
+      const { hasInlineEditor, hasInlineRange } = restoreSavedRangeIfNeeded();
+      const editor = activeEditorRef.current;
+
+      if (cmd === "size" && value) {
+        if (hasInlineRange && applyInlineSpanFormat(editor, "data-fs", value.id)) {
+          syncActiveEditorHtml();
+          return;
+        }
+        upsertBatch(
+          textItems.map((el) => ({
+            ...el,
+            style: {
+              ...el.style,
+              fontSizeToken: value.id,
+              fontSize: value.fontSize,
+            },
+          }))
+        );
+        return;
+      }
+
+      if (cmd === "align" && value) {
+        upsertBatch(
+          textItems.map((el) => ({
+            ...el,
+            style: { ...el.style, textAlign: value },
+          }))
+        );
+        return;
+      }
+
+      if (cmd === "weight") {
+        if (hasInlineRange && applyInlineSpanFormat(editor, "data-fw", String(value))) {
+          syncActiveEditorHtml();
+          return;
+        }
+        upsertBatch(
+          textItems.map((el) => ({
+            ...el,
+            style: { ...el.style, fontWeight: value },
+          }))
+        );
+        return;
+      }
+
+      if (cmd === "bold") {
+        if (hasInlineRange) {
+          document.execCommand("bold");
+          syncActiveEditorHtml();
+        } else {
+          const curW = textItems[0]?.style?.fontWeight ?? (textItems[0]?.type === "sticky" ? 400 : 600);
+          const nextW = curW >= 700 ? 400 : 700;
+          upsertBatch(
+            textItems.map((el) => ({
+              ...el,
+              style: { ...el.style, fontWeight: nextW },
+            }))
+          );
+        }
+        return;
+      }
+
+      if (cmd === "italic") {
+        if (hasInlineRange) {
+          document.execCommand("italic");
+          syncActiveEditorHtml();
+        } else {
+          const nextItalic = textItems[0]?.style?.fontStyle === "italic" ? "normal" : "italic";
+          upsertBatch(
+            textItems.map((el) => ({
+              ...el,
+              style: { ...el.style, fontStyle: nextItalic },
+            }))
+          );
+        }
+        return;
+      }
+
+      if (cmd === "strike") {
+        if (hasInlineRange) {
+          document.execCommand("strikeThrough");
+          syncActiveEditorHtml();
+        } else {
+          const nextStrike =
+            textItems[0]?.style?.textDecoration === "line-through" ? "none" : "line-through";
+          upsertBatch(
+            textItems.map((el) => ({
+              ...el,
+              style: { ...el.style, textDecoration: nextStrike },
+            }))
+          );
+        }
+        return;
+      }
+
+      if (cmd === "bullet") {
+        if (hasInlineEditor && toggleSelectionBulletsInEditor(editor)) {
+          syncActiveEditorHtml();
+        } else {
+          upsertBatch(
+            textItems.map((el) => {
+              const toggled = toggleRichTextBullets(el);
+              return { ...el, ...toggled };
+            })
+          );
+        }
+      }
+    },
+    [selectedElements, restoreSavedRangeIfNeeded, upsertBatch, syncActiveEditorHtml]
+  );
+
   const handleTableCellChange = (id, rIdx, cIdx, val) => {
     const current = elementsMapRef.current.get(id);
     if (!current || current.locked) return;
@@ -1302,7 +1556,13 @@ export default function WhiteboardStage({
 
   const contextBarPos = useMemo(() => {
     if (selectedElements.length === 0) return null;
-    if (selectedElements.length === 1 && editingId === selectedElements[0].id) return null;
+    if (
+      selectedElements.length === 1 &&
+      editingId === selectedElements[0].id &&
+      selectedElements[0].type === "section"
+    ) {
+      return null;
+    }
     let minX = Infinity, minY = Infinity, maxX = -Infinity;
     let hasBox = false;
     for (const el of selectedElements) {
@@ -1331,6 +1591,9 @@ export default function WhiteboardStage({
       allShapes: selectedElements.every((el) => el.type === "shape"),
       allConnectors: selectedElements.every((el) => el.type === "connector"),
       allStrokes: selectedElements.every((el) => el.type === "stroke"),
+      allTextCapable: selectedElements.every(
+        (el) => el.type === "text" || el.type === "sticky" || el.type === "shape"
+      ),
       allColorable: selectedElements.every(
         (el) =>
           el.type === "shape" ||
@@ -1625,9 +1888,12 @@ export default function WhiteboardStage({
               editingBy={remoteEditing[el.id] || null}
               canEdit={canEdit}
               autoDownload={profile?.general?.autoDownloadFiles ?? true}
+              activeEditorRef={editingId === el.id ? activeEditorRef : undefined}
               onPointerDown={handleElementPointerDown}
               onDoubleClick={handleElementDoubleClick}
               onTextChange={handleElementTextChange}
+              onRichTextChange={handleRichTextChange}
+              onEditorSelectionChange={refreshInlineFormats}
               onTableCellChange={handleTableCellChange}
               onFinishEdit={handleFinishEdit}
               onResizeStart={handleResizeStart}
@@ -1700,6 +1966,15 @@ export default function WhiteboardStage({
         setContextColorOpen={setContextColorOpen}
         contextAlignOpen={contextAlignOpen}
         setContextAlignOpen={setContextAlignOpen}
+        contextSizeOpen={contextSizeOpen}
+        setContextSizeOpen={setContextSizeOpen}
+        contextWeightOpen={contextWeightOpen}
+        setContextWeightOpen={setContextWeightOpen}
+        contextTextAlignOpen={contextTextAlignOpen}
+        setContextTextAlignOpen={setContextTextAlignOpen}
+        isEditing={Boolean(editingId)}
+        activeInlineFormats={activeInlineFormats}
+        onApplyTextFormat={handleApplyTextFormat}
         upsertBatch={upsertBatch}
         onModifyTable={handleModifyTable}
         onBringToFront={bringToFrontSelected}

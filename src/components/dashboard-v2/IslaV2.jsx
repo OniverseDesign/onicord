@@ -3,22 +3,47 @@ import { useTranslation } from "react-i18next";
 import MaterialIcon from "../icons/MaterialIcon";
 import Tooltip from "../ui/Tooltip";
 import { cn } from "../../lib/cn";
-import { computeSizeMode, isDarkSurfaceId } from "../../lib/bento-v2/bentoTypes";
+import {
+  computeSizeMode,
+  getDuotoneCssVar,
+  isDarkSurfaceId,
+} from "../../lib/bento-v2/bentoTypes";
 import { WidgetLayoutProvider } from "./WidgetLayoutContext";
 import WidgetStylePopover from "./WidgetStylePopover";
 
 const SURFACE_CLASS_MAP = {
   dark: "bg-onicord-base text-onicord-text border-onicord-border-island",
+  obsidian: "bg-onicord-dark text-onicord-text border-onicord-border-strong",
   accent: "bg-onicord-accent text-onicord-on-accent border-transparent",
+  rosewater: "bg-onicord-rosewater text-onicord-dark border-transparent",
+  flamingo: "bg-onicord-flamingo text-onicord-dark border-transparent",
   pink: "bg-onicord-pink text-onicord-dark border-transparent",
-  sky: "bg-onicord-sky text-onicord-dark border-transparent",
-  sapphire: "bg-onicord-sapphire text-onicord-dark border-transparent",
-  success: "bg-onicord-success text-onicord-dark border-transparent",
+  mauve: "bg-onicord-mauve text-onicord-dark border-transparent",
+  red: "bg-onicord-red text-onicord-dark border-transparent",
+  maroon: "bg-onicord-maroon text-onicord-dark border-transparent",
   peach: "bg-onicord-peach text-onicord-dark border-transparent",
   yellow: "bg-onicord-yellow text-onicord-dark border-transparent",
-  mauve: "bg-onicord-mauve text-onicord-dark border-transparent",
+  success: "bg-onicord-success text-onicord-dark border-transparent",
   teal: "bg-onicord-teal text-onicord-dark border-transparent",
-  rosewater: "bg-onicord-rosewater text-onicord-dark border-transparent",
+  sky: "bg-onicord-sky text-onicord-dark border-transparent",
+  sapphire: "bg-onicord-sapphire text-onicord-dark border-transparent",
+  blue: "bg-onicord-blue text-onicord-dark border-transparent",
+
+  // Duotone: Catppuccin Mocha Crust black surface + Mocha accent ink & borders
+  "duo-accent": "bg-onicord-dark text-onicord-accent border-onicord-accent/50",
+  "duo-rosewater": "bg-onicord-dark text-onicord-rosewater border-onicord-rosewater/50",
+  "duo-flamingo": "bg-onicord-dark text-onicord-flamingo border-onicord-flamingo/50",
+  "duo-pink": "bg-onicord-dark text-onicord-pink border-onicord-pink/50",
+  "duo-mauve": "bg-onicord-dark text-onicord-mauve border-onicord-mauve/50",
+  "duo-red": "bg-onicord-dark text-onicord-red border-onicord-red/50",
+  "duo-maroon": "bg-onicord-dark text-onicord-maroon border-onicord-maroon/50",
+  "duo-peach": "bg-onicord-dark text-onicord-peach border-onicord-peach/50",
+  "duo-yellow": "bg-onicord-dark text-onicord-yellow border-onicord-yellow/50",
+  "duo-success": "bg-onicord-dark text-onicord-success border-onicord-success/50",
+  "duo-teal": "bg-onicord-dark text-onicord-teal border-onicord-teal/50",
+  "duo-sky": "bg-onicord-dark text-onicord-sky border-onicord-sky/50",
+  "duo-sapphire": "bg-onicord-dark text-onicord-sapphire border-onicord-sapphire/50",
+  "duo-blue": "bg-onicord-dark text-onicord-blue border-onicord-blue/50",
 };
 
 function getSurfacePillVars(surface) {
@@ -27,6 +52,24 @@ function getSurfacePillVars(surface) {
       "--widget-pill-bg": "rgb(var(--onicord-bg-mantle))",
       "--widget-pill-fg": "var(--onicord-text)",
       "--widget-pill-border": "var(--onicord-border-strong)",
+    };
+  }
+  if (surface === "obsidian") {
+    return {
+      "--widget-pill-bg": "rgb(var(--onicord-bg-base))",
+      "--widget-pill-fg": "var(--onicord-text)",
+      "--widget-pill-border": "var(--onicord-border-strong)",
+    };
+  }
+  const duoVar = getDuotoneCssVar(surface);
+  if (duoVar) {
+    return {
+      "--widget-pill-bg": "rgb(var(--onicord-bg-base))",
+      "--widget-pill-fg": `rgb(var(${duoVar}))`,
+      "--widget-pill-border": `rgb(var(${duoVar}) / 0.35)`,
+      "--onicord-accent-rgb": `var(${duoVar})`,
+      "--onicord-accent": `rgb(var(${duoVar}))`,
+      "--onicord-on-accent": "var(--onicord-text-dark)",
     };
   }
   if (surface === "accent") {
@@ -201,7 +244,7 @@ export default function IslaV2({
         ...pillVars,
       }}
       className={cn(
-        "relative w-full h-full rounded-onicord-outer border overflow-hidden flex flex-col select-none transition-colors duration-normal",
+        "relative w-full h-full rounded-onicord-outer border-2 overflow-hidden flex flex-col select-none transition-colors duration-normal",
         surfaceClasses,
         isCustomizing && "cursor-grab active:cursor-grabbing",
         isDragging && "shadow-2xl ring-2 ring-onicord-accent/70",

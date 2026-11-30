@@ -1,31 +1,96 @@
 import { buildSmartConnectorPath } from "./connectorRouting";
 import { getMediaUrl } from "../../lib/media";
+import { resolveWbTextSize } from "./whiteboardConstants";
+import { parseRichTextToStyledLines } from "./whiteboardRichText";
 
-function drawWrappedText(ctx, text, x, y, maxWidth, lineHeight, align = "left", baseline = "top") {
-  if (!text) return;
-  ctx.textAlign = align;
-  ctx.textBaseline = baseline;
-  const paragraphs = String(text).split("\n");
-  const lines = [];
-  for (const para of paragraphs) {
-    const words = para.split(" ");
-    let current = "";
-    for (const word of words) {
-      const test = current ? `${current} ${word}` : word;
-      if (ctx.measureText(test).width > maxWidth && current) {
-        lines.push(current);
-        current = word;
-      } else {
-        current = test;
+function drawRichTextCanvas(ctx, el, box, fallbackSizeId, defaultAlign, defaultWeight) {
+  const styledLines = parseRichTextToStyledLines(el);
+  if (!styledLines || styledLines.length === 0) return;
+
+  const sizeToken = resolveWbTextSize(el.style, fallbackSizeId);
+  const defaultFontSize = sizeToken.fontSize;
+  const defaultLineHeight = sizeToken.lineHeight;
+  const baseWeight = el.style?.fontWeight ?? defaultWeight;
+  const align = el.style?.textAlign || defaultAlign;
+
+  const setFont = (run) => {
+    const weight = run.fontWeight ?? (run.bold ? 700 : baseWeight);
+    const style = run.italic ? "italic" : "normal";
+    const fs = run.fontSize || defaultFontSize;
+    ctx.font = `${style} ${weight} ${fs}px sans-serif`;
+  };
+
+  // Word-wrap each rich paragraph into visual lines of runs
+  const wrappedLines = [];
+  for (const para of styledLines) {
+    const prefix = para.isBullet ? "• " : "";
+    const tokens = [];
+    if (prefix) {
+      tokens.push({ text: prefix, bold: false, italic: false, strike: false, fontSize: null, lineHeight: null, fontWeight: null });
+    }
+    for (const run of para.runs) {
+      const parts = run.text.split(/(\s+)/);
+      for (const p of parts) {
+        if (p) tokens.push({ ...run, text: p });
       }
     }
-    lines.push(current);
+    if (tokens.length === 0) {
+      wrappedLines.push([]);
+      continue;
+    }
+
+    let currentLine = [];
+    let currentWidth = 0;
+    for (const tok of tokens) {
+      setFont(tok);
+      const tokW = ctx.measureText(tok.text).width;
+      if (currentWidth + tokW > box.w && currentLine.length > 0 && tok.text.trim() !== "") {
+        wrappedLines.push(currentLine);
+        currentLine = para.isBullet ? [{ text: "  ", bold: false, italic: false, strike: false, fontSize: null, lineHeight: null, fontWeight: null }] : [];
+        currentWidth = para.isBullet ? ctx.measureText("  ").width : 0;
+      }
+      if (currentLine.length === 0 && tok.text.trim() === "") continue;
+      currentLine.push({ ...tok, width: tokW });
+      currentWidth += tokW;
+    }
+    wrappedLines.push(currentLine);
   }
-  const totalH = lines.length * lineHeight;
-  let startY = baseline === "middle" ? y - totalH / 2 + lineHeight / 2 : y;
-  for (const line of lines) {
-    ctx.fillText(line, x, startY);
-    startY += lineHeight;
+
+  const getLineHeight = (lineRuns) =>
+    lineRuns.reduce((maxLh, r) => Math.max(maxLh, r.lineHeight || defaultLineHeight), defaultLineHeight);
+
+  const totalH = wrappedLines.reduce((sum, lr) => sum + getLineHeight(lr), 0);
+  let y = box.vAlign === "middle" ? box.y + (box.h - totalH) / 2 : box.y;
+  ctx.textBaseline = "top";
+  ctx.textAlign = "left";
+
+  for (const lineRuns of wrappedLines) {
+    const lh = getLineHeight(lineRuns);
+    if (y + lh > box.y + box.h + 4 && box.clip) break;
+    const lineWidth = lineRuns.reduce((sum, r) => sum + (r.width || 0), 0);
+    let x = box.x;
+    if (align === "center") x = box.x + (box.w - lineWidth) / 2;
+    else if (align === "right") x = box.x + box.w - lineWidth;
+
+    for (const run of lineRuns) {
+      setFont(run);
+      const fs = run.fontSize || defaultFontSize;
+      const w = run.width ?? ctx.measureText(run.text).width;
+      const yOffset = (lh - fs) * 0.5;
+      ctx.fillText(run.text, x, y + yOffset);
+      if (run.strike && run.text.trim()) {
+        ctx.save();
+        ctx.strokeStyle = ctx.fillStyle;
+        ctx.lineWidth = Math.max(1, fs / 12);
+        ctx.beginPath();
+        ctx.moveTo(x, y + yOffset + fs * 0.56);
+        ctx.lineTo(x + w, y + yOffset + fs * 0.56);
+        ctx.stroke();
+        ctx.restore();
+      }
+      x += w;
+    }
+    y += lh;
   }
 }
 
@@ -245,8 +310,14 @@ export async function exportElementsToPng({
       ctx.stroke();
       const isDark = el.style?.fill === "#27272A";
       ctx.fillStyle = isDark ? "#F4F4F5" : "#18181B";
-      ctx.font = "500 14px sans-serif";
-      drawWrappedText(ctx, el.text || "", x + 12, y + 12, w - 24, 18, "left", "top");
+      drawRichTextCanvas(
+        ctx,
+        el,
+        { x: x + 12, y: y + 12, w: w - 24, h: h - 32, vAlign: "top", clip: true },
+        "sm",
+        "left",
+        400
+      );
       if (el.authorName) {
         ctx.globalAlpha = 0.5;
         ctx.font = "600 10px sans-serif";
@@ -297,16 +368,28 @@ export async function exportElementsToPng({
         ctx.stroke();
       }
       ctx.setLineDash([]);
-      if (el.text) {
+      if (el.text || el.richText) {
         const isDark = fill === "#27272A";
         ctx.fillStyle = isDark ? "#F4F4F5" : "#18181B";
-        ctx.font = "600 14px sans-serif";
-        drawWrappedText(ctx, el.text, x + w / 2, y + h / 2, w - 24, 18, "center", "middle");
+        drawRichTextCanvas(
+          ctx,
+          el,
+          { x: x + 12, y: y + 12, w: w - 24, h: h - 24, vAlign: "middle", clip: true },
+          "sm",
+          "center",
+          600
+        );
       }
     } else if (el.type === "text") {
       ctx.fillStyle = el.style?.color || "#F4F4F5";
-      ctx.font = `600 ${el.style?.fontSize || 18}px sans-serif`;
-      drawWrappedText(ctx, el.text || "", x + 4, y + 4, w - 8, 22, "left", "top");
+      drawRichTextCanvas(
+        ctx,
+        el,
+        { x: x + 4, y: y + 4, w: w - 8, h: h - 8, vAlign: "top", clip: false },
+        "lg",
+        "left",
+        600
+      );
     } else if (el.type === "stamp") {
       const fz = Math.max(20, Math.round(Math.min(w, h) * 0.72));
       ctx.font = `${fz}px sans-serif`;

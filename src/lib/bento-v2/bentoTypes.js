@@ -9,22 +9,62 @@ export const DEFAULT_CONSTRAINTS = {
   maxH: 8,
 };
 
-export const SURFACE_OPTIONS = [
-  { id: "dark", label: "Obsidian", swatchClass: "bg-onicord-base border-onicord-border-strong", isDarkSurface: true },
-  { id: "accent", label: "Accent", swatchClass: "bg-onicord-accent", isDarkSurface: false },
-  { id: "pink", label: "Pink", swatchClass: "bg-onicord-pink", isDarkSurface: false },
-  { id: "sky", label: "Sky", swatchClass: "bg-onicord-sky", isDarkSurface: false },
-  { id: "sapphire", label: "Sapphire", swatchClass: "bg-onicord-sapphire", isDarkSurface: false },
-  { id: "success", label: "Green", swatchClass: "bg-onicord-success", isDarkSurface: false },
-  { id: "peach", label: "Peach", swatchClass: "bg-onicord-peach", isDarkSurface: false },
-  { id: "yellow", label: "Yellow", swatchClass: "bg-onicord-yellow", isDarkSurface: false },
-  { id: "mauve", label: "Mauve", swatchClass: "bg-onicord-mauve", isDarkSurface: false },
-  { id: "teal", label: "Teal", swatchClass: "bg-onicord-teal", isDarkSurface: false },
-  { id: "rosewater", label: "Rosewater", swatchClass: "bg-onicord-rosewater", isDarkSurface: false },
+const MOCHA_ACCENTS = [
+  { token: "accent", label: "Accent", cssVar: "--onicord-accent-rgb" },
+  { token: "rosewater", label: "Rosewater", cssVar: "--onicord-rosewater" },
+  { token: "flamingo", label: "Flamingo", cssVar: "--onicord-flamingo" },
+  { token: "pink", label: "Pink", cssVar: "--onicord-pink" },
+  { token: "mauve", label: "Mauve", cssVar: "--onicord-mauve" },
+  { token: "red", label: "Red", cssVar: "--onicord-red" },
+  { token: "maroon", label: "Maroon", cssVar: "--onicord-maroon" },
+  { token: "peach", label: "Peach", cssVar: "--onicord-peach" },
+  { token: "yellow", label: "Yellow", cssVar: "--onicord-yellow" },
+  { token: "success", label: "Green", cssVar: "--onicord-success" },
+  { token: "teal", label: "Teal", cssVar: "--onicord-teal" },
+  { token: "sky", label: "Sky", cssVar: "--onicord-sky" },
+  { token: "sapphire", label: "Sapphire", cssVar: "--onicord-sapphire" },
+  { token: "blue", label: "Blue", cssVar: "--onicord-blue" },
 ];
 
+export const SOLID_SURFACE_OPTIONS = [
+  { id: "dark", label: "Mocha Base", swatchClass: "bg-onicord-base border-onicord-border-strong", isDarkSurface: true, group: "solid" },
+  { id: "obsidian", label: "Mocha Crust", swatchClass: "bg-onicord-dark border-onicord-border-strong", isDarkSurface: true, group: "solid" },
+  ...MOCHA_ACCENTS.map((c) => ({
+    id: c.token,
+    label: c.label,
+    swatchClass: `bg-onicord-${c.token}`,
+    isDarkSurface: false,
+    group: "solid",
+  })),
+];
+
+export const DUOTONE_SURFACE_OPTIONS = MOCHA_ACCENTS.map((c) => ({
+  id: `duo-${c.token}`,
+  label: `${c.label} · Duotone`,
+  accentToken: c.token,
+  cssVar: c.cssVar,
+  isDarkSurface: true,
+  isDuotone: true,
+  group: "duotone",
+}));
+
+export const SURFACE_OPTIONS = [...SOLID_SURFACE_OPTIONS, ...DUOTONE_SURFACE_OPTIONS];
+
+const DUOTONE_CSS_VAR_MAP = Object.fromEntries(
+  DUOTONE_SURFACE_OPTIONS.map((opt) => [opt.id, opt.cssVar])
+);
+
+export function getDuotoneCssVar(surfaceId) {
+  return DUOTONE_CSS_VAR_MAP[surfaceId] || null;
+}
+
 export function isDarkSurfaceId(surfaceId) {
-  return !surfaceId || surfaceId === "dark";
+  return (
+    !surfaceId ||
+    surfaceId === "dark" ||
+    surfaceId === "obsidian" ||
+    surfaceId.startsWith("duo-")
+  );
 }
 
 export function clampGeo(geo, constraints = DEFAULT_CONSTRAINTS) {
@@ -33,10 +73,15 @@ export function clampGeo(geo, constraints = DEFAULT_CONSTRAINTS) {
   const maxW = Math.max(minW, Math.min(GRID_COLS, constraints?.maxW ?? DEFAULT_CONSTRAINTS.maxW));
   const maxH = Math.max(minH, constraints?.maxH ?? DEFAULT_CONSTRAINTS.maxH);
 
-  const w = Math.round(Math.max(minW, Math.min(maxW, geo?.w ?? minW)));
-  const h = Math.round(Math.max(minH, Math.min(maxH, geo?.h ?? minH)));
-  const x = Math.round(Math.max(1, Math.min(GRID_COLS - w + 1, geo?.x ?? 1)));
-  const y = Math.round(Math.max(1, geo?.y ?? 1));
+  const rawW = Number(geo?.w);
+  const rawH = Number(geo?.h);
+  const rawX = Number(geo?.x);
+  const rawY = Number(geo?.y);
+
+  const w = Math.round(Math.max(minW, Math.min(maxW, Number.isFinite(rawW) ? rawW : minW)));
+  const h = Math.round(Math.max(minH, Math.min(maxH, Number.isFinite(rawH) ? rawH : minH)));
+  const x = Math.round(Math.max(1, Math.min(GRID_COLS - w + 1, Number.isFinite(rawX) ? rawX : 1)));
+  const y = Math.round(Math.max(1, Math.min(200, Number.isFinite(rawY) ? rawY : 1)));
 
   return { x, y, w, h };
 }

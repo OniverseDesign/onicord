@@ -95,7 +95,9 @@ export default function FilesWidgetV2({ recentFiles = [], profile }) {
     return (
       <WidgetShell>
         <div className="flex-1 flex flex-col justify-between min-h-0">
-          <span className="bento-v2-label-micro bento-v2-ink-muted">P2P</span>
+          <span className="bento-v2-label-micro bento-v2-ink-muted">
+            {t("widgets.files.p2pShort", "P2P")}
+          </span>
           <HeroMetric
             value={total}
             sublabel={`↑${sentFiles.length} · ↓${receivedFiles.length}`}

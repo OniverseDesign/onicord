@@ -174,33 +174,35 @@ export default function HoraWidgetV2({ isActive = true }) {
   if (sizeMode === "strip") {
     return (
       <WidgetShell title={t("widgets.clock.title", "Hora")} headerRight={styleChip}>
-        <div className="flex-1 flex items-center justify-between gap-4 min-h-0">
-          <div className="flex items-baseline gap-2 min-w-0">
-            {clockStyle === "matrix" ? (
-              <div className="w-40 max-w-full">
-                <DotMatrixText text={`${hh}:${mm}`} />
-              </div>
-            ) : clockStyle === "analog" ? (
-              <div className="h-12 w-12 shrink-0">
-                <AnalogClockFace hours={hours} minutes={minutes} seconds={seconds} compact />
-              </div>
-            ) : (
-              <span
-                style={{ fontSize: "clamp(2rem, min(28cqw, 58cqh), 5rem)" }}
-                className="bento-v2-display-hero"
-              >
-                {hh}:{mm}
+        {clockStyle === "matrix" ? (
+          <div className="flex-1 flex items-center justify-center min-h-0">
+            <DotMatrixText text={`${hh}:${mm}`} className="w-full h-full" />
+          </div>
+        ) : (
+          <div className="flex-1 flex items-center justify-between gap-4 min-h-0">
+            <div className="flex items-baseline gap-2 min-w-0">
+              {clockStyle === "analog" ? (
+                <div className="h-12 w-12 shrink-0">
+                  <AnalogClockFace hours={hours} minutes={minutes} seconds={seconds} compact />
+                </div>
+              ) : (
+                <span
+                  style={{ fontSize: "clamp(2rem, min(28cqw, 58cqh), 5rem)" }}
+                  className="bento-v2-display-hero"
+                >
+                  {hh}:{mm}
+                </span>
+              )}
+              <span className="bento-v2-pill font-mono">
+                :{ss}
               </span>
-            )}
-            <span className="bento-v2-pill font-mono">
-              :{ss}
+            </div>
+
+            <span className="text-xs font-bold capitalize truncate bento-v2-ink-muted">
+              {fullDate}
             </span>
           </div>
-
-          <span className="text-xs font-bold capitalize truncate bento-v2-ink-muted">
-            {fullDate}
-          </span>
-        </div>
+        )}
       </WidgetShell>
     );
   }
@@ -213,20 +215,22 @@ export default function HoraWidgetV2({ isActive = true }) {
       title={t("widgets.clock.title", "Local Time")}
       headerRight={styleChip}
       footer={
-        <div className="flex items-center justify-between gap-2">
-          <span className="text-2xs font-bold capitalize truncate bento-v2-ink-muted">
-            {fullDate}
-          </span>
-          {sizeMode === "expanded" ? (
-            <span className="text-2xs font-mono font-bold bento-v2-ink-muted shrink-0">
-              {t("widgets.clock.dayProgress", "Day progress · {{pct}}%", { pct: dayPct })}
+        clockStyle === "matrix" ? null : (
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-2xs font-bold capitalize truncate bento-v2-ink-muted">
+              {fullDate}
             </span>
-          ) : (
-            <span className="text-2xs font-mono font-bold bento-v2-ink-subtle shrink-0">
-              24H
-            </span>
-          )}
-        </div>
+            {sizeMode === "expanded" ? (
+              <span className="text-2xs font-mono font-bold bento-v2-ink-muted shrink-0">
+                {t("widgets.clock.dayProgress", "Day progress · {{pct}}%", { pct: dayPct })}
+              </span>
+            ) : (
+              <span className="text-2xs font-mono font-bold bento-v2-ink-subtle shrink-0">
+                24H
+              </span>
+            )}
+          </div>
+        )
       }
     >
       <div className="flex-1 flex flex-col justify-center min-h-0">
@@ -235,16 +239,8 @@ export default function HoraWidgetV2({ isActive = true }) {
             <AnalogClockFace hours={hours} minutes={minutes} seconds={seconds} />
           </div>
         ) : clockStyle === "matrix" ? (
-          <div className="flex-1 flex flex-col items-center justify-center gap-2 min-h-0">
-            <DotMatrixText text={`${hh}:${mm}`} />
-            <div className="flex items-center gap-2">
-              <span className="bento-v2-pill font-mono">
-                :{ss}
-              </span>
-              <span className="bento-v2-label-micro bento-v2-ink-muted uppercase">
-                {weekdayShort} {dayNum}
-              </span>
-            </div>
+          <div className="flex-1 flex items-center justify-center min-h-0">
+            <DotMatrixText text={`${hh}:${mm}`} className="w-full" />
           </div>
         ) : isCompactOrPillar ? (
           // Stacked Swiss poster numerals + balanced circular date badge

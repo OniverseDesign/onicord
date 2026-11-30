@@ -225,6 +225,7 @@ class ProfileService {
           autoVad: true,
           vadThreshold: 50,
           noiseSuppression: true,
+          noiseSuppressionMode: "ai",
           echoCancellation: true,
           autoGainControl: true,
           inputMode: "vad",
@@ -533,7 +534,16 @@ class ProfileService {
         outputVolume: profile.audio?.outputVolume ?? existing?.audio?.outputVolume ?? 100,
         autoVad: profile.audio?.autoVad ?? existing?.audio?.autoVad ?? true,
         vadThreshold: profile.audio?.vadThreshold ?? existing?.audio?.vadThreshold ?? 50,
-        noiseSuppression: profile.audio?.noiseSuppression ?? existing?.audio?.noiseSuppression ?? true,
+        noiseSuppressionMode: ["off", "standard", "ai"].includes(profile.audio?.noiseSuppressionMode)
+          ? profile.audio.noiseSuppressionMode
+          : (["off", "standard", "ai"].includes(existing?.audio?.noiseSuppressionMode)
+              ? existing.audio.noiseSuppressionMode
+              : ((profile.audio?.noiseSuppression ?? existing?.audio?.noiseSuppression ?? true) ? "ai" : "off")),
+        noiseSuppression: (["off", "standard", "ai"].includes(profile.audio?.noiseSuppressionMode)
+          ? profile.audio.noiseSuppressionMode
+          : (["off", "standard", "ai"].includes(existing?.audio?.noiseSuppressionMode)
+              ? existing.audio.noiseSuppressionMode
+              : ((profile.audio?.noiseSuppression ?? existing?.audio?.noiseSuppression ?? true) ? "ai" : "off"))) !== "off",
         echoCancellation: profile.audio?.echoCancellation ?? existing?.audio?.echoCancellation ?? true,
         autoGainControl: profile.audio?.autoGainControl ?? existing?.audio?.autoGainControl ?? true,
         inputMode: profile.audio?.inputMode ?? existing?.audio?.inputMode ?? "vad",

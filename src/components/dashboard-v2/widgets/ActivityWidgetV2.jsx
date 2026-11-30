@@ -137,7 +137,6 @@ function ActivityCardV2({ game, isActive, elapsed, isDarkSurface, compact = fals
             <MaterialIcon
               name={isApp ? "apps" : isMovie ? "movie" : "sports_esports"}
               size="lg"
-              className="undefined"
             />
             <span className="text-xs font-mono font-bold tracking-tight">
               {displayTime}

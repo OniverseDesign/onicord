@@ -7,6 +7,7 @@ const {
   isAuthorizedSignerKey,
   buildSignableActiveInvite,
   buildSignableKeyEnvelope,
+  mergeFlameData,
 } = require("../roomMetaStore.cjs");
 
 /**
@@ -82,6 +83,10 @@ async function handleMetaPacket(roomManager, peerId, type, payload) {
           roomManager.roomMetaStore.load(targetRoom).then(async (meta) => {
             if (!meta.savedMembers) meta.savedMembers = {};
             const antiguo = meta.savedMembers[m.id];
+            const mergedFlame =
+              m.flame && typeof m.flame === "object"
+                ? mergeFlameData(antiguo?.flame, m.flame)
+                : antiguo?.flame || null;
             meta.savedMembers[m.id] = {
               ...(antiguo || {}),
               id: m.id,
@@ -93,18 +98,18 @@ async function handleMetaPacket(roomManager, peerId, type, payload) {
               customStatus: m.customStatus !== undefined ? m.customStatus : (antiguo?.customStatus ?? ""),
               globalNickname: m.globalNickname || antiguo?.globalNickname || peer.nickname,
               hasCustomProfile: Boolean(m.hasCustomProfile || (m.globalNickname && m.nickname !== m.globalNickname)),
-              ...(m.flame && typeof m.flame === "object" ? { flame: m.flame } : {}),
+              ...(mergedFlame ? { flame: mergedFlame } : {}),
               updatedAt: m.updatedAt || Date.now(),
               joinedAt: antiguo?.joinedAt || Date.now(),
             };
-            if (m.flame && typeof m.flame === "object") {
+            if (mergedFlame) {
               const existingPeerFlame =
                 peer.flame && typeof peer.flame === "object" && !("currentStreak" in peer.flame)
                   ? peer.flame
                   : {};
               peer.flame = {
                 ...existingPeerFlame,
-                [targetRoom]: m.flame,
+                [targetRoom]: mergedFlame,
               };
             }
             await roomManager.roomMetaStore.updateSavedMembers(targetRoom, meta.savedMembers);

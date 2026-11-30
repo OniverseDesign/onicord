@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import OnicordLogo from "../icons/Onicord.svg?react";
 import MaterialIcon from "../icons/MaterialIcon";
 import { copyTextToClipboard } from "../../lib/clipboard";
+import { KOFI_URL, markSupportClicked } from "../../lib/supportPrompt";
 const ChangelogModal = lazy(() => import("../modals/ChangelogModal"));
 
 export default function AboutTab() {
@@ -37,7 +38,6 @@ export default function AboutTab() {
   const GITHUB_REPO_URL = "https://github.com/OniverseDesign/onicord";
   const GITHUB_ISSUES_URL = "https://github.com/OniverseDesign/onicord/issues";
   const OFFICIAL_SITE_URL = "https://github.com/OniverseDesign/onicord";
-  const KOFI_URL = "https://ko-fi.com/oniversedesign";
 
   const OPEN_SOURCE_PROJECTS = [
     {
@@ -516,7 +516,10 @@ export default function AboutTab() {
 
           <button
             type="button"
-            onClick={() => handleOpenLink(KOFI_URL)}
+            onClick={() => {
+              markSupportClicked();
+              handleOpenLink(KOFI_URL);
+            }}
             className="h-10 flex items-center justify-center gap-2 px-5 rounded-xl bg-onicord-warning-vivid/20 hover:bg-onicord-warning-vivid/30 border border-onicord-warning-vivid/50 text-onicord-warning-vivid text-xs font-bold transition duration-fast active:scale-95 cursor-pointer shrink-0 shadow-sm hover:shadow-onicord-glow-warning"
           >
             <MaterialIcon name="coffee" size={18} className="shrink-0 text-onicord-warning-vivid" />

@@ -36,13 +36,19 @@ export default function ConexionWidgetV2({
 
   const getLoadedImage = (url) => {
     if (!url) return null;
-    if (imageCache.current[url]) return imageCache.current[url];
+    const cached = imageCache.current[url];
+    if (cached === "loading" || cached === "error") return null;
+    if (cached) return cached;
+    imageCache.current[url] = "loading";
     const img = new Image();
-    img.src = url;
     img.onload = () => {
       imageCache.current[url] = img;
       setImgTick((v) => v + 1);
     };
+    img.onerror = () => {
+      imageCache.current[url] = "error";
+    };
+    img.src = url;
     return null;
   };
 
@@ -262,7 +268,9 @@ export default function ConexionWidgetV2({
     return (
       <WidgetShell>
         <div className="flex-1 flex flex-col justify-between min-h-0">
-          <span className="bento-v2-label-micro bento-v2-ink-muted">MESH</span>
+          <span className="bento-v2-label-micro bento-v2-ink-muted">
+            {t("widgets.connection.meshShort", "MESH")}
+          </span>
           <HeroMetric
             value={connectedServer ? ping : t("widgets.connection.idleShort", "IDLE")}
             unit={connectedServer ? "ms" : ""}

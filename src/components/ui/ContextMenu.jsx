@@ -4,7 +4,7 @@ import { cn } from "../../lib/cn";
 import { soundEngine } from "../../lib/soundEngine";
 import { useInternalClose } from "../../hooks/useAnimatedMount";
 
-export default function ContextMenu({ x, y, title, items, onClose }) {
+export default function ContextMenu({ x, y, title, items, onClose, className }) {
   const menuRef = useRef(null);
   const { isClosing, triggerClose } = useInternalClose(onClose, 110);
 
@@ -15,7 +15,15 @@ export default function ContextMenu({ x, y, title, items, onClose }) {
   }, []);
 
   useEffect(() => {
-    const handleOutsideClick = (e) => {
+    const handleOutsidePointerDown = (e) => {
+      if (e.button === 2) return;
+      if (menuRef.current && menuRef.current.contains(e.target)) {
+        return;
+      }
+      triggerClose();
+    };
+
+    const handleOutsideContextMenu = (e) => {
       if (menuRef.current && menuRef.current.contains(e.target)) {
         return;
       }
@@ -29,15 +37,15 @@ export default function ContextMenu({ x, y, title, items, onClose }) {
     };
 
     const timeoutId = setTimeout(() => {
-      window.addEventListener("click", handleOutsideClick);
-      window.addEventListener("contextmenu", handleOutsideClick);
+      window.addEventListener("pointerdown", handleOutsidePointerDown);
+      window.addEventListener("contextmenu", handleOutsideContextMenu);
       window.addEventListener("keydown", handleKeyDown);
     }, 10);
 
     return () => {
       clearTimeout(timeoutId);
-      window.removeEventListener("click", handleOutsideClick);
-      window.removeEventListener("contextmenu", handleOutsideClick);
+      window.removeEventListener("pointerdown", handleOutsidePointerDown);
+      window.removeEventListener("contextmenu", handleOutsideContextMenu);
       window.removeEventListener("keydown", handleKeyDown);
     };
   }, [triggerClose]);
@@ -79,6 +87,7 @@ export default function ContextMenu({ x, y, title, items, onClose }) {
       }}
       className={cn(
         "onicord-context-menu",
+        className,
         isClosing && "onicord-animate-popup-out"
       )}
     >
@@ -99,6 +108,14 @@ export default function ContextMenu({ x, y, title, items, onClose }) {
                 key={`sep-${idx}`}
                 className="h-[1px] bg-onicord-tint/5 my-1 mx-1 opacity-30"
               />
+            );
+          }
+
+          if (item && item.type === "custom" && typeof item.render === "function") {
+            return (
+              <div key={item.key || `custom-${idx}`}>
+                {item.render()}
+              </div>
             );
           }
 

@@ -11,7 +11,7 @@ const GLYPHS_5X7 = {
   "7": ["11111", "00001", "00010", "00100", "01000", "01000", "01000"],
   "8": ["01110", "10001", "10001", "01110", "10001", "10001", "01110"],
   "9": ["01110", "10001", "10001", "01111", "00001", "00010", "01100"],
-  ":": ["00000", "00100", "00100", "00000", "00100", "00100", "00000"],
+  ":": ["0", "0", "1", "0", "1", "0", "0"],
   ".": ["00000", "00000", "00000", "00000", "00000", "01100", "01100"],
   "-": ["00000", "00000", "00000", "11111", "00000", "00000", "00000"],
   "°": ["01100", "10010", "01100", "00000", "00000", "00000", "00000"],
@@ -47,20 +47,31 @@ const GLYPHS_5X7 = {
 
 export default function DotMatrixText({
   text = "",
-  charGap = 1.5,
+  charGap = 1,
   dotPitch = 4,
-  dotRadius = 1.45,
+  dotRadius = 1.75,
   showMatrixGrid = true,
   className = "",
 }) {
   const normalized = String(text).toUpperCase();
   const chars = normalized.split("");
-  const colsPerChar = 5;
   const rows = 7;
+  const gapCols = Math.max(0, Math.round(charGap));
 
-  const charWidth = colsPerChar * dotPitch;
-  const stepX = charWidth + charGap * dotPitch;
-  const totalW = Math.max(dotPitch * 5, chars.length * stepX - charGap * dotPitch);
+  const gridRows = Array.from({ length: rows }, (_, rIdx) => {
+    let rowBits = "";
+    chars.forEach((ch, cIdx) => {
+      const pattern = GLYPHS_5X7[ch] || GLYPHS_5X7[" "];
+      rowBits += pattern[rIdx] || "";
+      if (cIdx < chars.length - 1 && gapCols > 0) {
+        rowBits += "0".repeat(gapCols);
+      }
+    });
+    return rowBits;
+  });
+
+  const totalCols = Math.max(5, gridRows[0]?.length || 0);
+  const totalW = totalCols * dotPitch;
   const totalH = rows * dotPitch;
 
   return (
@@ -69,31 +80,22 @@ export default function DotMatrixText({
       className={cn("w-full h-auto max-h-full select-none pointer-events-none", className)}
       aria-label={normalized}
     >
-      {chars.map((ch, cIdx) => {
-        const pattern = GLYPHS_5X7[ch] || GLYPHS_5X7[" "];
-        const offsetX = cIdx * stepX;
-
-        return (
-          <g key={cIdx}>
-            {pattern.map((rowStr, rIdx) =>
-              rowStr.split("").map((bit, bIdx) => {
-                const isOn = bit === "1";
-                if (!isOn && !showMatrixGrid) return null;
-                return (
-                  <circle
-                    key={`${rIdx}-${bIdx}`}
-                    cx={offsetX + bIdx * dotPitch + dotPitch / 2}
-                    cy={rIdx * dotPitch + dotPitch / 2}
-                    r={dotRadius}
-                    fill="currentColor"
-                    opacity={isOn ? 0.96 : 0.1}
-                  />
-                );
-              })
-            )}
-          </g>
-        );
-      })}
+      {gridRows.map((rowBits, rIdx) =>
+        rowBits.split("").map((bit, cIdx) => {
+          const isOn = bit === "1";
+          if (!isOn && !showMatrixGrid) return null;
+          return (
+            <circle
+              key={`${rIdx}-${cIdx}`}
+              cx={cIdx * dotPitch + dotPitch / 2}
+              cy={rIdx * dotPitch + dotPitch / 2}
+              r={dotRadius}
+              fill="currentColor"
+              opacity={isOn ? 0.96 : 0.14}
+            />
+          );
+        })
+      )}
     </svg>
   );
 }

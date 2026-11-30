@@ -13,6 +13,11 @@ const MAX_PENDING_REQUESTS_PER_SERVER = 25;
 const KNOCK_RATE_LIMIT_MS = 2 * 60 * 1000; // 2 minutes between knocks from same applicant
 const KNOCK_PENDING_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours TTL for outgoing knock approvals
 const ANNOUNCE_EXPIRY_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
+const REVOCATION_TTL_MS = 14 * 24 * 60 * 60 * 1000; // 14 days (outlives 7-day ANNOUNCE_EXPIRY_MS)
+const MAX_REVOCATIONS = 500;
+const MAX_REVOCATIONS_PER_SYNC = 15;
+const CLOCK_SKEW_ALLOWANCE_MS = 5 * 60 * 1000;
+const HEAL_REPLY_COOLDOWN_MS = 30 * 1000;
 const TOAST_THROTTLE_MS = 4000; // 4 seconds between knock toasts to prevent UI freeze
 const MAX_DISCOVER_BUFFER_BYTES = 1024 * 1024; // 1 MB strict line limit on discover sockets
 const DISCOVER_RATE_CAPACITY = 40;
@@ -89,6 +94,8 @@ class DiscoverService {
     this.cacheFile = null;
     this.userDataPathOverride = null;
     this.discoveredServers = new Map(); // roomCode -> serverMeta
+    this.revokedServers = new Map(); // revocationKey -> { roomCode, ownerPublicKey, signature, unannouncedAt }
+    this._healReplyTimestamps = new Map(); // `${peerId}:${roomCode}` -> timestamp
     this.knockRateLimits = new Map(); // applicantId -> timestamp
     this.pendingOutgoingKnocks = new Map(); // roomCode -> { requestedAt, announcerPeerId }
     this.discoverSwarm = null;
@@ -99,6 +106,121 @@ class DiscoverService {
     this.announceInterval = null;
     this.cleanupInterval = null;
     this.isInitialized = false;
+  }
+
+  _normalizePublicKey(pub) {
+    if (typeof pub !== "string") return null;
+    const trimmed = pub.trim().toLowerCase();
+    return /^[0-9a-f]{64}$/.test(trimmed) ? trimmed : null;
+  }
+
+  _revocationKey(roomCode, ownerPublicKey = null) {
+    const normPub = this._normalizePublicKey(ownerPublicKey);
+    return `${String(roomCode || "").toUpperCase().trim()}:${normPub || "__local__"}`;
+  }
+
+  _pruneRevocations() {
+    const now = Date.now();
+    for (const [key, rev] of this.revokedServers.entries()) {
+      if (!rev || !rev.unannouncedAt || now - rev.unannouncedAt >= REVOCATION_TTL_MS) {
+        this.revokedServers.delete(key);
+      }
+    }
+  }
+
+  _findMatchingRevocation(roomCode, ownerPublicKey = null) {
+    this._pruneRevocations();
+    const code = String(roomCode || "").toUpperCase().trim();
+    if (!code) return null;
+    const normPub = this._normalizePublicKey(ownerPublicKey);
+    if (normPub) {
+      const exact = this.revokedServers.get(`${code}:${normPub}`);
+      if (exact) return exact;
+    }
+    return this.revokedServers.get(`${code}:__local__`) || null;
+  }
+
+  _recordRevocation({ roomCode, ownerPublicKey = null, signature = null, unannouncedAt = Date.now() }) {
+    this._pruneRevocations();
+    const code = String(roomCode || "").toUpperCase().trim();
+    if (!code) return null;
+    const normPub = this._normalizePublicKey(ownerPublicKey);
+    const key = this._revocationKey(code, normPub);
+    const existing = this.revokedServers.get(key);
+    const ts = Number(unannouncedAt) || Date.now();
+    const merged = {
+      roomCode: code,
+      ownerPublicKey: normPub,
+      signature: signature || existing?.signature || null,
+      unannouncedAt: existing ? Math.max(existing.unannouncedAt || 0, ts) : ts,
+    };
+    this.revokedServers.set(key, merged);
+
+    if (this.revokedServers.size > MAX_REVOCATIONS) {
+      const oldest = Array.from(this.revokedServers.entries()).sort(
+        (a, b) => (a[1]?.unannouncedAt || 0) - (b[1]?.unannouncedAt || 0)
+      );
+      const excess = this.revokedServers.size - MAX_REVOCATIONS;
+      for (let i = 0; i < excess; i++) {
+        this.revokedServers.delete(oldest[i][0]);
+      }
+    }
+    return merged;
+  }
+
+  _getLocalOwnerIdentity() {
+    try {
+      let kp = null;
+      if (this.userDataPathOverride) {
+        if (global.roomManager?.p2pService?.swarm?.keyPair) {
+          kp = global.roomManager.p2pService.swarm.keyPair;
+        } else {
+          const SecretStream = require("@hyperswarm/secret-stream");
+          const { DbManager } = require("../storage/dbManager.cjs");
+          const db = DbManager.getInstance(this.userDataPathOverride).getGlobalDb("app_config");
+          const row = db.prepare("SELECT value_json FROM app_settings WHERE key = ?").get("p2p_node_seed");
+          let seedBuf = null;
+          if (row?.value_json) {
+            const parsed = JSON.parse(row.value_json);
+            if (parsed?.seedHex) seedBuf = Buffer.from(parsed.seedHex, "hex");
+          }
+          if (!seedBuf) {
+            seedBuf = crypto.randomBytes(32);
+            db.prepare("INSERT OR REPLACE INTO app_settings (key, value_json, updated_at) VALUES (?, ?, ?)").run(
+              "p2p_node_seed",
+              JSON.stringify({ seedHex: seedBuf.toString("hex") }),
+              Date.now()
+            );
+          }
+          kp = SecretStream.keyPair(seedBuf);
+        }
+      } else {
+        kp = serverService._getLocalKeyPair();
+      }
+      const publicKeyHex = kp?.publicKey
+        ? this._normalizePublicKey(Buffer.from(kp.publicKey).toString("hex"))
+        : null;
+      return { keyPair: kp || null, publicKeyHex };
+    } catch {
+      return { keyPair: null, publicKeyHex: null };
+    }
+  }
+
+  _sendRevocationToPeer(peerId, rev, { respectCooldown = false } = {}) {
+    if (!peerId || !rev?.roomCode) return;
+    const cooldownKey = `${peerId}:${rev.roomCode}`;
+    const now = Date.now();
+    if (respectCooldown) {
+      const lastSent = this._healReplyTimestamps.get(cooldownKey) || 0;
+      if (now - lastSent < HEAL_REPLY_COOLDOWN_MS) return;
+    }
+    this._healReplyTimestamps.set(cooldownKey, now);
+    this._sendDiscoverToPeer(peerId, "onicord:discover-unannounce", {
+      roomCode: rev.roomCode,
+      ...(rev.ownerPublicKey ? { ownerPublicKey: rev.ownerPublicKey } : {}),
+      ...(rev.signature ? { signature: rev.signature } : {}),
+      unannouncedAt: rev.unannouncedAt,
+    });
   }
 
   _getUserDataPath() {
@@ -121,28 +243,108 @@ class DiscoverService {
     try {
       const db = this._getDiscoverDb();
       if (!db) return;
-      const rows = db.prepare("SELECT * FROM discovered_servers").all();
       const now = Date.now();
-      for (const r of rows) {
-        if (r.room_code && r.last_seen_at && now - r.last_seen_at < ANNOUNCE_EXPIRY_MS) {
-          const extra = r.extra_json ? JSON.parse(r.extra_json) : {};
-          const code = String(r.room_code).toUpperCase().trim();
-          this.discoveredServers.set(code, {
-            ...extra,
-            roomCode: code,
-            name: r.name,
-            description: r.description || "",
-            category: r.category || "General",
-            tags: r.tags_json ? JSON.parse(r.tags_json) : [],
-            memberCount: r.member_count || 1,
-            icon: r.icon_ref || null,
-            banner: r.banner_ref || null,
-            lastSeen: r.last_seen_at,
-          });
+      try {
+        const revRows = db.prepare("SELECT * FROM discover_revocations").all();
+        for (const r of revRows) {
+          if (r.room_code && r.unannounced_at && now - r.unannounced_at < REVOCATION_TTL_MS) {
+            const code = String(r.room_code).toUpperCase().trim();
+            const normPub = this._normalizePublicKey(r.owner_public_key);
+            const key = r.revocation_key || this._revocationKey(code, normPub);
+            this.revokedServers.set(key, {
+              roomCode: code,
+              ownerPublicKey: normPub,
+              signature: r.signature || null,
+              unannouncedAt: Number(r.unannounced_at),
+            });
+          }
         }
+      } catch (_) {}
+
+      const rows = db.prepare("SELECT * FROM discovered_servers").all();
+      for (const r of rows) {
+        if (!r.room_code) continue;
+        const extra = r.extra_json ? JSON.parse(r.extra_json) : {};
+        const announcedAt = Number(extra.announcedAt || r.last_seen_at) || 0;
+        if (!announcedAt || now - announcedAt >= ANNOUNCE_EXPIRY_MS) continue;
+        const code = String(r.room_code).toUpperCase().trim();
+        const rev = this._findMatchingRevocation(code, extra.ownerPublicKey);
+        if (rev && rev.unannouncedAt >= announcedAt) continue;
+        this.discoveredServers.set(code, {
+          ...extra,
+          roomCode: code,
+          name: r.name,
+          description: r.description || "",
+          category: r.category || "General",
+          tags: r.tags_json ? JSON.parse(r.tags_json) : [],
+          memberCount: r.member_count || 1,
+          icon: r.icon_ref || null,
+          banner: r.banner_ref || null,
+          announcedAt,
+          lastSeen: announcedAt,
+        });
       }
     } catch (err) {
       console.warn("[DiscoverService] Error leyendo caché local en discover.db:", err.message);
+    }
+  }
+
+  _saveCacheSync() {
+    try {
+      const db = this._getDiscoverDb();
+      if (!db) return;
+      this._pruneRevocations();
+      const list = Array.from(this.discoveredServers.values());
+      const revList = Array.from(this.revokedServers.entries());
+      const tx = db.transaction((items, revocations) => {
+        db.prepare("DELETE FROM discovered_servers").run();
+        const insert = db.prepare(`
+          INSERT OR REPLACE INTO discovered_servers (
+            room_code, name, description, category, language,
+            member_count, online_count, icon_ref, banner_ref,
+            tags_json, extra_json, last_seen_at
+          ) VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?)
+        `);
+        for (const srv of items) {
+          if (!srv?.roomCode) continue;
+          const ts = Number(srv.announcedAt || srv.lastSeen) || Date.now();
+          insert.run(
+            String(srv.roomCode).toUpperCase().trim(),
+            String(srv.name || srv.roomCode),
+            srv.description || "",
+            srv.category || "General",
+            srv.language || "es",
+            Number(srv.memberCount) || 1,
+            srv.icon || null,
+            srv.banner || null,
+            JSON.stringify(srv.tags || []),
+            JSON.stringify({ ...srv, announcedAt: ts, lastSeen: ts }),
+            ts
+          );
+        }
+
+        try {
+          db.prepare("DELETE FROM discover_revocations").run();
+          const insertRev = db.prepare(`
+            INSERT OR REPLACE INTO discover_revocations (
+              revocation_key, room_code, owner_public_key, signature, unannounced_at
+            ) VALUES (?, ?, ?, ?, ?)
+          `);
+          for (const [revKey, rev] of revocations) {
+            if (!rev?.roomCode || !rev?.unannouncedAt) continue;
+            insertRev.run(
+              revKey,
+              String(rev.roomCode).toUpperCase().trim(),
+              rev.ownerPublicKey || null,
+              rev.signature || null,
+              Number(rev.unannouncedAt)
+            );
+          }
+        } catch (_) {}
+      });
+      tx(list, revList);
+    } catch (err) {
+      console.warn("[DiscoverService] Error guardando caché local en discover.db:", err.message);
     }
   }
 
@@ -150,40 +352,7 @@ class DiscoverService {
     if (this.saveTimeout) return;
     this.saveTimeout = setTimeout(() => {
       this.saveTimeout = null;
-      try {
-        const db = this._getDiscoverDb();
-        if (!db) return;
-        const list = Array.from(this.discoveredServers.values());
-        const tx = db.transaction((items) => {
-          db.prepare("DELETE FROM discovered_servers").run();
-          const insert = db.prepare(`
-            INSERT OR REPLACE INTO discovered_servers (
-              room_code, name, description, category, language,
-              member_count, online_count, icon_ref, banner_ref,
-              tags_json, extra_json, last_seen_at
-            ) VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?)
-          `);
-          for (const srv of items) {
-            if (!srv?.roomCode) continue;
-            insert.run(
-              String(srv.roomCode).toUpperCase().trim(),
-              String(srv.name || srv.roomCode),
-              srv.description || "",
-              srv.category || "General",
-              srv.language || "es",
-              Number(srv.memberCount) || 1,
-              srv.icon || null,
-              srv.banner || null,
-              JSON.stringify(srv.tags || []),
-              JSON.stringify(srv),
-              Number(srv.lastSeen) || Date.now()
-            );
-          }
-        });
-        tx(list);
-      } catch (err) {
-        console.warn("[DiscoverService] Error guardando caché local en discover.db:", err.message);
-      }
+      this._saveCacheSync();
     }, 3000);
   }
 
@@ -416,7 +585,9 @@ class DiscoverService {
     if (this.saveTimeout) {
       clearTimeout(this.saveTimeout);
       this.saveTimeout = null;
+      this._saveCacheSync();
     }
+    this._healReplyTimestamps.clear();
     for (const peerId of Array.from(this.discoverPeers.keys())) {
       this._removeDiscoverPeer(peerId);
     }
@@ -432,11 +603,134 @@ class DiscoverService {
     this.isInitialized = false;
   }
 
+  async unannounceServer(roomCode, options = {}) {
+    const code = sanitizeString(roomCode || "", LIMITS.roomCode).toUpperCase();
+    if (!code || !/^[A-Z0-9_\-]+$/.test(code)) {
+      return { success: false, error: "Código inválido" };
+    }
+
+    const existing = this.discoveredServers.get(code) || null;
+    let localServer = null;
+    try {
+      const store = serverService.getServerStore();
+      localServer = await store.getServerByRoomCode(code);
+    } catch (_) {}
+
+    const targetOwnerPubKey =
+      this._normalizePublicKey(options.ownerPublicKey) ||
+      this._normalizePublicKey(existing?.ownerPublicKey) ||
+      this._normalizePublicKey(localServer?.ownerPublicKey);
+
+    const { keyPair, publicKeyHex } = this._getLocalOwnerIdentity();
+    const isLocalKeyOwner = Boolean(
+      keyPair?.secretKey &&
+      publicKeyHex &&
+      (!targetOwnerPubKey || targetOwnerPubKey === publicKeyHex)
+    );
+
+    if (options.requireOwnership) {
+      let hasLocalPerm = false;
+      if (targetOwnerPubKey && publicKeyHex && targetOwnerPubKey === publicKeyHex) {
+        hasLocalPerm = true;
+      } else if (localServer) {
+        try {
+          const profileService = require("./profileService.cjs");
+          const localUserId =
+            profileService.activeProfile?.id ||
+            global.roomManager?.profile?.id ||
+            global.roomManager?.p2pService?.profile?.id ||
+            null;
+          const { RoomMetaStore, checkAdminPermission } = require("../p2p/roomMetaStore.cjs");
+          const roomMetaStore =
+            global.roomManager?.roomMetaStore ||
+            (this._getUserDataPath() ? new RoomMetaStore(this._getUserDataPath()) : null);
+          const meta = roomMetaStore ? await roomMetaStore.load(code).catch(() => null) : null;
+
+          const isOwner = Boolean(
+            localServer.isOwner ||
+            (localUserId &&
+              (localServer.ownerId === localUserId ||
+                localServer.creatorId === localUserId ||
+                localServer.creatorID === localUserId ||
+                meta?.ownerId === localUserId ||
+                meta?.creatorId === localUserId ||
+                meta?.creatorID === localUserId))
+          );
+
+          let hasAdminOrManagePerm = false;
+          if (localUserId && meta) {
+            if (checkAdminPermission(meta, localUserId)) {
+              hasAdminOrManagePerm = true;
+            } else if (meta.roles && meta.userRoles?.[localUserId]) {
+              const uRoles = meta.userRoles[localUserId];
+              const roleIds = Array.isArray(uRoles) ? uRoles : [uRoles];
+              for (const rId of roleIds) {
+                const role = meta.roles.find((r) => r.id === rId);
+                if (
+                  role?.permissions &&
+                  (role.permissions.admin === true || role.permissions.manage_server === true)
+                ) {
+                  hasAdminOrManagePerm = true;
+                  break;
+                }
+              }
+            }
+          }
+          hasLocalPerm = isOwner || hasAdminOrManagePerm;
+        } catch (_) {}
+      }
+
+      if (!hasLocalPerm) {
+        return {
+          success: false,
+          error: "Solo el propietario puede desactivar Discover en este servidor.",
+        };
+      }
+    }
+
+    const unannouncedAt = Date.now();
+    const payload = { roomCode: code, unannouncedAt };
+    let signature = null;
+    let signedOwnerPubKey = targetOwnerPubKey;
+
+    if (isLocalKeyOwner) {
+      const cryptoService = require("./cryptoService.cjs");
+      signature = cryptoService.signPayload({ action: "unannounce", roomCode: code }, keyPair.secretKey);
+      signedOwnerPubKey = publicKeyHex;
+      payload.signature = signature;
+      payload.ownerPublicKey = publicKeyHex;
+    } else if (!options.allowUnsignedFallback) {
+      return { success: false, error: "No se pudo firmar la desactivación de Discover." };
+    }
+
+    this.discoveredServers.delete(code);
+    this._recordRevocation({
+      roomCode: code,
+      ownerPublicKey: signedOwnerPubKey,
+      signature,
+      unannouncedAt,
+    });
+
+    if (this.saveTimeout) {
+      clearTimeout(this.saveTimeout);
+      this.saveTimeout = null;
+    }
+    this._saveCacheSync();
+
+    await this.ensureDiscoverSwarm().catch(() => {});
+    this._broadcastDiscover("onicord:discover-unannounce", payload);
+    this._broadcast("plugins:discover-servers-updated", this.getDiscoveredServers());
+
+    return { success: true, roomCode: code, signed: Boolean(signature) };
+  }
+
   async syncAndAnnounceLocalServers(targetPeerId = null) {
     try {
       await this.ensureDiscoverSwarm();
       const allServers = await serverService.listServers();
-      let hasChanges = false;
+      const { keyPair, publicKeyHex } = this._getLocalOwnerIdentity();
+      const cryptoService = require("./cryptoService.cjs");
+      const localSentCodes = new Set();
 
       for (const s of allServers) {
         const conf = s.discoverConfig;
@@ -445,6 +739,9 @@ class DiscoverService {
 
         if (conf?.enabled) {
           const accessMode = conf.accessMode === "approval" ? "approval" : "public";
+          const announcedAt = Date.now();
+          const resolvedOwnerPubKey =
+            this._normalizePublicKey(s.ownerPublicKey) || (s.isOwner ? publicKeyHex : null);
           const srvMeta = {
             roomCode: code,
             name: s.name,
@@ -455,12 +752,23 @@ class DiscoverService {
             tags: Array.isArray(conf.tags) ? conf.tags : [],
             accessMode,
             memberCount: s.savedMembers ? Object.keys(s.savedMembers).length : 1,
-            ownerPublicKey: s.ownerPublicKey || null,
+            ownerPublicKey: resolvedOwnerPubKey,
             ...(accessMode === "public" && s.roomSecret ? { roomSecret: s.roomSecret } : {}),
-            lastSeen: Date.now(),
+            announcedAt,
+            lastSeen: announcedAt,
           };
 
+          if (keyPair?.secretKey && publicKeyHex && resolvedOwnerPubKey === publicKeyHex) {
+            try {
+              srvMeta.announceSignature = cryptoService.signPayload(
+                { action: "announce", roomCode: code, announcedAt },
+                keyPair.secretKey
+              );
+            } catch (_) {}
+          }
+
           await this.handleIncomingAnnouncement(srvMeta, true);
+          localSentCodes.add(code);
 
           if (targetPeerId) {
             this._sendDiscoverToPeer(targetPeerId, "onicord:discover-announce", srvMeta);
@@ -470,23 +778,32 @@ class DiscoverService {
         } else {
           // If discover is disabled, ensure the server is immediately removed from discovered servers & cache
           if (this.discoveredServers.has(code)) {
-            this.discoveredServers.delete(code);
-            hasChanges = true;
-            this._broadcastDiscover("onicord:discover-unannounce", { roomCode: code });
+            await this.unannounceServer(code, {
+              ownerPublicKey: s.ownerPublicKey || null,
+              allowUnsignedFallback: true,
+            });
           }
         }
       }
 
-      // If replying to a specific discover peer, share known cached discoveries (never expose non-public secrets)
-      if (targetPeerId) {
-        for (const srv of this.getDiscoveredServers()) {
-          this._sendDiscoverToPeer(targetPeerId, "onicord:discover-announce", srv);
-        }
-      }
+      const activeDiscovered = this.getDiscoveredServers();
 
-      if (hasChanges) {
-        this._saveCacheDebounced();
-        this._broadcast("plugins:discover-servers-updated", this.getDiscoveredServers());
+      // If replying to a specific discover peer, share known cached discoveries (preserving timestamps) & recent signed revocations
+      if (targetPeerId) {
+        for (const srv of activeDiscovered) {
+          if (!localSentCodes.has(srv.roomCode)) {
+            this._sendDiscoverToPeer(targetPeerId, "onicord:discover-announce", srv);
+          }
+        }
+
+        this._pruneRevocations();
+        const recentSignedRevocations = Array.from(this.revokedServers.values())
+          .filter((rev) => rev && rev.signature)
+          .sort((a, b) => (b.unannouncedAt || 0) - (a.unannouncedAt || 0))
+          .slice(0, MAX_REVOCATIONS_PER_SYNC);
+        for (const rev of recentSignedRevocations) {
+          this._sendRevocationToPeer(targetPeerId, rev);
+        }
       }
     } catch (err) {
       console.error("[DiscoverService] Error sincronizando servidores locales:", err.message);
@@ -510,18 +827,75 @@ class DiscoverService {
     // Validate roomCode: strictly alphanumeric and dashes
     if (!rawCode || !/^[A-Z0-9_\-]+$/.test(rawCode)) return;
 
+    const now = Date.now();
+    const rawTs = Number(serverMeta.announcedAt || serverMeta.lastSeen || 0);
+    const announcedAt = isLocalOrigin
+      ? (rawTs > 0 ? rawTs : now)
+      : (rawTs > 0 ? Math.min(rawTs, now + CLOCK_SKEW_ALLOWANCE_MS) : now);
+    if (now - announcedAt >= ANNOUNCE_EXPIRY_MS) return;
+
     // Anti-Spoofing: If not from local origin, check if we OWN this server locally
     if (!isLocalOrigin) {
       try {
         const store = serverService.getServerStore();
         const localServer = await store.getServerByRoomCode(rawCode);
         if (localServer && localServer.isOwner) {
+          if (!localServer.discoverConfig?.enabled && fromPeerId) {
+            let rev = this._findMatchingRevocation(rawCode, localServer.ownerPublicKey);
+            if (!rev?.signature) {
+              await this.unannounceServer(rawCode, {
+                ownerPublicKey: localServer.ownerPublicKey || null,
+                allowUnsignedFallback: false,
+              }).catch(() => {});
+              rev = this._findMatchingRevocation(rawCode, localServer.ownerPublicKey);
+            }
+            if (rev?.signature) {
+              this._sendRevocationToPeer(fromPeerId, rev, { respectCooldown: true });
+            }
+          }
           return;
         }
       } catch (_) {}
     }
 
     const existing = this.discoveredServers.get(rawCode);
+    const incomingOwnerPubKey =
+      this._normalizePublicKey(serverMeta.ownerPublicKey) || existing?.ownerPublicKey || null;
+
+    let hasValidOwnerAnnounceSig = false;
+    if (incomingOwnerPubKey && typeof serverMeta.announceSignature === "string") {
+      try {
+        const cryptoService = require("./cryptoService.cjs");
+        hasValidOwnerAnnounceSig = cryptoService.verifyPayload(
+          { action: "announce", roomCode: rawCode, announcedAt },
+          serverMeta.announceSignature,
+          incomingOwnerPubKey
+        );
+      } catch {}
+    }
+
+    const rev = this._findMatchingRevocation(rawCode, incomingOwnerPubKey);
+    if (rev) {
+      if (isLocalOrigin) {
+        this.revokedServers.delete(this._revocationKey(rawCode, rev.ownerPublicKey));
+      } else if (
+        announcedAt > rev.unannouncedAt + 1000 &&
+        (!rev.ownerPublicKey || hasValidOwnerAnnounceSig)
+      ) {
+        this.revokedServers.delete(this._revocationKey(rawCode, rev.ownerPublicKey));
+      } else {
+        if (fromPeerId && rev.signature) {
+          this._sendRevocationToPeer(fromPeerId, rev, { respectCooldown: true });
+        }
+        return;
+      }
+    }
+
+    if (!isLocalOrigin && existing) {
+      const existingTs = Number(existing.announcedAt || existing.lastSeen || 0);
+      if (announcedAt < existingTs) return;
+    }
+
     const accessMode = serverMeta.accessMode === "approval" ? "approval" : "public";
     let safeRoomSecret = null;
     if (accessMode === "public" && typeof serverMeta.roomSecret === "string") {
@@ -545,12 +919,15 @@ class DiscoverService {
       icon: sanitizeImage(serverMeta.icon),
       banner: sanitizeImage(serverMeta.banner),
       announcerPeerId: isLocalOrigin ? "__local__" : (fromPeerId || existing?.announcerPeerId || null),
-      ownerPublicKey:
-        typeof serverMeta.ownerPublicKey === "string" && /^[0-9a-f]{64}$/i.test(serverMeta.ownerPublicKey.trim())
-          ? serverMeta.ownerPublicKey.trim().toLowerCase()
-          : (existing?.ownerPublicKey || null),
+      ownerPublicKey: incomingOwnerPubKey,
+      ...(hasValidOwnerAnnounceSig
+        ? { announceSignature: serverMeta.announceSignature.trim().toLowerCase() }
+        : isLocalOrigin && typeof serverMeta.announceSignature === "string"
+        ? { announceSignature: serverMeta.announceSignature }
+        : {}),
       ...(safeRoomSecret ? { roomSecret: safeRoomSecret } : {}),
-      lastSeen: Date.now(),
+      announcedAt,
+      lastSeen: announcedAt,
     };
 
     // Cache Quota / LRU Eviction: prevent unbounded growth
@@ -573,20 +950,21 @@ class DiscoverService {
     if (!payload?.roomCode) return false;
     const rawCode = sanitizeString(payload.roomCode, LIMITS.roomCode).toUpperCase();
     if (!rawCode) return false;
-    const existing = this.discoveredServers.get(rawCode);
-    if (!existing) return false;
+    const payloadOwnerPub = this._normalizePublicKey(payload.ownerPublicKey);
+    const existing = this.discoveredServers.get(rawCode) || null;
+    const targetOwnerPub = existing?.ownerPublicKey || payloadOwnerPub;
 
     const matchesAnnouncer = Boolean(
-      fromPeerId && existing.announcerPeerId && fromPeerId === existing.announcerPeerId
+      existing && fromPeerId && existing.announcerPeerId && fromPeerId === existing.announcerPeerId
     );
     let matchesOwnerSig = false;
-    if (!matchesAnnouncer && existing.ownerPublicKey && payload.signature) {
+    if (targetOwnerPub && typeof payload.signature === "string") {
       try {
         const cryptoService = require("./cryptoService.cjs");
         matchesOwnerSig = cryptoService.verifyPayload(
           { action: "unannounce", roomCode: rawCode },
           payload.signature,
-          existing.ownerPublicKey
+          targetOwnerPub
         );
       } catch {}
     }
@@ -598,21 +976,64 @@ class DiscoverService {
       return false;
     }
 
-    this.discoveredServers.delete(rawCode);
+    const unannouncedAt = Math.min(
+      Number(payload.unannouncedAt) || Date.now(),
+      Date.now() + CLOCK_SKEW_ALLOWANCE_MS
+    );
+    const prevRev = this._findMatchingRevocation(rawCode, targetOwnerPub);
+    const cleanSig = matchesOwnerSig ? payload.signature.trim().toLowerCase() : null;
+
+    this._recordRevocation({
+      roomCode: rawCode,
+      ownerPublicKey: matchesOwnerSig ? targetOwnerPub : (existing?.ownerPublicKey || null),
+      signature: cleanSig,
+      unannouncedAt,
+    });
+
+    if (existing) {
+      this.discoveredServers.delete(rawCode);
+      this._broadcast("plugins:discover-servers-updated", this.getDiscoveredServers());
+    }
     this._saveCacheDebounced();
-    this._broadcast("plugins:discover-servers-updated", this.getDiscoveredServers());
+
+    if (
+      matchesOwnerSig &&
+      (!prevRev || !prevRev.signature || unannouncedAt > (prevRev.unannouncedAt || 0))
+    ) {
+      try {
+        const { encodeMessage, safeWriteSocket } = require("../network/p2pService.cjs");
+        const encoded = encodeMessage("onicord:discover-unannounce", {
+          roomCode: rawCode,
+          ownerPublicKey: targetOwnerPub,
+          signature: cleanSig,
+          unannouncedAt,
+        });
+        for (const [pId, peer] of this.discoverPeers.entries()) {
+          if (pId !== fromPeerId && peer?.socket && !peer.socket.destroyed) {
+            safeWriteSocket(peer.socket, encoded);
+          }
+        }
+      } catch {}
+    }
+
     return true;
   }
 
   getDiscoveredServers() {
     const now = Date.now();
     const list = [];
+    let removedAny = false;
     for (const [code, srv] of this.discoveredServers.entries()) {
-      if (srv.lastSeen && now - srv.lastSeen < ANNOUNCE_EXPIRY_MS) {
+      const ts = Number(srv.announcedAt || srv.lastSeen || 0);
+      if (ts && now - ts < ANNOUNCE_EXPIRY_MS) {
         list.push(srv);
       } else {
         this.discoveredServers.delete(code);
+        removedAny = true;
       }
+    }
+    if (removedAny) {
+      this._saveCacheDebounced();
     }
     return list;
   }

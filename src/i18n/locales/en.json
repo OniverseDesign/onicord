@@ -266,6 +266,8 @@
       "add": "+ Add",
       "remove": "Remove",
       "surface": "Surface",
+      "surfaceSolid": "Solid",
+      "surfaceDuotone": "Duotone",
       "changeStyle": "Change style",
       "hideWidget": "Hide widget",
       "presets": {
@@ -285,6 +287,7 @@
         "conexion": "P2P orbital radar and peer latency",
         "ares": "Sent and received file split and index",
         "sketchpad": "Collaborative live drawing canvas",
+        "news": "Discover-style feed with your topics and RSS sources",
         "plugin": "Addon widget"
       }
     }
@@ -302,13 +305,15 @@
       "searchingPeers": "Searching peers in DHT...",
       "peersCount": "{{count}} peers",
       "offline": "OFFLINE",
-      "idleShort": "IDLE"
+      "idleShort": "IDLE",
+      "meshShort": "MESH"
     },
     "hardware": {
       "title": "Performance",
       "live": "Live",
       "all": "ALL",
       "netShort": "NET",
+      "cpuShort": "CPU",
       "cpuApp": "CPU App",
       "memoryOS": "Memory OS",
       "network": "Network",
@@ -384,7 +389,8 @@
       "received": "Received",
       "noDownloads": "No downloads",
       "filestoreIndex": "FileStore Index",
-      "objects": "Objects"
+      "objects": "Objects",
+      "p2pShort": "P2P"
     },
     "servers": {
       "title": "Statistics",
@@ -401,7 +407,70 @@
       "music-player": "Music",
       "servidores": "P2P Network",
       "sketchpad": "Collaborative Space",
-      "gaming_stats": "Activity"
+      "gaming_stats": "Activity",
+      "news": "News"
+    },
+    "news": {
+      "title": "News",
+      "settingsTitle": "Sources & Topics",
+      "refresh": "Refresh",
+      "backToFeed": "Back to feed",
+      "configure": "Configure topics",
+      "loading": "Loading news...",
+      "noTopics": "Choose at least one topic or RSS feed",
+      "noSaved": "No saved articles yet",
+      "emptyFeed": "No news available right now",
+      "retry": "Retry",
+      "unavailable": "News service unavailable",
+      "loadError": "Could not load news",
+      "nextArticle": "Next article",
+      "prevArticle": "Previous article",
+      "removeSaved": "Remove from saved",
+      "saveForLater": "Save for later",
+      "hideSource": "Hide this source",
+      "filterAll": "All",
+      "filterSaved": "Saved",
+      "timeMinutes": "{{count}}m",
+      "timeHours": "{{count}}h",
+      "timeDays": "{{count}}d",
+      "topicPlaceholder": "Add custom topic (e.g. AI, F1)...",
+      "addTopic": "Add topic",
+      "activeTopics": "Your topics",
+      "removeTopic": "Remove topic",
+      "suggestedTopics": "Suggested",
+      "rssPlaceholder": "Paste RSS or Atom URL (https://...)...",
+      "rssNamePlaceholder": "Name (optional, auto-detected)",
+      "addRss": "Add RSS feed",
+      "rssInvalidUrl": "Enter a valid http:// or https:// URL",
+      "noCustomFeeds": "Optional: add RSS/Atom URLs from your favorite blogs or outlets.",
+      "removeRss": "Remove feed",
+      "noMutedSources": "No muted sources yet. You can hide outlets from any article.",
+      "unmuteSource": "Show",
+      "tabs": {
+        "topics": "Topics",
+        "rss": "RSS",
+        "region": "Region",
+        "muted": "Hidden"
+      },
+      "categories": {
+        "tech": "Technology",
+        "gaming": "Gaming",
+        "movies": "Movies & TV",
+        "science": "Science",
+        "sports": "Sports",
+        "design": "Design",
+        "economy": "Economy",
+        "music": "Music"
+      },
+      "regions": {
+        "auto": "Automatic (Onicord language)",
+        "esAR": "Español · Argentina / LATAM",
+        "esMX": "Español · México",
+        "esES": "Español · España",
+        "enUS": "English · United States",
+        "enGB": "English · United Kingdom",
+        "ptBR": "Português · Brasil"
+      }
     },
     "sketchpad": {
       "title": "Drawing Board",
@@ -1366,6 +1435,10 @@
       "determineAutoSensitivity": "Determine automatic sensitivity",
       "noiseSuppression": "Noise Suppression",
       "noiseSuppressionDesc": "Reduces background noise.",
+      "noiseSuppressionModeDesc": "Choose between neural AI suppression (keyboards, fans), standard browser filtering, or unfiltered audio.",
+      "noiseSuppressionAi": "AI Enhanced",
+      "noiseSuppressionStandard": "Standard",
+      "noiseSuppressionOff": "Off",
       "echoCancellation": "Echo Cancellation",
       "echoCancellationDesc": "Prevents capturing audio from your speakers.",
       "autoGainControl": "Automatic Gain Control",
@@ -1373,6 +1446,10 @@
       "resetAudio": "Reset Audio Settings",
       "stopTest": "Stop Test",
       "testMic": "Test Microphone",
+      "listenSelf": "Listen to myself",
+      "stopListening": "Stop listening",
+      "listenSelfHint": "Live monitoring with active filters. Use headphones to avoid feedback.",
+      "vadThresholdLabel": "Threshold",
       "inputModeTitle": "Input Mode",
       "voiceActivity": "Voice Activity",
       "voiceActivityDesc": "The microphone will activate automatically when sound is detected above the threshold.",
@@ -1432,7 +1509,17 @@
       "localStreamEnabledToast": "Own stream large screen view enabled",
       "localStreamDisabledToast": "Own stream restricted to PiP floating window",
       "badgeTestTitle": "Taskbar Notification Overlay Badge",
-      "badgeTestDesc": "Test unread message counter badge on Windows taskbar (setOverlayIcon), macOS Dock, and window title."
+      "badgeTestDesc": "Test unread message counter badge on Windows taskbar (setOverlayIcon), macOS Dock, and window title.",
+      "windowControlsStyleTitle": "Window Controls Style (TitleBar)",
+      "windowControlsStyleDesc": "Preview the circular macOS traffic lights (left of the logo), neutral circular Linux/GTK style (right), or Windows style (right), or leave it on automatic OS detection.",
+      "windowControlsAuto": "Auto (OS)",
+      "windowControlsMac": "macOS",
+      "windowControlsLinux": "Linux",
+      "windowControlsWindows": "Windows",
+      "windowControlsToastAuto": "Window controls style set to automatic (OS)",
+      "windowControlsToastMac": "macOS window controls style enabled",
+      "windowControlsToastLinux": "Linux (GTK) window controls style enabled",
+      "windowControlsToastWindows": "Windows window controls style enabled"
     },
     "plugins": {
       "installedPlugins": "Installed Addons",
@@ -2029,7 +2116,13 @@
     "updateAvailableTitle": "Update Available",
     "updateAvailableMsg": "A newer version of Onicord is available (v{{version}}).",
     "updateDownloadedTitle": "Update ready",
-    "updateDownloadedMsg": "Onicord v{{version}} has been downloaded and will be installed on restart. Click to view what's new or restart now."
+    "updateDownloadedMsg": "Onicord v{{version}} has been downloaded and will be installed on restart. Click to view what's new or restart now.",
+    "supportPrompt": {
+      "title": "Enjoying Onicord?",
+      "message": "Onicord is free and independent. If you find it useful, consider supporting its development.",
+      "supportBtn": "Support",
+      "neverShowBtn": "Don't show again"
+    }
   },
   "gamesTab": {
     "masterTitle": "Activity & Presence",
@@ -2222,7 +2315,16 @@
     "noPendingRequests": "No pending access requests.",
     "noPendingDesc": "When someone requests to join, they will be listed here so you can admit or reject them.",
     "rejectBtn": "Reject",
-    "approveBtn": "Approve"
+    "approveBtn": "Approve",
+    "unannounceOrphanTooltip": "Disable Discover (you are the owner)",
+    "unannounceShortBtn": "Disable",
+    "unannounceBtn": "Disable Discover",
+    "unannounceConfirmTitle": "Disable Discover",
+    "unannounceConfirmDesc": "Do you want to remove \"{{server}}\" from the Discover network? This will broadcast a signed revocation to peers to hide it.",
+    "unannounceSuccessTitle": "Discover disabled",
+    "unannounceSuccessDesc": "The server was removed from the Discover network.",
+    "unannounceErrorTitle": "Could not disable",
+    "unannounceErrorDesc": "Could not remove the server from Discover."
   },
   "colorPicker": {
     "eyedropper": "Eyedropper",

@@ -11,7 +11,6 @@ export default function RoomRightSidebar({
   sanitizedMembersList,
   voiceMembersDisplay,
   voice,
-  handleVoiceUserContextMenu,
   handleMemberContextMenu,
   handleUserClick,
   profile,
@@ -68,9 +67,6 @@ export default function RoomRightSidebar({
       <MembersSidebar
         members={sanitizedMembersList}
         voiceMembers={voiceMembersDisplay}
-        onVoiceUserContextMenu={
-          voice.inVoice ? handleVoiceUserContextMenu : undefined
-        }
         onMemberContextMenu={handleMemberContextMenu}
         onUserClick={handleUserClick}
         profile={profile}

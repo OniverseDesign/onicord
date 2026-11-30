@@ -15,7 +15,6 @@ const ACTIVITY_TYPE_ICON = {
 export default function MembersSidebar({
   members,
   voiceMembers,
-  onVoiceUserContextMenu,
   onMemberContextMenu,
   onUserClick, 
   profile,
@@ -96,13 +95,6 @@ export default function MembersSidebar({
 
   const handleContextMenu = (e, member) => {
     e.preventDefault();
-    if (onVoiceUserContextMenu && member.peerId && member.channelId) {
-      onVoiceUserContextMenu(e, {
-        peerId: member.peerId,
-        nickname: member.nickname || "Usuario",
-      });
-      return;
-    }
     if (onMemberContextMenu) {
       onMemberContextMenu(e, member);
     }

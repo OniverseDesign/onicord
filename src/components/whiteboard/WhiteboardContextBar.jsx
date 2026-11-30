@@ -19,6 +19,14 @@ import {
   BringToFront,
   SendToBack,
   Download,
+  Bold,
+  Italic,
+  Strikethrough,
+  AlignLeft,
+  AlignCenter,
+  AlignRight,
+  List,
+  Type,
 } from "lucide-react";
 import Tooltip from "../ui/Tooltip";
 import {
@@ -26,6 +34,9 @@ import {
   WB_PEN_COLORS,
   WB_SHAPES,
   WB_CONNECTORS,
+  WB_TEXT_SIZES,
+  WB_TEXT_WEIGHTS,
+  resolveWbTextSize,
   createWbId,
 } from "./whiteboardConstants";
 import { renderShapeIcon, renderConnectorIcon } from "./whiteboardGeometry";
@@ -44,6 +55,15 @@ export default function WhiteboardContextBar({
   setContextColorOpen,
   contextAlignOpen,
   setContextAlignOpen,
+  contextSizeOpen,
+  setContextSizeOpen,
+  contextWeightOpen,
+  setContextWeightOpen,
+  contextTextAlignOpen,
+  setContextTextAlignOpen,
+  isEditing,
+  activeInlineFormats,
+  onApplyTextFormat,
   upsertBatch,
   onModifyTable,
   onBringToFront,
@@ -62,9 +82,48 @@ export default function WhiteboardContextBar({
 
   const isSectionSelected = selectedElement?.type === "section";
   const isGroupOrMulti = commonProps.count >= 2 || commonProps.hasGroup;
+  const firstTextEl = selectedElements[0];
+  const hasSelection = Boolean(isEditing && activeInlineFormats?.hasSelection);
+  const currentSizeToken =
+    hasSelection && activeInlineFormats?.inlineSizeToken
+      ? WB_TEXT_SIZES.find((s) => s.id === activeInlineFormats.inlineSizeToken) ||
+        resolveWbTextSize(firstTextEl?.style, firstTextEl?.type === "text" ? "lg" : "sm")
+      : resolveWbTextSize(
+          firstTextEl?.style,
+          firstTextEl?.type === "text" ? "lg" : "sm"
+        );
+  const currentWeight =
+    hasSelection && activeInlineFormats?.inlineWeight
+      ? activeInlineFormats.inlineWeight
+      : (firstTextEl?.style?.fontWeight ?? (firstTextEl?.type === "sticky" ? 400 : 600));
+  const currentAlign =
+    firstTextEl?.style?.textAlign || (firstTextEl?.type === "shape" ? "center" : "left");
+
+  const isBoldActive = hasSelection
+    ? activeInlineFormats.bold
+    : currentWeight >= 700;
+  const isItalicActive = hasSelection
+    ? activeInlineFormats.italic
+    : firstTextEl?.style?.fontStyle === "italic";
+  const isStrikeActive = hasSelection
+    ? activeInlineFormats.strike
+    : firstTextEl?.style?.textDecoration === "line-through";
+  const isBulletActive = isEditing
+    ? activeInlineFormats?.bullet
+    : Boolean(firstTextEl?.richText && firstTextEl.richText.includes("<ul>"));
+
+  const closeAllMenus = () => {
+    setContextShapeOpen(false);
+    setContextColorOpen(false);
+    setContextAlignOpen(false);
+    setContextSizeOpen?.(false);
+    setContextWeightOpen?.(false);
+    setContextTextAlignOpen?.(false);
+  };
 
   return (
     <div
+      onMouseDown={(e) => e.preventDefault()}
       onPointerDown={(e) => e.stopPropagation()}
       style={{
         left: Math.max(120, Math.min(canvasWidth - 120, contextBarPos.x)),
@@ -270,6 +329,231 @@ export default function WhiteboardContextBar({
             <SquareDashed size={16} />
           </button>
         </Tooltip>
+      )}
+
+      {/* Rich Text Formatting Controls (text, sticky, shape) */}
+      {commonProps.allTextCapable && (
+        <>
+          <div className="w-px h-4 bg-onicord-tint/15 mx-0.5" />
+
+          {/* Text Size Token */}
+          <div className="relative">
+            <Tooltip content="Tamaño de texto" side="top">
+              <button
+                type="button"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => {
+                  const next = !contextSizeOpen;
+                  closeAllMenus();
+                  setContextSizeOpen?.(next);
+                }}
+                className="flex items-center gap-1 px-2 py-1 rounded-xl hover:bg-onicord-hover text-xs font-semibold transition-colors cursor-pointer"
+              >
+                <Type size={14} />
+                <span>{currentSizeToken.short}</span>
+                <ChevronDown size={13} />
+              </button>
+            </Tooltip>
+            {contextSizeOpen && (
+              <div className="absolute bottom-full left-0 mb-2 p-1 rounded-xl bg-onicord-surface/95 backdrop-blur-onicord-island border border-onicord-island shadow-xl flex flex-col gap-0.5 min-w-[140px]">
+                {WB_TEXT_SIZES.map((sz) => (
+                  <button
+                    key={sz.id}
+                    type="button"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => {
+                      onApplyTextFormat?.("size", sz);
+                      setContextSizeOpen?.(false);
+                    }}
+                    className={cn(
+                      "flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs hover:bg-onicord-hover cursor-pointer",
+                      currentSizeToken.id === sz.id && "bg-onicord-tint/15 text-onicord-accent font-semibold"
+                    )}
+                  >
+                    <span>{sz.label}</span>
+                    <span className="text-onicord-muted font-mono text-[10px]">{sz.fontSize}px</span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* Font Weight (Light / Regular / Bold) */}
+          <div className="relative">
+            <Tooltip content="Grosor de fuente" side="top">
+              <button
+                type="button"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => {
+                  const next = !contextWeightOpen;
+                  closeAllMenus();
+                  setContextWeightOpen?.(next);
+                }}
+                className="flex items-center gap-1 px-2 py-1 rounded-xl hover:bg-onicord-hover text-xs transition-colors cursor-pointer"
+              >
+                <span className="font-medium">
+                  {WB_TEXT_WEIGHTS.find((w) => w.value === currentWeight)?.label || "Semi"}
+                </span>
+                <ChevronDown size={13} />
+              </button>
+            </Tooltip>
+            {contextWeightOpen && (
+              <div className="absolute bottom-full left-0 mb-2 p-1 rounded-xl bg-onicord-surface/95 backdrop-blur-onicord-island border border-onicord-island shadow-xl flex flex-col gap-0.5 min-w-[110px]">
+                {WB_TEXT_WEIGHTS.map((w) => (
+                  <button
+                    key={w.value}
+                    type="button"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => {
+                      onApplyTextFormat?.("weight", w.value);
+                      setContextWeightOpen?.(false);
+                    }}
+                    style={{ fontWeight: w.value }}
+                    className={cn(
+                      "text-left px-2.5 py-1.5 rounded-lg text-xs hover:bg-onicord-hover cursor-pointer",
+                      currentWeight === w.value && "bg-onicord-tint/15 text-onicord-accent"
+                    )}
+                  >
+                    {w.label}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* Bold, Italic, Strikethrough */}
+          <Tooltip content="Negrita (Ctrl+B)" side="top">
+            <button
+              type="button"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => onApplyTextFormat?.("bold")}
+              className={cn(
+                "p-1.5 rounded-xl transition-colors cursor-pointer",
+                isBoldActive ? "bg-onicord-accent/20 text-onicord-accent" : "hover:bg-onicord-hover"
+              )}
+            >
+              <Bold size={15} />
+            </button>
+          </Tooltip>
+          <Tooltip content="Itálica (Ctrl+I)" side="top">
+            <button
+              type="button"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => onApplyTextFormat?.("italic")}
+              className={cn(
+                "p-1.5 rounded-xl transition-colors cursor-pointer",
+                isItalicActive ? "bg-onicord-accent/20 text-onicord-accent" : "hover:bg-onicord-hover"
+              )}
+            >
+              <Italic size={15} />
+            </button>
+          </Tooltip>
+          <Tooltip content="Tachado (Ctrl+Shift+X)" side="top">
+            <button
+              type="button"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => onApplyTextFormat?.("strike")}
+              className={cn(
+                "p-1.5 rounded-xl transition-colors cursor-pointer",
+                isStrikeActive ? "bg-onicord-accent/20 text-onicord-accent" : "hover:bg-onicord-hover"
+              )}
+            >
+              <Strikethrough size={15} />
+            </button>
+          </Tooltip>
+
+          {/* Text Alignment */}
+          <div className="relative">
+            <Tooltip content="Alineación de texto" side="top">
+              <button
+                type="button"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => {
+                  const next = !contextTextAlignOpen;
+                  closeAllMenus();
+                  setContextTextAlignOpen?.(next);
+                }}
+                className="flex items-center gap-0.5 p-1.5 rounded-xl hover:bg-onicord-hover transition-colors cursor-pointer"
+              >
+                {currentAlign === "center" ? (
+                  <AlignCenter size={15} />
+                ) : currentAlign === "right" ? (
+                  <AlignRight size={15} />
+                ) : (
+                  <AlignLeft size={15} />
+                )}
+                <ChevronDown size={12} />
+              </button>
+            </Tooltip>
+            {contextTextAlignOpen && (
+              <div className="absolute bottom-full left-1/2 -translate-x-1/2 mb-2 p-1 rounded-xl bg-onicord-surface/95 backdrop-blur-onicord-island border border-onicord-island shadow-xl flex gap-0.5">
+                <Tooltip content="Alinear a la izquierda" side="top">
+                  <button
+                    type="button"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => {
+                      onApplyTextFormat?.("align", "left");
+                      setContextTextAlignOpen?.(false);
+                    }}
+                    className={cn(
+                      "p-1.5 rounded-lg hover:bg-onicord-hover cursor-pointer",
+                      currentAlign === "left" && "bg-onicord-tint/15 text-onicord-accent"
+                    )}
+                  >
+                    <AlignLeft size={15} />
+                  </button>
+                </Tooltip>
+                <Tooltip content="Centrar texto" side="top">
+                  <button
+                    type="button"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => {
+                      onApplyTextFormat?.("align", "center");
+                      setContextTextAlignOpen?.(false);
+                    }}
+                    className={cn(
+                      "p-1.5 rounded-lg hover:bg-onicord-hover cursor-pointer",
+                      currentAlign === "center" && "bg-onicord-tint/15 text-onicord-accent"
+                    )}
+                  >
+                    <AlignCenter size={15} />
+                  </button>
+                </Tooltip>
+                <Tooltip content="Alinear a la derecha" side="top">
+                  <button
+                    type="button"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => {
+                      onApplyTextFormat?.("align", "right");
+                      setContextTextAlignOpen?.(false);
+                    }}
+                    className={cn(
+                      "p-1.5 rounded-lg hover:bg-onicord-hover cursor-pointer",
+                      currentAlign === "right" && "bg-onicord-tint/15 text-onicord-accent"
+                    )}
+                  >
+                    <AlignRight size={15} />
+                  </button>
+                </Tooltip>
+              </div>
+            )}
+          </div>
+
+          {/* Bullets */}
+          <Tooltip content="Lista con bullets" side="top">
+            <button
+              type="button"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => onApplyTextFormat?.("bullet")}
+              className={cn(
+                "p-1.5 rounded-xl transition-colors cursor-pointer",
+                isBulletActive ? "bg-onicord-accent/20 text-onicord-accent" : "hover:bg-onicord-hover"
+              )}
+            >
+              <List size={15} />
+            </button>
+          </Tooltip>
+        </>
       )}
 
       {/* Align & Distribute */}

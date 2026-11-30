@@ -718,6 +718,10 @@ function registerP2PServerHandlers() {
     return discoverService.rejectKnock(roomCode, applicant);
   });
 
+  ipcMain.handle("discover:unannounce-server", async (_event, roomCode) => {
+    return discoverService.unannounceServer(roomCode, { requireOwnership: true });
+  });
+
   // === Security & Identity Verification Handlers ===
   const getOrDeriveLocalPublicKeyHex = () => {
     const activeId = global.roomManager?.p2pService?._resolveLocalPeerId();

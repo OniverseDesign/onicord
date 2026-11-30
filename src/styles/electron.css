@@ -16,4 +16,78 @@
   .onicord-titlebar-btn-close {
     @apply hover:bg-onicord-danger hover:text-onicord-on-danger;
   }
+
+  .onicord-mac-controls {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 0 2px;
+  }
+
+  .onicord-mac-btn {
+    width: 12px;
+    height: 12px;
+    border-radius: 9999px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    padding: 0;
+    border: 0.5px solid transparent;
+    transition: filter 120ms ease, background-color 120ms ease, border-color 120ms ease;
+  }
+
+  .onicord-mac-btn-close {
+    background-color: #ff5f57;
+    border-color: #e0443e;
+    color: #4d0000;
+  }
+
+  .onicord-mac-btn-minimize {
+    background-color: #febc2e;
+    border-color: #d89e24;
+    color: #995700;
+  }
+
+  .onicord-mac-btn-maximize {
+    background-color: #28c840;
+    border-color: #1aab29;
+    color: #006500;
+  }
+
+  .onicord-mac-btn:active {
+    filter: brightness(0.85);
+  }
+
+  .onicord-mac-btn-icon {
+    width: 8px;
+    height: 8px;
+    opacity: 0;
+    transition: opacity 100ms ease;
+    pointer-events: none;
+  }
+
+  .onicord-mac-controls:hover .onicord-mac-btn-icon,
+  .onicord-mac-controls:focus-within .onicord-mac-btn-icon {
+    opacity: 1;
+  }
+
+  .onicord-mac-controls-unfocused:not(:hover):not(:focus-within) .onicord-mac-btn {
+    background-color: var(--onicord-overlay);
+    border-color: var(--onicord-border-strong);
+  }
+
+  .onicord-linux-controls {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .onicord-linux-btn {
+    @apply flex h-[22px] w-[22px] items-center justify-center rounded-full bg-onicord-tint/10 text-onicord-subtext transition-colors duration-fast hover:bg-onicord-overlay hover:text-onicord-text cursor-pointer;
+  }
+
+  .onicord-linux-btn-close {
+    @apply hover:bg-onicord-danger hover:text-onicord-on-danger;
+  }
 }

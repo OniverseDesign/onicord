@@ -132,7 +132,7 @@ export default function ChannelsSidebar({
   serverFlame,
   getChannelUnreadCount,
   handleChannelContextMenu,
-  handleVoiceUserContextMenu,
+  handleMemberContextMenu,
   setShowSettings,
   activeStreamUserIdRef,
   setActiveStreamUserId,
@@ -422,15 +422,7 @@ export default function ChannelsSidebar({
                   activity={m.activity}
                   connectionType={m.connectionType}
                   draggable={canMoveMembers}
-                  onContextMenu={
-                    !m.isSelf && (m.peerId || m.id)
-                      ? (e) =>
-                          handleVoiceUserContextMenu(e, {
-                            peerId: m.peerId || m.id,
-                            nickname: m.nickname,
-                          })
-                      : undefined
-                  }
+                  onContextMenu={(e) => handleMemberContextMenu?.(e, m)}
                   onJoinStream={async (targetPeerId) => {
                     setIsMultiStreamMode?.(false);
                     activeStreamUserIdRef.current = targetPeerId;

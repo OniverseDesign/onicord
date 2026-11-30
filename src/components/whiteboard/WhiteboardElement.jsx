@@ -4,6 +4,8 @@ import { Lock } from "lucide-react";
 import { cn } from "../../lib/cn";
 import { getMediaUrl } from "../../lib/media";
 import SmartAnimatedImage from "../ui/SmartAnimatedImage";
+import { resolveWbTextSize } from "./whiteboardConstants";
+import { WhiteboardRichEditor, RichTextReadOnly } from "./whiteboardRichText";
 
 /**
  * Builds an SVG path string for a closed polygon with exact circular corner fillets (Figma/Illustrator style)
@@ -327,9 +329,12 @@ export default function WhiteboardElement({
   editingBy,
   canEdit,
   autoDownload = true,
+  activeEditorRef,
   onPointerDown,
   onDoubleClick,
   onTextChange,
+  onRichTextChange,
+  onEditorSelectionChange,
   onTableCellChange,
   onFinishEdit,
   onResizeStart,
@@ -341,14 +346,14 @@ export default function WhiteboardElement({
   const textareaRef = useRef(null);
 
   useEffect(() => {
-    if (isEditing && textareaRef.current) {
+    if (isEditing && el.type === "section" && textareaRef.current) {
       const elRef = textareaRef.current;
       requestAnimationFrame(() => {
         elRef.focus();
         elRef.select();
       });
     }
-  }, [isEditing]);
+  }, [isEditing, el.type]);
 
   if (el.type === "connector" || el.deleted) {
     return null;
@@ -363,6 +368,20 @@ export default function WhiteboardElement({
       : isDarkFill
         ? "#F4F4F5"
         : "#18181B";
+
+  const sizeToken = resolveWbTextSize(
+    el.style,
+    el.type === "text" ? "lg" : "sm"
+  );
+  const blockTextStyle = {
+    color: textColor,
+    fontSize: sizeToken.cssVar,
+    lineHeight: sizeToken.lhVar,
+    fontWeight: el.style?.fontWeight ?? (el.type === "sticky" ? 400 : 600),
+    fontStyle: el.style?.fontStyle || "normal",
+    textDecoration: el.style?.textDecoration || "none",
+    textAlign: el.style?.textAlign || (el.type === "shape" ? "center" : "left"),
+  };
 
   const handles = ["nw", "ne", "sw", "se"];
 
@@ -411,28 +430,25 @@ export default function WhiteboardElement({
           className="w-full h-full rounded-xl p-3 flex flex-col justify-between border border-onicord-border"
         >
           {isEditing ? (
-            <textarea
-              ref={textareaRef}
-              value={el.text || ""}
-              onChange={(e) => onTextChange(el.id, e.target.value)}
-              onBlur={onFinishEdit}
-              onPointerDown={(e) => e.stopPropagation()}
-              onKeyDown={(e) => {
-                if (e.key === "Escape") onFinishEdit();
-              }}
-              style={{ color: textColor }}
+            <WhiteboardRichEditor
+              el={el}
+              editorRef={activeEditorRef || textareaRef}
+              onChange={(id, plain, rich) =>
+                onRichTextChange ? onRichTextChange(id, plain, rich) : onTextChange(id, plain)
+              }
+              onFinishEdit={onFinishEdit}
+              onSelectionChange={onEditorSelectionChange}
               placeholder={t("whiteboard.writeNote", "Escribe una nota...")}
-              className="w-full h-full bg-transparent resize-none outline-none text-sm font-medium leading-snug placeholder:text-black/40"
+              style={blockTextStyle}
+              className="w-full flex-1 overflow-y-auto"
             />
           ) : (
-            <div
-              style={{ color: textColor }}
-              className="w-full flex-1 text-sm font-medium leading-snug whitespace-pre-wrap break-words overflow-hidden"
-            >
-              {el.text || (
-                <span className="opacity-40 italic">{t("whiteboard.doubleClickToEdit", "Doble clic para editar")}</span>
-              )}
-            </div>
+            <RichTextReadOnly
+              el={el}
+              placeholder={t("whiteboard.doubleClickToEdit", "Doble clic para editar")}
+              style={blockTextStyle}
+              className="w-full flex-1 overflow-hidden pointer-events-none"
+            />
           )}
           {el.authorName && (
             <div
@@ -451,34 +467,26 @@ export default function WhiteboardElement({
           <ShapeSvg el={el} />
           <div className="absolute inset-0 flex items-center justify-center p-3 overflow-hidden">
             {isEditing ? (
-              <div className="relative w-full max-h-full grid">
-                <span
-                  aria-hidden="true"
-                  className="invisible col-start-1 row-start-1 text-sm font-semibold text-center whitespace-pre-wrap break-words leading-snug min-h-[1.25rem]"
-                >
-                  {(el.text || " ") + "\n"}
-                </span>
-                <textarea
-                  ref={textareaRef}
-                  value={el.text || ""}
-                  onChange={(e) => onTextChange(el.id, e.target.value)}
-                  onBlur={onFinishEdit}
-                  onPointerDown={(e) => e.stopPropagation()}
-                  onKeyDown={(e) => {
-                    if (e.key === "Escape") onFinishEdit();
-                  }}
-                  style={{ color: textColor }}
+              <div className="w-full max-h-full overflow-y-auto">
+                <WhiteboardRichEditor
+                  el={el}
+                  editorRef={activeEditorRef || textareaRef}
+                  onChange={(id, plain, rich) =>
+                    onRichTextChange ? onRichTextChange(id, plain, rich) : onTextChange(id, plain)
+                  }
+                  onFinishEdit={onFinishEdit}
+                  onSelectionChange={onEditorSelectionChange}
                   placeholder={t("whiteboard.writeShort", "Escribe...")}
-                  className="col-start-1 row-start-1 w-full h-full bg-transparent resize-none outline-none text-center text-sm font-semibold leading-snug overflow-hidden placeholder:text-black/35"
+                  style={blockTextStyle}
+                  className="w-full min-h-[1.25rem]"
                 />
               </div>
             ) : (
-              <span
-                style={{ color: textColor }}
-                className="text-sm font-semibold text-center whitespace-pre-wrap break-words leading-snug pointer-events-none"
-              >
-                {el.text}
-              </span>
+              <RichTextReadOnly
+                el={el}
+                style={blockTextStyle}
+                className="w-full pointer-events-none"
+              />
             )}
           </div>
         </div>
@@ -488,34 +496,26 @@ export default function WhiteboardElement({
       {el.type === "text" && (
         <div className="w-full h-full flex items-start p-1">
           {isEditing ? (
-            <textarea
-              ref={textareaRef}
-              value={el.text || ""}
-              onChange={(e) => onTextChange(el.id, e.target.value)}
-              onBlur={onFinishEdit}
-              onPointerDown={(e) => e.stopPropagation()}
-              onKeyDown={(e) => {
-                if (e.key === "Escape") onFinishEdit();
-              }}
+            <WhiteboardRichEditor
+              el={el}
+              editorRef={activeEditorRef || textareaRef}
+              onChange={(id, plain, rich) =>
+                onRichTextChange ? onRichTextChange(id, plain, rich) : onTextChange(id, plain)
+              }
+              onFinishEdit={onFinishEdit}
+              onSelectionChange={onEditorSelectionChange}
               placeholder={t("whiteboard.writeSomething", "Escribe algo...")}
-              style={{
-                color: textColor,
-                fontSize: `${el.style?.fontSize || 18}px`,
-              }}
-              className="w-full h-full bg-transparent resize-none outline-none font-semibold leading-snug"
+              style={blockTextStyle}
+              className="w-full h-full overflow-y-auto"
             />
           ) : (
-            <div
-              style={{
-                color: textColor,
-                fontSize: `${el.style?.fontSize || 18}px`,
-              }}
-              className="w-full h-full font-semibold leading-snug whitespace-pre-wrap break-words"
-            >
-              {el.text || (
-                <span className="opacity-40 italic text-sm">{t("whiteboard.emptyText", "Texto vacío")}</span>
-              )}
-            </div>
+            <RichTextReadOnly
+              el={el}
+              placeholder={t("whiteboard.emptyText", "Texto vacío")}
+              placeholderClassName="text-sm"
+              style={blockTextStyle}
+              className="w-full h-full pointer-events-none"
+            />
           )}
         </div>
       )}

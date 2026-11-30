@@ -1,87 +1,338 @@
-import { useState, useRef, useEffect } from "react";
+import { useState, useRef, useEffect, useCallback, useMemo } from "react";
+import {
+  normalizeAudioSettings,
+  resolveBrowserNoiseSuppression,
+} from "../lib/audioSettings";
+import { createMicProcessingPipeline } from "../lib/voice/micProcessorPipeline";
 
-export function useMicTest(inputDeviceId) {
+function createAudioContext48k() {
+  const AudioCtx = window.AudioContext || window.webkitAudioContext;
+  try {
+    return new AudioCtx({ sampleRate: 48000 });
+  } catch {
+    return new AudioCtx();
+  }
+}
+
+async function acquireTestMicStream(settings) {
+  const baseConfig = {
+    echoCancellation: settings.echoCancellation ?? true,
+    noiseSuppression: resolveBrowserNoiseSuppression(settings),
+    autoGainControl: settings.autoGainControl ?? true,
+  };
+  const inputId = settings.inputDeviceId && settings.inputDeviceId !== "default"
+    ? settings.inputDeviceId
+    : "";
+
+  if (inputId) {
+    try {
+      return await navigator.mediaDevices.getUserMedia({
+        audio: {
+          ...baseConfig,
+          channelCount: { ideal: 1 },
+          sampleRate: { ideal: 48000 },
+          deviceId: { exact: inputId },
+        },
+        video: false,
+      });
+    } catch {
+      try {
+        return await navigator.mediaDevices.getUserMedia({
+          audio: { ...baseConfig, deviceId: { ideal: inputId } },
+          video: false,
+        });
+      } catch {
+        // Fall back to default input
+      }
+    }
+  }
+
+  try {
+    return await navigator.mediaDevices.getUserMedia({
+      audio: {
+        ...baseConfig,
+        channelCount: { ideal: 1 },
+        sampleRate: { ideal: 48000 },
+      },
+      video: false,
+    });
+  } catch {
+    return await navigator.mediaDevices.getUserMedia({
+      audio: { ...baseConfig },
+      video: false,
+    });
+  }
+}
+
+export function useMicTest(audioOrDeviceId) {
+  const settings = useMemo(() => {
+    if (typeof audioOrDeviceId === "string" || audioOrDeviceId == null) {
+      return normalizeAudioSettings({ inputDeviceId: audioOrDeviceId || "" });
+    }
+    return normalizeAudioSettings(audioOrDeviceId);
+  }, [audioOrDeviceId]);
+
   const [isTestingMic, setIsTestingMic] = useState(false);
   const [micLevel, setMicLevel] = useState(0);
+  const [isGateOpen, setIsGateOpen] = useState(false);
+  const [isMonitoring, setIsMonitoring] = useState(false);
+
+  const settingsRef = useRef(settings);
+  settingsRef.current = settings;
 
   const audioContextRef = useRef(null);
   const streamRef = useRef(null);
+  const pipelineRef = useRef(null);
+  const monitorGainRef = useRef(null);
   const animationFrameRef = useRef(null);
+  const sessionTokenRef = useRef(0);
+  const isTestingRef = useRef(false);
+  const isMonitoringRef = useRef(false);
 
-  const toggleMicTest = async () => {
-    if (isTestingMic) {
-      stopTest();
-    } else {
-      setIsTestingMic(true);
-      try {
-        const stream = await navigator.mediaDevices.getUserMedia({
-          audio: inputDeviceId
-            ? { deviceId: { exact: inputDeviceId } }
-            : true,
-          video: false,
-        });
-        streamRef.current = stream;
-
-        const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-        audioContextRef.current = audioCtx;
-
-        const analyser = audioCtx.createAnalyser();
-        analyser.fftSize = 256;
-        const source = audioCtx.createMediaStreamSource(stream);
-        source.connect(analyser);
-
-        const dataArray = new Uint8Array(analyser.frequencyBinCount);
-
-        const checkLevel = () => {
-          analyser.getByteFrequencyData(dataArray);
-          let sum = 0;
-          for (let i = 0; i < dataArray.length; i++) sum += dataArray[i];
-          const average = sum / dataArray.length;
-          const percent = Math.min(100, Math.round((average / 128) * 100));
-          setMicLevel(percent);
-          animationFrameRef.current = requestAnimationFrame(checkLevel);
-        };
-        checkLevel();
-      } catch (err) {
-        console.error("Error starting mic test hook:", err);
-        setIsTestingMic(false);
-      }
+  const teardownGraph = useCallback(() => {
+    sessionTokenRef.current += 1;
+    if (animationFrameRef.current) {
+      cancelAnimationFrame(animationFrameRef.current);
+      animationFrameRef.current = null;
     }
-  };
-
-  const stopTest = () => {
-    setIsTestingMic(false);
-    setMicLevel(0);
-    if (animationFrameRef.current) cancelAnimationFrame(animationFrameRef.current);
+    if (monitorGainRef.current) {
+      try { monitorGainRef.current.disconnect(); } catch {}
+      monitorGainRef.current = null;
+    }
+    if (pipelineRef.current) {
+      try { pipelineRef.current.cleanup(); } catch {}
+      pipelineRef.current = null;
+    }
     if (audioContextRef.current) {
       audioContextRef.current.close().catch(() => {});
       audioContextRef.current = null;
     }
     if (streamRef.current) {
-      streamRef.current.getTracks().forEach((track) => track.stop());
+      streamRef.current.getTracks().forEach((track) => {
+        try {
+          track.enabled = false;
+          track.stop();
+        } catch {}
+      });
       streamRef.current = null;
     }
-  };
+  }, []);
 
-  // Stop test if input device ID changes
-  useEffect(() => {
-    if (isTestingMic) {
-      stopTest();
+  const stopTest = useCallback(() => {
+    isTestingRef.current = false;
+    isMonitoringRef.current = false;
+    setIsTestingMic(false);
+    setIsMonitoring(false);
+    setMicLevel(0);
+    setIsGateOpen(false);
+    teardownGraph();
+  }, [teardownGraph]);
+
+  const syncMonitoringGraph = useCallback((enableMonitor) => {
+    const ctx = audioContextRef.current;
+    const pipeline = pipelineRef.current;
+    if (!ctx || !pipeline?.inputGainNode) return;
+
+    if (monitorGainRef.current) {
+      try { pipeline.inputGainNode.disconnect(monitorGainRef.current); } catch {}
+      try { monitorGainRef.current.disconnect(); } catch {}
+      monitorGainRef.current = null;
     }
-  }, [inputDeviceId]);
+
+    if (enableMonitor) {
+      const monitorGain = ctx.createGain();
+      const outVol = (settingsRef.current?.outputVolume ?? 100) / 100;
+      monitorGain.gain.setValueAtTime(Math.max(0, Math.min(2, outVol)), ctx.currentTime);
+      pipeline.inputGainNode.connect(monitorGain);
+      monitorGain.connect(ctx.destination);
+      monitorGainRef.current = monitorGain;
+    }
+  }, []);
+
+  const startTest = useCallback(
+    async (withMonitoring = false) => {
+      teardownGraph();
+      const token = sessionTokenRef.current;
+      const activeSettings = settingsRef.current;
+
+      isTestingRef.current = true;
+      isMonitoringRef.current = Boolean(withMonitoring);
+      setIsTestingMic(true);
+      setIsMonitoring(Boolean(withMonitoring));
+
+      try {
+        const stream = await acquireTestMicStream(activeSettings);
+        if (sessionTokenRef.current !== token) {
+          stream.getTracks().forEach((t) => t.stop());
+          return;
+        }
+        streamRef.current = stream;
+
+        const audioCtx = createAudioContext48k();
+        audioContextRef.current = audioCtx;
+
+        const outputId =
+          activeSettings.outputDeviceId && activeSettings.outputDeviceId !== "default"
+            ? activeSettings.outputDeviceId
+            : "";
+        if (outputId && typeof audioCtx.setSinkId === "function") {
+          audioCtx.setSinkId(outputId).catch(() => {});
+        }
+
+        const pipeline = await createMicProcessingPipeline(audioCtx, stream, activeSettings, {
+          muted: false,
+          onMetrics: ({ levelPercent, isGateOpen: gateOpen }) => {
+            if (sessionTokenRef.current !== token) return;
+            setMicLevel(levelPercent || 0);
+            setIsGateOpen(Boolean(gateOpen));
+          },
+        });
+
+        if (sessionTokenRef.current !== token) {
+          pipeline.cleanup();
+          audioCtx.close().catch(() => {});
+          stream.getTracks().forEach((t) => t.stop());
+          return;
+        }
+
+        pipelineRef.current = pipeline;
+
+        if (!pipeline.usesWorklet) {
+          const analyser = audioCtx.createAnalyser();
+          analyser.fftSize = 256;
+          pipeline.inputGainNode.connect(analyser);
+          const dataArray = new Uint8Array(analyser.frequencyBinCount);
+          const checkLevel = () => {
+            if (sessionTokenRef.current !== token) return;
+            analyser.getByteFrequencyData(dataArray);
+            let sum = 0;
+            for (let i = 0; i < dataArray.length; i++) sum += dataArray[i];
+            const avg = sum / dataArray.length;
+            const percent = Math.min(100, Math.round((avg / 128) * 100));
+            setMicLevel(percent);
+            setIsGateOpen(
+              activeSettings.autoVad === false
+                ? percent > (activeSettings.vadThreshold || 50)
+                : avg > 8,
+            );
+            animationFrameRef.current = requestAnimationFrame(checkLevel);
+          };
+          checkLevel();
+        }
+
+        if (isMonitoringRef.current) {
+          syncMonitoringGraph(true);
+        }
+      } catch (err) {
+        if (sessionTokenRef.current === token) {
+          console.error("Error starting mic test hook:", err);
+          stopTest();
+        }
+      }
+    },
+    [stopTest, syncMonitoringGraph, teardownGraph],
+  );
+
+  const toggleMicTest = useCallback(async () => {
+    if (isTestingRef.current) {
+      stopTest();
+    } else {
+      await startTest(false);
+    }
+  }, [startTest, stopTest]);
+
+  const toggleMonitoring = useCallback(async () => {
+    if (!isTestingRef.current) {
+      await startTest(true);
+      return;
+    }
+    const next = !isMonitoringRef.current;
+    isMonitoringRef.current = next;
+    setIsMonitoring(next);
+    syncMonitoringGraph(next);
+  }, [startTest, syncMonitoringGraph]);
+
+  // Apply live worklet/gain settings while testing
+  useEffect(() => {
+    if (!isTestingRef.current) return;
+    pipelineRef.current?.updateSettings(settings);
+    if (monitorGainRef.current && audioContextRef.current) {
+      const outVol = (settings.outputVolume ?? 100) / 100;
+      monitorGainRef.current.gain.setTargetAtTime(
+        Math.max(0, Math.min(2, outVol)),
+        audioContextRef.current.currentTime,
+        0.02,
+      );
+    }
+  }, [
+    settings.inputVolume,
+    settings.autoVad,
+    settings.vadThreshold,
+    settings.inputMode,
+    settings.noiseSuppressionMode,
+    settings.outputVolume,
+  ]);
+
+  // Update monitor output device live
+  useEffect(() => {
+    if (!isTestingRef.current || !audioContextRef.current) return;
+    const outputId =
+      settings.outputDeviceId && settings.outputDeviceId !== "default"
+        ? settings.outputDeviceId
+        : "";
+    if (typeof audioContextRef.current.setSinkId === "function") {
+      audioContextRef.current.setSinkId(outputId).catch(() => {});
+    }
+  }, [settings.outputDeviceId]);
+
+  // Stop test if input device changes
+  const prevInputIdRef = useRef(settings.inputDeviceId);
+  useEffect(() => {
+    if (prevInputIdRef.current !== settings.inputDeviceId) {
+      prevInputIdRef.current = settings.inputDeviceId;
+      if (isTestingRef.current) {
+        stopTest();
+      }
+    }
+  }, [settings.inputDeviceId, stopTest]);
+
+  // Restart capture if browser-level constraints change while testing
+  const browserNs = resolveBrowserNoiseSuppression(settings);
+  const prevHwConstraintsRef = useRef({
+    browserNs,
+    echoCancellation: settings.echoCancellation,
+    autoGainControl: settings.autoGainControl,
+  });
+  useEffect(() => {
+    const prev = prevHwConstraintsRef.current;
+    const changed =
+      prev.browserNs !== browserNs ||
+      prev.echoCancellation !== settings.echoCancellation ||
+      prev.autoGainControl !== settings.autoGainControl;
+    prevHwConstraintsRef.current = {
+      browserNs,
+      echoCancellation: settings.echoCancellation,
+      autoGainControl: settings.autoGainControl,
+    };
+    if (changed && isTestingRef.current) {
+      startTest(isMonitoringRef.current);
+    }
+  }, [browserNs, settings.echoCancellation, settings.autoGainControl, startTest]);
 
   // Clean up on unmount
   useEffect(() => {
     return () => {
-      if (animationFrameRef.current) cancelAnimationFrame(animationFrameRef.current);
-      if (audioContextRef.current) {
-        audioContextRef.current.close().catch(() => {});
-      }
-      if (streamRef.current) {
-        streamRef.current.getTracks().forEach((track) => track.stop());
-      }
+      teardownGraph();
     };
-  }, []);
+  }, [teardownGraph]);
 
-  return { isTestingMic, micLevel, toggleMicTest, stopTest };
+  return {
+    isTestingMic,
+    micLevel,
+    isGateOpen,
+    isMonitoring,
+    toggleMicTest,
+    toggleMonitoring,
+    stopTest,
+  };
 }

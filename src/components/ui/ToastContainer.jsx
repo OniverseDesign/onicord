@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef, useCallback } from "react";
 import { useTranslation } from "react-i18next";
 import MaterialIcon from "../icons/MaterialIcon";
 import SmartAnimatedImage from "./SmartAnimatedImage";
@@ -7,11 +7,32 @@ import { soundEngine } from "../../lib/soundEngine";
 export default function ToastContainer() {
   const { t } = useTranslation();
   const [toasts, setToasts] = useState([]);
+  const timersRef = useRef(new Map());
+
+  const handleDismiss = useCallback((id) => {
+    const timer = timersRef.current.get(id);
+    if (timer) {
+      clearTimeout(timer);
+      timersRef.current.delete(id);
+    }
+    setToasts((prev) => prev.filter((t) => t.id !== id));
+  }, []);
 
   useEffect(() => {
     const handleToast = (e) => {
-      const { id, title, message, type, duration, action, avatar, senderName } =
-        e.detail || {};
+      const {
+        id,
+        title,
+        message,
+        type,
+        duration,
+        action,
+        avatar,
+        senderName,
+        icon,
+        buttons,
+        onDismiss,
+      } = e.detail || {};
 
       setToasts((prev) => [
         ...prev,
@@ -23,21 +44,26 @@ export default function ToastContainer() {
           action: action || null,
           avatar: avatar || null,
           senderName: senderName || null,
+          icon: icon || null,
+          buttons: Array.isArray(buttons) ? buttons : null,
+          onDismiss: typeof onDismiss === "function" ? onDismiss : null,
         },
       ]);
 
-      setTimeout(() => {
+      const timeoutId = setTimeout(() => {
+        timersRef.current.delete(id);
         setToasts((prev) => prev.filter((t) => t.id !== id));
       }, duration || 7500);
+      timersRef.current.set(id, timeoutId);
     };
 
     window.addEventListener("onicord:toast", handleToast);
-    return () => window.removeEventListener("onicord:toast", handleToast);
+    return () => {
+      window.removeEventListener("onicord:toast", handleToast);
+      timersRef.current.forEach((timer) => clearTimeout(timer));
+      timersRef.current.clear();
+    };
   }, []);
-
-  const handleDismiss = (id) => {
-    setToasts((prev) => prev.filter((t) => t.id !== id));
-  };
 
   const handleToastClick = (toast) => {
     if (!toast.action) return;
@@ -132,6 +158,12 @@ export default function ToastContainer() {
           iconBg: "bg-onicord-warning-vivid/20 text-onicord-warning-vivid",
           actionHover: isClickable ? "hover:border-onicord-warning-vivid" : "",
         };
+      case "support":
+        return {
+          border: "border-onicord-warning-vivid/70 shadow-onicord-glow-warning",
+          iconBg: "bg-onicord-warning-vivid/20 text-onicord-warning-vivid",
+          actionHover: isClickable ? "hover:border-onicord-warning-vivid" : "",
+        };
       case "info":
       default:
         return {
@@ -149,6 +181,7 @@ export default function ToastContainer() {
     >
       {toasts.map((toast) => {
         const isClickable = Boolean(toast.action);
+        const hasButtons = Boolean(toast.buttons && toast.buttons.length > 0);
         const styles = getTypeStyles(toast.type, isClickable);
 
         return (
@@ -163,7 +196,9 @@ export default function ToastContainer() {
                 handleToastClick(toast);
               }
             }}
-            className={`group bg-onicord-mantle border rounded-onicord-inner p-3.5 min-w-[320px] max-w-[420px] pointer-events-auto animate-scale-up flex items-center justify-between gap-3.5 transition-all shadow-xl ${
+            className={`group bg-onicord-mantle border rounded-onicord-inner p-3.5 min-w-[320px] max-w-[420px] pointer-events-auto animate-scale-up flex ${
+              hasButtons ? "items-start" : "items-center"
+            } justify-between gap-3.5 transition-all shadow-xl ${
               styles.border
             } ${
               isClickable
@@ -171,7 +206,7 @@ export default function ToastContainer() {
                 : ""
             }`}
           >
-            <div className="flex items-center gap-3 min-w-0 flex-1">
+            <div className={`flex ${hasButtons ? "items-start" : "items-center"} gap-3 min-w-0 flex-1`}>
               {toast.avatar ? (
                 <div className="w-8 h-8 rounded-full overflow-hidden shrink-0 shadow-sm border border-onicord-border-strong flex items-center justify-center bg-onicord-surface">
                   <SmartAnimatedImage
@@ -189,12 +224,20 @@ export default function ToastContainer() {
                 <div
                   className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 shadow-sm ${styles.iconBg}`}
                 >
-                  {toast.type === "success" && <MaterialIcon name="verified" fill size="base" />}
-                  {(toast.type === "danger" || toast.type === "error") && (
-                    <MaterialIcon name="warning" fill size="base" />
+                  {toast.icon ? (
+                    <MaterialIcon name={toast.icon} fill size="base" />
+                  ) : (
+                    <>
+                      {toast.type === "success" && <MaterialIcon name="verified" fill size="base" />}
+                      {(toast.type === "danger" || toast.type === "error") && (
+                        <MaterialIcon name="warning" fill size="base" />
+                      )}
+                      {toast.type === "warning" && <MaterialIcon name="report_problem" fill size="base" />}
+                      {(toast.type === "info" || toast.type === "support") && (
+                        <MaterialIcon name="info" fill size="base" />
+                      )}
+                    </>
                   )}
-                  {toast.type === "warning" && <MaterialIcon name="report_problem" fill size="base" />}
-                  {toast.type === "info" && <MaterialIcon name="info" fill size="base" />}
                 </div>
               )}
 
@@ -206,6 +249,33 @@ export default function ToastContainer() {
                   <p className="text-xs text-onicord-text line-clamp-2 leading-relaxed mt-0.5 font-medium opacity-90">
                     {toast.message}
                   </p>
+                )}
+                {hasButtons && (
+                  <div className="flex flex-wrap items-center gap-2 mt-2.5">
+                    {toast.buttons.map((btn, idx) => (
+                      <button
+                        key={idx}
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          soundEngine.playNav("select");
+                          try {
+                            btn.onClick?.();
+                          } catch (err) {
+                            console.error("[ToastContainer] Error executing toast button callback:", err);
+                          }
+                          handleDismiss(toast.id);
+                        }}
+                        className={
+                          btn.variant === "support"
+                            ? "px-3 py-1 rounded-lg bg-onicord-warning-vivid/20 hover:bg-onicord-warning-vivid/30 border border-onicord-warning-vivid/50 text-onicord-warning-vivid text-xs font-bold transition active:scale-95 cursor-pointer"
+                            : "px-2.5 py-1 rounded-lg text-onicord-muted hover:text-onicord-text hover:bg-onicord-hover text-xs font-medium transition cursor-pointer"
+                        }
+                      >
+                        {btn.label}
+                      </button>
+                    ))}
+                  </div>
                 )}
               </div>
             </div>
@@ -224,6 +294,11 @@ export default function ToastContainer() {
                 type="button"
                 onClick={(e) => {
                   e.stopPropagation();
+                  try {
+                    toast.onDismiss?.();
+                  } catch (err) {
+                    console.error("[ToastContainer] Error executing toast onDismiss callback:", err);
+                  }
                   handleDismiss(toast.id);
                 }}
                 className="text-onicord-muted hover:text-onicord-text text-xs p-1 rounded-md hover:bg-onicord-hover transition cursor-pointer"

@@ -343,7 +343,11 @@ class ServerService {
     const server = (await store.get(serverId)) || (await store.getByRoomCode(serverId));
     const code = (server?.roomCode || serverId) ? String(server?.roomCode || serverId).trim().toUpperCase() : null;
 
-    const localProfileId = roomManager?.p2pService?.profile?.id || roomManager?.profile?.id;
+    const localProfileId =
+      roomManager?.p2pService?.profile?.id ||
+      roomManager?.profile?.id ||
+      store._getLocalProfileId?.() ||
+      null;
 
     if (code && localProfileId && roomManager?.p2pService) {
       try {
@@ -353,6 +357,22 @@ class ServerService {
         console.warn("[ServerService] Failed to broadcast member-leave:", err.message);
       }
     }
+
+    const roomMetaStore = roomManager?.roomMetaStore || new RoomMetaStore(app.getPath("userData"));
+    let meta = null;
+    if (code) {
+      try {
+        meta = await roomMetaStore.load(code);
+      } catch (_) {}
+    }
+
+    const otherMembers = Object.values(meta?.savedMembers || {}).filter(
+      (m) => m && m.id && m.id !== localProfileId
+    );
+    const liveOtherPeers = (code && roomManager?.getPeersForRoom ? roomManager.getPeersForRoom(code) : []).filter(
+      (p) => p && p.userId && p.userId !== localProfileId
+    );
+    const hasOtherMembers = otherMembers.length > 0 || liveOtherPeers.length > 0;
 
     const isCurrentlyActiveRoom =
       code &&
@@ -365,37 +385,52 @@ class ServerService {
 
     if (isCurrentlyActiveRoom) {
       try {
-        const roomMetaStore = roomManager.roomMetaStore;
         if (roomMetaStore && code) {
-          const meta = await roomMetaStore.load(code);
-          if (meta && localProfileId && meta.ownerId === localProfileId) {
-            const otherMembers = Object.values(meta.savedMembers || {})
-              .filter((m) => m.id !== localProfileId);
+          if (meta && localProfileId && (meta.ownerId === localProfileId || server?.isOwner) && otherMembers.length > 0) {
+            otherMembers.sort((a, b) => {
+              const ta = a.joinedAt || a.updatedAt || Date.now();
+              const tb = b.joinedAt || b.updatedAt || Date.now();
+              return ta - tb;
+            });
 
-            if (otherMembers.length > 0) {
-              otherMembers.sort((a, b) => {
-                const ta = a.joinedAt || a.updatedAt || Date.now();
-                const tb = b.joinedAt || b.updatedAt || Date.now();
-                return ta - tb;
-              });
+            const newOwnerId = otherMembers[0].id;
+            console.log(`[Owner Inheritance] Transferring ownership of server ${code} from ${meta.ownerId} to oldest member: ${newOwnerId}`);
 
-              const newOwnerId = otherMembers[0].id;
-              console.log(`[Owner Inheritance] Transferring ownership of server ${code} from ${meta.ownerId} to oldest member: ${newOwnerId}`);
+            const updatedSavedMembers = { ...(meta.savedMembers || {}) };
+            delete updatedSavedMembers[localProfileId];
 
-              const updatedSavedMembers = { ...(meta.savedMembers || {}) };
-              delete updatedSavedMembers[localProfileId];
+            let newOwnerPublicKey = null;
+            try {
+              const peersMap = roomManager.p2pService?.peers;
+              if (peersMap) {
+                for (const [pId, pObj] of peersMap.entries()) {
+                  if (pObj?.userId === newOwnerId) {
+                    newOwnerPublicKey = pId;
+                    break;
+                  }
+                }
+              }
+              if (!newOwnerPublicKey) {
+                const peerTrustService = require("./peerTrustService.cjs");
+                const info = peerTrustService.getPeerVerification(app.getPath("userData"), { userId: newOwnerId });
+                if (info?.peerPublicKey) newOwnerPublicKey = info.peerPublicKey;
+              }
+            } catch (_) {}
 
-              await roomMetaStore.bump(
-                code,
-                { ownerId: newOwnerId, savedMembers: updatedSavedMembers },
-                localProfileId
-              );
+            const transferPatch = {
+              ownerId: newOwnerId,
+              savedMembers: updatedSavedMembers,
+              ...(newOwnerPublicKey ? { ownerPublicKey: String(newOwnerPublicKey).toLowerCase() } : {}),
+            };
 
-              await roomManager.publishServerMeta({
-                ownerId: newOwnerId,
-                savedMembers: updatedSavedMembers
-              }, code).catch(() => {});
-            }
+            await roomMetaStore.bump(
+              code,
+              transferPatch,
+              localProfileId,
+              this._getLocalKeyPair()
+            );
+
+            await roomManager.publishServerMeta(transferPatch, code).catch(() => {});
           }
           if (localProfileId) {
             await roomMetaStore.removeSavedMember(code, localProfileId);
@@ -415,6 +450,24 @@ class ServerService {
           "[ONICORD P2P] Error leaving single room on removal:",
           e.message
         );
+      }
+    }
+
+    if (code && !hasOtherMembers) {
+      try {
+        const discoverService = require("./discoverService.cjs");
+        if (
+          server?.discoverConfig?.enabled ||
+          meta?.discoverConfig?.enabled ||
+          discoverService.discoveredServers?.has(code)
+        ) {
+          await discoverService.unannounceServer(code, {
+            ownerPublicKey: meta?.ownerPublicKey || server?.ownerPublicKey || null,
+            allowUnsignedFallback: true,
+          });
+        }
+      } catch (err) {
+        console.warn("[ServerService] Failed to unannounce empty server from Discover:", err.message);
       }
     }
 
@@ -1075,6 +1128,16 @@ class ServerService {
 
       try {
         const discoverService = require("./discoverService.cjs");
+        if (before?.discoverConfig?.enabled && !updated?.discoverConfig?.enabled && targetServerRoomCode) {
+          await discoverService.unannounceServer(targetServerRoomCode, {
+            ownerPublicKey:
+              updated?.ownerPublicKey ||
+              latestMetaSnapshot?.ownerPublicKey ||
+              before?.ownerPublicKey ||
+              null,
+            allowUnsignedFallback: true,
+          }).catch(() => {});
+        }
         discoverService.syncAndAnnounceLocalServers().catch(() => {});
       } catch (_) {}
 
@@ -1086,6 +1149,16 @@ class ServerService {
     }
     try {
       const discoverService = require("./discoverService.cjs");
+      if (before?.discoverConfig?.enabled && !updated?.discoverConfig?.enabled && targetServerRoomCode) {
+        await discoverService.unannounceServer(targetServerRoomCode, {
+          ownerPublicKey:
+            updated?.ownerPublicKey ||
+            preloadedMeta?.ownerPublicKey ||
+            before?.ownerPublicKey ||
+            null,
+          allowUnsignedFallback: true,
+        }).catch(() => {});
+      }
       discoverService.syncAndAnnounceLocalServers().catch(() => {});
     } catch (_) {}
     return { ...updated, auditLog: mergedAuditLog };

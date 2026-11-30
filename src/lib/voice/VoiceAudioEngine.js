@@ -4,6 +4,10 @@
  */
 
 import { peerVolumeToGain } from "../audioSettings";
+import {
+  createMicProcessingPipeline,
+  preloadMicProcessorWorklet,
+} from "./micProcessorPipeline";
 
 export class VoiceAudioEngine {
   constructor({ outputDeviceId = "", audioSettings = {} } = {}) {
@@ -13,6 +17,7 @@ export class VoiceAudioEngine {
     this.peerAudio = new Map();
     this.localVoiceSource = null;
     this.localVoiceAnimationFrame = null;
+    this.localMicPipeline = null;
     this.localPeerId = null;
 
     // Master Audio Bus (Gain + DynamicsCompressor Anti-Clipping Limiter)
@@ -33,7 +38,12 @@ export class VoiceAudioEngine {
 
   ensureContext() {
     if (!this.audioContext) {
-      this.audioContext = new (window.AudioContext || window.webkitAudioContext)();
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      try {
+        this.audioContext = new AudioCtx({ sampleRate: 48000 });
+      } catch {
+        this.audioContext = new AudioCtx();
+      }
     }
 
     if (this.audioContext.state === "suspended") {
@@ -67,6 +77,7 @@ export class VoiceAudioEngine {
       this.updateMasterRouting();
       this.masterBus = this.masterGain;
       this._preloadAecWorklet(ctx);
+      preloadMicProcessorWorklet(ctx);
     }
     return this.masterBus;
   }
@@ -215,6 +226,12 @@ export class VoiceAudioEngine {
       cancelAnimationFrame(this.localVoiceAnimationFrame);
       this.localVoiceAnimationFrame = null;
     }
+    if (this.localMicPipeline) {
+      try {
+        this.localMicPipeline.cleanup();
+      } catch {}
+      this.localMicPipeline = null;
+    }
     if (this.localVoiceSource) {
       try {
         this.localVoiceSource.disconnect();
@@ -235,6 +252,79 @@ export class VoiceAudioEngine {
     }
     this.activeSpeakers.delete("self");
     this._handleSpeakingStateChange();
+  }
+
+  updateLocalMicSettings(audioSettings) {
+    this.audioSettings = { ...this.audioSettings, ...audioSettings };
+    if (this.localMicPipeline) {
+      this.localMicPipeline.updateSettings(this.audioSettings);
+    }
+  }
+
+  setLocalMicMuted(muted) {
+    if (this.localMicPipeline) {
+      this.localMicPipeline.setMuted(muted);
+    }
+    if (muted) {
+      if (this.localPeerId) {
+        this.activeSpeakers.delete(this.localPeerId);
+      }
+      this.activeSpeakers.delete("self");
+      this._handleSpeakingStateChange();
+      window.dispatchEvent(
+        new CustomEvent("peer-speaking-change", {
+          detail: {
+            peerId: this.localPeerId || "self",
+            isSpeaking: false,
+            volumeLevel: 0,
+          },
+        }),
+      );
+    }
+  }
+
+  async setupProcessedMicrophone(rawStream, localPeerId, audioSettings = this.audioSettings, initialMuted = false) {
+    this.cleanupLocalVoice();
+    this.localPeerId = localPeerId || this.localPeerId;
+    if (audioSettings) {
+      this.audioSettings = { ...this.audioSettings, ...audioSettings };
+    }
+
+    const ctx = this.ensureContext();
+    let lastSpeaking = false;
+
+    const pipeline = await createMicProcessingPipeline(ctx, rawStream, this.audioSettings, {
+      muted: initialMuted,
+      onMetrics: ({ isSpeaking, levelPercent }) => {
+        const speakingNow = Boolean(isSpeaking);
+        if (lastSpeaking !== speakingNow) {
+          lastSpeaking = speakingNow;
+          const localId = localPeerId || "self";
+          if (speakingNow) {
+            this.activeSpeakers.add(localId);
+          } else {
+            this.activeSpeakers.delete(localId);
+          }
+          this._handleSpeakingStateChange();
+          window.dispatchEvent(
+            new CustomEvent("peer-speaking-change", {
+              detail: {
+                peerId: localId,
+                isSpeaking: speakingNow,
+                volumeLevel: levelPercent || 0,
+              },
+            }),
+          );
+        }
+      },
+    });
+
+    this.localMicPipeline = pipeline;
+    if (!pipeline.usesWorklet) {
+      this.setupLocalVoiceAnalysis(pipeline.stream, localPeerId);
+    }
+
+    return pipeline;
   }
 
   setupLocalVoiceAnalysis(stream, localPeerId) {

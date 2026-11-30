@@ -27,7 +27,7 @@ export function getAdaptiveAudioBitrate(peerCount = 1, options = {}) {
     return { bitrate: 192000, label: "GAMING STEREO", stereo: true, dtx: 0 };
   }
   if (isLan) {
-    return { bitrate: 128000, label: "LAN HQ", stereo: false, dtx: 0 };
+    return { bitrate: 128000, label: "LAN HQ", stereo: false, dtx: 1 };
   }
   // High packet loss fallback: reduce to 64 kbps with DTX to protect stability
   if (packetLoss > 4) {
@@ -35,7 +35,7 @@ export function getAdaptiveAudioBitrate(peerCount = 1, options = {}) {
   }
   // Small calls (1-4 participants) -> Studio quality 128 kbps (user's preferred quality!)
   if (peerCount <= 4) {
-    return { bitrate: 128000, label: "WAN STUDIO", stereo: false, dtx: 0 };
+    return { bitrate: 128000, label: "WAN STUDIO", stereo: false, dtx: 1 };
   }
   // Medium calls (5-8 participants) -> High fidelity 96 kbps
   if (peerCount <= 8) {

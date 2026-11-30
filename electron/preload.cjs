@@ -1,6 +1,7 @@
 const { contextBridge, ipcRenderer, webUtils, clipboard } = require("electron");
 
 contextBridge.exposeInMainWorld("electronAPI", {
+  platform: process.platform,
   minimizeWindow: () => ipcRenderer.send("window:minimize"),
   isWindowMinimized: () => ipcRenderer.invoke("window:isMinimized"),
   isFullscreen: () => ipcRenderer.invoke("window:isFullscreen"),
@@ -13,6 +14,7 @@ contextBridge.exposeInMainWorld("electronAPI", {
   setFullscreen: (flag) => ipcRenderer.send("window:setFullscreen", flag),
   closeWindow: () => ipcRenderer.send("window:close"),
   focusWindow: () => ipcRenderer.send("window:focus"),
+  getLinuxButtonPosition: () => ipcRenderer.invoke("window:getLinuxButtonPosition"),
   setWindowBackgroundMaterial: (material) =>
     ipcRenderer.invoke("window:setBackgroundMaterial", material),
   showItemInFolder: (fullPath) =>
@@ -55,6 +57,8 @@ contextBridge.exposeInMainWorld("electronAPI", {
     ipcRenderer.invoke("weather:searchCities", currentName),
   loadForecast: (lat, lon) =>
     ipcRenderer.invoke("weather:loadForecast", { lat, lon }),
+  fetchNewsFeed: (payload) => ipcRenderer.invoke("news:fetchFeed", payload),
+  enrichNewsArticles: (payload) => ipcRenderer.invoke("news:enrichArticles", payload),
 
   onGameActivityChanged: (callback) => {
     const handler = (event, gameName) => callback(gameName);
@@ -561,6 +565,7 @@ contextBridge.exposeInMainWorld("electronAPI", {
   sendKnockRequest: (payload) => ipcRenderer.invoke("discover:send-knock", payload),
   approveKnockRequest: (roomCode, applicant) => ipcRenderer.invoke("discover:approve-knock", roomCode, applicant),
   rejectKnockRequest: (roomCode, applicant) => ipcRenderer.invoke("discover:reject-knock", roomCode, applicant),
+  unannounceDiscoverServer: (roomCode) => ipcRenderer.invoke("discover:unannounce-server", roomCode),
   onDiscoveredServersUpdated: (callback) => {
     const handler = (_event, servers) => callback(servers);
     ipcRenderer.on("plugins:discover-servers-updated", handler);

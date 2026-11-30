@@ -5,6 +5,22 @@ const { IdleWorkerPool } = require("../workers/workerRunner.cjs");
 
 const feedParserPool = new IdleWorkerPool("contentParserWorker.cjs", { idleTimeoutMs: 60_000 });
 
+function buildRedditJsonUrl(feedUrl) {
+  try {
+    const parsed = new URL(feedUrl);
+    if (!parsed.hostname.toLowerCase().includes("reddit.com")) return null;
+    const cleanPath = parsed.pathname.replace(/\/?\.(?:rss|json)$/i, "").replace(/\/+$/, "");
+    if (!cleanPath || cleanPath === "/") return null;
+    const out = new URL(`https://www.reddit.com${cleanPath}.json`);
+    parsed.searchParams.forEach((v, k) => out.searchParams.set(k, v));
+    if (!out.searchParams.has("limit")) out.searchParams.set("limit", "15");
+    out.searchParams.set("raw_json", "1");
+    return out.toString();
+  } catch {
+    return null;
+  }
+}
+
 class FeedPollerService {
   constructor() {
     this._intervalTimer = null;
@@ -326,6 +342,43 @@ class FeedPollerService {
     } catch (e) {}
   }
 
+  async _fetchAndReadFeed(urlStr, openGraphService) {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 12000);
+
+    let res;
+    try {
+      res = await fetch(urlStr, {
+        signal: controller.signal,
+        headers: {
+          "User-Agent":
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36 Onicord/0.3.9",
+          Accept: "application/rss+xml, application/atom+xml, application/xml, application/json, text/xml, */*",
+        },
+      });
+    } finally {
+      clearTimeout(timeout);
+    }
+
+    if (res.url) {
+      const finalUrl = new URL(res.url);
+      if (
+        (finalUrl.protocol !== "https:" && finalUrl.protocol !== "http:") ||
+        openGraphService.isPrivateOrBlockedHost(finalUrl.hostname)
+      ) {
+        throw new Error("Feed redirected to blocked private or local host");
+      }
+    }
+
+    if (!res.ok) {
+      throw new Error(`HTTP Error ${res.status}: ${res.statusText}`);
+    }
+
+    const contentType = (res.headers.get("content-type") || "").toLowerCase();
+    const text = await res.text();
+    return { contentType, text };
+  }
+
   async fetchAndParseFeed(targetUrl) {
     const openGraphService = require("./openGraphService.cjs");
     let parsedTarget;
@@ -341,43 +394,24 @@ class FeedPollerService {
       throw new Error("Blocked private or local Feed host");
     }
 
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 12000);
-
-    let res;
-    try {
-      res = await fetch(parsedTarget.toString(), {
-        signal: controller.signal,
-        headers: {
-          "User-Agent":
-            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36 Onicord/0.2.0",
-          Accept: "application/rss+xml, application/atom+xml, application/xml, application/json, text/xml, */*",
-        },
-      });
-    } finally {
-      clearTimeout(timeout);
-    }
-
-    if (res.url) {
+    const redditJsonUrl = buildRedditJsonUrl(parsedTarget.toString());
+    if (redditJsonUrl) {
       try {
-        const finalUrl = new URL(res.url);
-        if (
-          (finalUrl.protocol !== "https:" && finalUrl.protocol !== "http:") ||
-          openGraphService.isPrivateOrBlockedHost(finalUrl.hostname)
-        ) {
-          throw new Error("Feed redirected to blocked private or local host");
+        const { text } = await this._fetchAndReadFeed(redditJsonUrl, openGraphService);
+        try {
+          return await feedParserPool.run({ op: "parseJsonFeed", jsonStr: text });
+        } catch {
+          return this.parseJsonFeed(text);
         }
-      } catch (redirErr) {
-        throw redirErr;
+      } catch {
+        // Fallback to original URL below
       }
     }
 
-    if (!res.ok) {
-      throw new Error(`HTTP Error ${res.status}: ${res.statusText}`);
-    }
-
-    const contentType = (res.headers.get("content-type") || "").toLowerCase();
-    const text = await res.text();
+    const { contentType, text } = await this._fetchAndReadFeed(
+      parsedTarget.toString(),
+      openGraphService
+    );
 
     if (contentType.includes("json") || targetUrl.endsWith(".json")) {
       try {
@@ -410,7 +444,11 @@ class FeedPollerService {
             link: d.permalink ? `https://reddit.com${d.permalink}` : d.url,
             description: this.cleanText(d.selftext || d.title),
             pubDate: d.created_utc ? new Date(d.created_utc * 1000).toISOString() : null,
-            image: d.thumbnail && d.thumbnail.startsWith("http") ? d.thumbnail : (d.url_overridden_by_dest?.match(/\.(jpe?g|png|webp|gif)$/i) ? d.url_overridden_by_dest : null),
+            image: d.preview?.images?.[0]?.source?.url?.startsWith("http")
+              ? d.preview.images[0].source.url
+              : (d.url_overridden_by_dest?.match(/\.(jpe?g|png|webp|gif)(?:\?.*)?$/i)
+                  ? d.url_overridden_by_dest
+                  : (d.thumbnail && d.thumbnail.startsWith("http") ? d.thumbnail : null)),
             author: d.author ? `u/${d.author}` : null,
           });
         }

@@ -4,6 +4,7 @@ import MaterialIcon from "../icons/MaterialIcon";
 import Heading from "../ui/Heading";
 import DiscoverServerCard from "./DiscoverServerCard";
 import Tooltip from "../ui/Tooltip";
+import ConfirmDialogModal from "../modals/ConfirmDialogModal";
 import { soundEngine } from "../../lib/soundEngine";
 import { notificationManager } from "../../lib/notificationManager";
 
@@ -26,10 +27,25 @@ export default function DiscoverView({
   const [knockMessage, setKnockMessage] = useState("");
   const [knockSuccess, setKnockSuccess] = useState(false);
 
+  // Orphan server recovery state
+  const [localPublicKey, setLocalPublicKey] = useState(null);
+  const [unannounceTarget, setUnannounceTarget] = useState(null);
+
   // 1. Fetch initial discovered servers & subscribe to updates
   useEffect(() => {
     let isMounted = true;
     const api = window.electronAPI;
+
+    if (api?.getLocalSecurityIdentity) {
+      api
+        .getLocalSecurityIdentity()
+        .then((res) => {
+          if (isMounted && res?.publicKeyHex) {
+            setLocalPublicKey(String(res.publicKeyHex).trim().toLowerCase());
+          }
+        })
+        .catch(() => {});
+    }
 
     const loadServers = async () => {
       setLoading(true);
@@ -326,6 +342,40 @@ export default function DiscoverView({
     }
   };
 
+  // Owner recovery: unannounce an orphaned Discover server
+  const handleConfirmUnannounce = async () => {
+    const target = unannounceTarget;
+    if (!target?.roomCode) return;
+    setUnannounceTarget(null);
+    setBusyServerCode(target.roomCode);
+    soundEngine.playNav("toggle-off");
+
+    try {
+      const res = await window.electronAPI?.unannounceDiscoverServer?.(target.roomCode);
+      if (res?.success) {
+        notificationManager.showToast(
+          t("discover.unannounceSuccessTitle", "Discover desactivado"),
+          t("discover.unannounceSuccessDesc", "El servidor fue retirado de la red Discover."),
+          "info"
+        );
+      } else {
+        notificationManager.showToast(
+          t("discover.unannounceErrorTitle", "No se pudo desactivar"),
+          res?.error || t("discover.unannounceErrorDesc", "No se pudo retirar el servidor de Discover."),
+          "warning"
+        );
+      }
+    } catch (err) {
+      notificationManager.showToast(
+        t("discover.unannounceErrorTitle", "No se pudo desactivar"),
+        err.message || t("discover.unannounceErrorDesc", "No se pudo retirar el servidor de Discover."),
+        "warning"
+      );
+    } finally {
+      setBusyServerCode(null);
+    }
+  };
+
   return (
     <div
       style={{ gap: "calc(var(--gap) + 3px)" }}
@@ -469,15 +519,24 @@ export default function DiscoverView({
                       s.roomCode?.toUpperCase() === server.roomCode?.toUpperCase() ||
                       s.id?.toUpperCase() === server.roomCode?.toUpperCase()
                   );
+                  const isOwnerOrphan =
+                    !isMember &&
+                    Boolean(
+                      localPublicKey &&
+                      server.ownerPublicKey &&
+                      String(server.ownerPublicKey).trim().toLowerCase() === localPublicKey
+                    );
                   return (
                     <DiscoverServerCard
                       key={server.roomCode}
                       server={server}
                       isMember={isMember}
+                      isOwnerOrphan={isOwnerOrphan}
                       busy={busyServerCode === server.roomCode}
                       onJoin={handleJoinServer}
                       onRequestAccess={handleOpenKnock}
                       onVisit={handleVisitServer}
+                      onUnannounce={setUnannounceTarget}
                     />
                   );
                 })}
@@ -568,6 +627,21 @@ export default function DiscoverView({
           </div>
         </div>
       )}
+
+      <ConfirmDialogModal
+        isOpen={Boolean(unannounceTarget)}
+        type="danger"
+        title={t("discover.unannounceConfirmTitle", "Desactivar Discover")}
+        message={t("discover.unannounceConfirmDesc", {
+          server: unannounceTarget?.name || unannounceTarget?.roomCode || "",
+          defaultValue:
+            '¿Deseas retirar "{{server}}" de la red Discover? Esto enviará una revocación firmada a los peers para ocultarlo.',
+        })}
+        confirmLabel={t("discover.unannounceBtn", "Desactivar Discover")}
+        cancelLabel={t("common.cancel", "Cancelar")}
+        onConfirm={handleConfirmUnannounce}
+        onCancel={() => setUnannounceTarget(null)}
+      />
     </div>
   );
 }

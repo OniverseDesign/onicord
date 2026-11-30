@@ -3,7 +3,11 @@
  * Main orchestrator for P2P and SFU WebRTC voice and video calls in Onicord.
  */
 
-import { peerVolumeToGain, getPeerVolumePercent } from "../audioSettings";
+import {
+  peerVolumeToGain,
+  getPeerVolumePercent,
+  resolveBrowserNoiseSuppression,
+} from "../audioSettings";
 import { notificationManager } from "../notificationManager";
 import { createNativePeer } from "./WebRtcPeerWrapper";
 import { VoiceAudioEngine } from "./VoiceAudioEngine";
@@ -81,6 +85,7 @@ export class VoicePeerManager {
     this.peerVolumes = { ...peerVolumes };
     this.peerIdentities = peers;
     this.localStream = null;
+    this._rawMicStream = null;
     this.localVideoStream = null;
     this._processedScreenAudio = null;
     this._screenAudioSessionId = 0;
@@ -224,7 +229,7 @@ export class VoicePeerManager {
   }
 
   getPeerVolume(peerId) {
-    return getPeerVolumePercent(this.peerVolumes[peerId]);
+    return getPeerVolumePercent(this.peerVolumes, peerId);
   }
 
   setPeerVolume(peerId, percent) {
@@ -322,7 +327,20 @@ export class VoicePeerManager {
     } catch {}
   }
 
+  _stopRawMicStream() {
+    if (this._rawMicStream) {
+      try {
+        this._rawMicStream.getAudioTracks().forEach((track) => {
+          track.enabled = false;
+          track.stop();
+        });
+      } catch {}
+      this._rawMicStream = null;
+    }
+  }
+
   stopLocalAudioTracks() {
+    this._stopRawMicStream();
     if (this.localStream) {
       this.localStream.getAudioTracks().forEach((track) => {
         track.enabled = false;
@@ -330,6 +348,61 @@ export class VoicePeerManager {
       });
     }
     this.audioEngine.cleanupLocalVoice();
+  }
+
+  async _acquireRawMicStream(audioSettings = this.audioSettings) {
+    const baseConfig = {
+      echoCancellation: audioSettings?.echoCancellation ?? true,
+      noiseSuppression: resolveBrowserNoiseSuppression(audioSettings),
+      autoGainControl: audioSettings?.autoGainControl ?? true,
+    };
+
+    if (this.inputDeviceId && this.inputDeviceId !== "default") {
+      try {
+        return await navigator.mediaDevices.getUserMedia({
+          audio: {
+            ...baseConfig,
+            channelCount: { ideal: 1 },
+            sampleRate: { ideal: 48000 },
+            deviceId: { exact: this.inputDeviceId },
+          },
+          video: false,
+        });
+      } catch {
+        try {
+          return await navigator.mediaDevices.getUserMedia({
+            audio: {
+              ...baseConfig,
+              deviceId: { ideal: this.inputDeviceId },
+            },
+            video: false,
+          });
+        } catch {
+          console.warn("[voice] Preferred input device unavailable, using fallback stream");
+        }
+      }
+    }
+
+    const fallbackConstraints = [
+      { ...baseConfig, channelCount: { ideal: 1 }, sampleRate: { ideal: 48000 } },
+      { ...baseConfig },
+      { echoCancellation: baseConfig.echoCancellation, noiseSuppression: baseConfig.noiseSuppression },
+      { noiseSuppression: baseConfig.noiseSuppression },
+    ];
+
+    let lastErr = null;
+    for (const audioConstraint of fallbackConstraints) {
+      try {
+        return await navigator.mediaDevices.getUserMedia({
+          audio: audioConstraint,
+          video: false,
+        });
+      } catch (err) {
+        lastErr = err;
+      }
+    }
+
+    throw lastErr || new Error("Could not access microphone");
   }
 
   async replaceAudioTrackInPeers(newAudioTrack) {
@@ -356,60 +429,37 @@ export class VoicePeerManager {
   async reclaimMicrophone() {
     console.log("[voice] Intentando recuperar el hardware del micrófono...");
     try {
-      const baseConfig = {
-        echoCancellation: this.audioSettings?.echoCancellation ?? true,
-        noiseSuppression: this.audioSettings?.noiseSuppression ?? true,
-        autoGainControl: this.audioSettings?.autoGainControl ?? true,
-      };
-
       await this._resolveValidDeviceId();
-      let newStream = null;
-      if (this.inputDeviceId) {
-        try {
-          newStream = await navigator.mediaDevices.getUserMedia({
-            audio: { ...baseConfig, deviceId: { exact: this.inputDeviceId } },
-            video: false,
-          });
-        } catch {
-          try {
-            newStream = await navigator.mediaDevices.getUserMedia({
-              audio: { ...baseConfig, deviceId: { ideal: this.inputDeviceId } },
-              video: false,
-            });
-          } catch {
-            console.warn("[voice] Preferred inputDeviceId could not be acquired, using default fallback");
-          }
-        }
-      }
+      const rawStream = await this._acquireRawMicStream(this.audioSettings);
 
-      if (!newStream) {
-        try {
-          newStream = await navigator.mediaDevices.getUserMedia({
-            audio: { ...baseConfig },
-            video: false,
-          });
-        } catch {
-          newStream = await navigator.mediaDevices.getUserMedia({
-            audio: true,
-            video: false,
-          });
-        }
-      }
+      if (rawStream) {
+        this._stopRawMicStream();
+        this._rawMicStream = rawStream;
 
-      if (newStream) {
-        const newAudioTrack = newStream.getAudioTracks()[0];
+        const pipeline = await this.audioEngine.setupProcessedMicrophone(
+          rawStream,
+          this.localPeerId,
+          this.audioSettings,
+          this.muted,
+        );
+        const newAudioTrack = pipeline?.track || rawStream.getAudioTracks()[0];
         if (newAudioTrack) {
+          newAudioTrack.enabled = !this.muted;
           if (this.localStream) {
             this.localStream.getAudioTracks().forEach((tr) => {
-              tr.enabled = false;
-              tr.stop();
-              try {
-                this.localStream.removeTrack(tr);
-              } catch {}
+              if (tr !== newAudioTrack) {
+                tr.enabled = false;
+                tr.stop();
+                try {
+                  this.localStream.removeTrack(tr);
+                } catch {}
+              }
             });
-            this.localStream.addTrack(newAudioTrack);
+            if (!this.localStream.getAudioTracks().includes(newAudioTrack)) {
+              this.localStream.addTrack(newAudioTrack);
+            }
           } else {
-            this.localStream = newStream;
+            this.localStream = pipeline?.stream || new MediaStream([newAudioTrack]);
           }
 
           await this.replaceAudioTrackInPeers(newAudioTrack);
@@ -435,132 +485,61 @@ export class VoicePeerManager {
       this.localStream = null;
     }
 
-    const baseConfig = {
-      echoCancellation: this.audioSettings?.echoCancellation ?? true,
-      noiseSuppression: this.audioSettings?.noiseSuppression ?? true,
-      autoGainControl: this.audioSettings?.autoGainControl ?? true,
-    };
-
-    let acquiredStream = null;
+    let rawStream = null;
 
     await this._resolveValidDeviceId();
     await this._resolveValidOutputDeviceId();
 
-    if (this.inputDeviceId && this.inputDeviceId !== "default") {
-      try {
-        acquiredStream = await navigator.mediaDevices.getUserMedia({
-          audio: {
-            ...baseConfig,
-            channelCount: { ideal: 1 },
-            sampleRate: { ideal: 48000 },
-            deviceId: { exact: this.inputDeviceId },
-          },
-          video: false,
-        });
-      } catch {
-        try {
-          acquiredStream = await navigator.mediaDevices.getUserMedia({
-            audio: {
-              ...baseConfig,
-              deviceId: { ideal: this.inputDeviceId },
-            },
-            video: false,
-          });
-        } catch {
-          console.warn("[voice] Preferred input device unavailable, using fallback stream");
-        }
-      }
-    }
-
-    if (!acquiredStream) {
-      try {
-        acquiredStream = await navigator.mediaDevices.getUserMedia({
-          audio: {
-            ...baseConfig,
-            channelCount: { ideal: 1 },
-            sampleRate: { ideal: 48000 },
-          },
-          video: false,
-        });
-      } catch {
-        try {
-          acquiredStream = await navigator.mediaDevices.getUserMedia({
-            audio: { ...baseConfig },
-            video: false,
-          });
-        } catch {
-          try {
-            acquiredStream = await navigator.mediaDevices.getUserMedia({
-              audio: {
-                echoCancellation: this.audioSettings?.echoCancellation ?? true,
-                noiseSuppression: this.audioSettings?.noiseSuppression ?? true,
-              },
-              video: false,
-            });
-          } catch {
-            try {
-              acquiredStream = await navigator.mediaDevices.getUserMedia({
-                audio: true,
-                video: false,
-              });
-            } catch (err5) {
-              console.error("[voice] Fallaron todas las etapas de captura multimedia de hardware:", err5);
-
-              if (!options.isRetryAttempt && err5?.name === "NotReadableError") {
-                await new Promise((resolve) => setTimeout(resolve, 500));
-                return this.startMicrophone({ ...options, isRetryAttempt: true });
-              }
-
-              this.micHardwareError = true;
-              let friendlyMsg = err5?.message || "Could not access microphone";
-              if (err5?.name === "NotReadableError") {
-                friendlyMsg = "El micrófono está ocupado por otra app (ej. Discord, Zoom) o Windows en modo exclusivo.";
-              } else if (err5?.name === "NotAllowedError" || err5?.name === "PermissionDeniedError") {
-                friendlyMsg = "Permiso de micrófono denegado.";
-              } else if (err5?.name === "NotFoundError" || err5?.name === "DevicesNotFoundError") {
-                friendlyMsg = "No se encontró ningún micrófono conectado.";
-              }
-              this.micErrorMessage = friendlyMsg;
-              this.onError?.(err5);
-
-              const silentTrack = this.createSilentAudioTrack();
-              if (silentTrack) {
-                acquiredStream = new MediaStream([silentTrack]);
-              } else {
-                throw err5;
-              }
-            }
-          }
-        }
-      }
-    } else {
+    try {
+      rawStream = await this._acquireRawMicStream(this.audioSettings);
       this.micHardwareError = false;
       this.micErrorMessage = null;
+    } catch (err5) {
+      console.error("[voice] Fallaron todas las etapas de captura multimedia de hardware:", err5);
+
+      if (!options.isRetryAttempt && err5?.name === "NotReadableError") {
+        await new Promise((resolve) => setTimeout(resolve, 500));
+        return this.startMicrophone({ ...options, isRetryAttempt: true });
+      }
+
+      this.micHardwareError = true;
+      let friendlyMsg = err5?.message || "Could not access microphone";
+      if (err5?.name === "NotReadableError") {
+        friendlyMsg = "El micrófono está siendo ocupado por otra app (ej. Discord, Zoom) o Windows en modo exclusivo.";
+      } else if (err5?.name === "NotAllowedError" || err5?.name === "PermissionDeniedError") {
+        friendlyMsg = "Permiso de micrófono denegado.";
+      } else if (err5?.name === "NotFoundError" || err5?.name === "DevicesNotFoundError") {
+        friendlyMsg = "No se encontró ningún micrófono conectado.";
+      }
+      this.micErrorMessage = friendlyMsg;
+      this.onError?.(err5);
+
+      const silentTrack = this.createSilentAudioTrack();
+      if (silentTrack) {
+        this.localStream = new MediaStream([silentTrack]);
+        this._flushPendingSignals();
+        return this.localStream;
+      }
+      throw err5;
     }
 
-    this.localStream = acquiredStream;
+    this._stopRawMicStream();
+    this._rawMicStream = rawStream;
+
+    const pipeline = await this.audioEngine.setupProcessedMicrophone(
+      rawStream,
+      this.localPeerId,
+      this.audioSettings,
+      this.muted,
+    );
+
+    const processedStream = pipeline?.stream || rawStream;
+    for (const track of processedStream.getAudioTracks()) {
+      track.enabled = !this.muted;
+    }
+
+    this.localStream = processedStream;
     this._flushPendingSignals();
-
-    if (this.localStream) {
-      if (this.muted) {
-        for (const track of this.localStream.getAudioTracks()) {
-          track.enabled = false;
-        }
-      }
-      const audioTrack = this.localStream.getAudioTracks()[0];
-      if (audioTrack) {
-        if (audioTrack.readyState === "live" && audioTrack.enabled && !this.muted) {
-          this.audioEngine.setupLocalVoiceAnalysis(this.localStream, this.localPeerId);
-        } else {
-          audioTrack.onunmute = () => {
-            if (!this.muted) {
-              this.audioEngine.setupLocalVoiceAnalysis(this.localStream, this.localPeerId);
-            }
-            audioTrack.onunmute = null;
-          };
-        }
-      }
-    }
 
     return this.localStream;
   }
@@ -571,11 +550,15 @@ export class VoicePeerManager {
     this.audioSettings = { ...oldSettings, ...newSettings };
     this.audioEngine.audioSettings = this.audioSettings;
     this.audioEngine.applyAudioSettings?.(this.audioSettings);
+    this.audioEngine.updateLocalMicSettings?.(this.audioSettings);
 
-    const filtersChanged =
-      oldSettings.noiseSuppression !== newSettings.noiseSuppression ||
-      oldSettings.echoCancellation !== newSettings.echoCancellation ||
-      oldSettings.autoGainControl !== newSettings.autoGainControl;
+    const browserNsChanged =
+      resolveBrowserNoiseSuppression(oldSettings) !==
+      resolveBrowserNoiseSuppression(this.audioSettings);
+    const hardwareFiltersChanged =
+      browserNsChanged ||
+      oldSettings.echoCancellation !== this.audioSettings.echoCancellation ||
+      oldSettings.autoGainControl !== this.audioSettings.autoGainControl;
 
     if (newSettings.outputDeviceId !== undefined) {
       this.outputDeviceId = (newSettings.outputDeviceId && newSettings.outputDeviceId !== "default")
@@ -605,60 +588,27 @@ export class VoicePeerManager {
       }
     }
 
-    if ((inputChanged || filtersChanged) && this.localStream) {
+    if ((inputChanged || hardwareFiltersChanged) && this.localStream) {
       try {
-        const baseConfig = {
-          echoCancellation: this.audioSettings.echoCancellation ?? true,
-          noiseSuppression: this.audioSettings.noiseSuppression ?? true,
-          autoGainControl: this.audioSettings.autoGainControl ?? true,
-        };
-
         const oldTrack = this.localStream.getAudioTracks()[0];
-        let newStream = null;
+        const rawStream = await this._acquireRawMicStream(this.audioSettings);
 
-        if (this.inputDeviceId && this.inputDeviceId !== "default") {
-          try {
-            newStream = await navigator.mediaDevices.getUserMedia({
-              audio: { ...baseConfig, deviceId: { exact: this.inputDeviceId } },
-              video: false,
-            });
-          } catch {
-            try {
-              newStream = await navigator.mediaDevices.getUserMedia({
-                audio: { ...baseConfig, deviceId: { ideal: this.inputDeviceId } },
-                video: false,
-              });
-            } catch {
-              console.warn("[voice] Error applying new inputDeviceId, falling back");
-            }
-          }
+        this._stopRawMicStream();
+        this._rawMicStream = rawStream;
+
+        const pipeline = await this.audioEngine.setupProcessedMicrophone(
+          rawStream,
+          this.localPeerId,
+          this.audioSettings,
+          this.muted,
+        );
+
+        const newStream = pipeline?.stream || rawStream;
+        const newTrack = pipeline?.track || newStream.getAudioTracks()[0];
+        if (newTrack) {
+          newTrack.enabled = !this.muted;
         }
 
-        if (!newStream) {
-          try {
-            newStream = await navigator.mediaDevices.getUserMedia({
-              audio: { ...baseConfig },
-              video: false,
-            });
-          } catch {
-            try {
-              newStream = await navigator.mediaDevices.getUserMedia({
-                audio: {
-                  echoCancellation: this.audioSettings?.echoCancellation ?? true,
-                  noiseSuppression: this.audioSettings?.noiseSuppression ?? true,
-                },
-                video: false,
-              });
-            } catch {
-              newStream = await navigator.mediaDevices.getUserMedia({
-                audio: true,
-                video: false,
-              });
-            }
-          }
-        }
-
-        const newTrack = newStream.getAudioTracks()[0];
         const oldVideoTrack = this.localStream.getVideoTracks()[0];
         if (oldVideoTrack) {
           try {
@@ -667,7 +617,7 @@ export class VoicePeerManager {
         }
 
         for (const peer of this.peers.values()) {
-          if (peer && oldTrack) {
+          if (peer && oldTrack && newTrack) {
             try {
               peer.replaceTrack(oldTrack, newTrack, this.localStream);
             } catch {}
@@ -676,7 +626,6 @@ export class VoicePeerManager {
 
         oldTrack?.stop();
         this.localStream = newStream;
-        this.audioEngine.setupLocalVoiceAnalysis(this.localStream, this.localPeerId);
       } catch (err) {
         console.error("[voice] Error al aplicar filtros en caliente:", err);
       }
@@ -685,9 +634,10 @@ export class VoicePeerManager {
 
   setMuted(muted) {
     this.muted = Boolean(muted);
+    this.audioEngine.setLocalMicMuted?.(this.muted);
     if (!this.localStream) return;
     for (const track of this.localStream.getAudioTracks()) {
-      track.enabled = !muted;
+      track.enabled = !this.muted;
     }
   }
 
@@ -1414,6 +1364,8 @@ export class VoicePeerManager {
     for (const peerId of [...this.peers.keys()]) {
       this.disconnectPeer(peerId, true);
     }
+
+    this._stopRawMicStream();
 
     if (this.localStream) {
       try {

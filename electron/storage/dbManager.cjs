@@ -229,6 +229,13 @@ const GLOBAL_SCHEMAS = {
       extra_json TEXT,
       last_seen_at INTEGER NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS discover_revocations (
+      revocation_key TEXT PRIMARY KEY,
+      room_code TEXT NOT NULL,
+      owner_public_key TEXT,
+      signature TEXT,
+      unannounced_at INTEGER NOT NULL
+    );
     CREATE TABLE IF NOT EXISTS cas_index (
       hash TEXT PRIMARY KEY,
       ext TEXT NOT NULL,

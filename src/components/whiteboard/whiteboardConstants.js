@@ -37,6 +37,81 @@ export const WB_CONNECTORS = [
 
 export const WB_STAMPS = ["👍", "❤️", "🔥", "🎉", "⭐", "👀"];
 
+export const WB_TEXT_SIZES = [
+  {
+    id: "xs",
+    label: "Muy chico",
+    short: "XS",
+    fontSize: 12,
+    lineHeight: 16,
+    cssVar: "var(--font-size-xs, 12px)",
+    lhVar: "var(--line-height-xs, 16px)",
+  },
+  {
+    id: "sm",
+    label: "Chico",
+    short: "S",
+    fontSize: 14,
+    lineHeight: 20,
+    cssVar: "var(--font-size-sm, 14px)",
+    lhVar: "var(--line-height-sm, 20px)",
+  },
+  {
+    id: "base",
+    label: "Mediano",
+    short: "M",
+    fontSize: 15,
+    lineHeight: 22,
+    cssVar: "var(--font-size-base, 15px)",
+    lhVar: "var(--line-height-base, 22px)",
+  },
+  {
+    id: "lg",
+    label: "Grande",
+    short: "L",
+    fontSize: 18,
+    lineHeight: 24,
+    cssVar: "var(--font-size-lg, 18px)",
+    lhVar: "var(--line-height-lg, 24px)",
+  },
+  {
+    id: "2xl",
+    label: "Extra grande",
+    short: "XL",
+    fontSize: 24,
+    lineHeight: 30,
+    cssVar: "var(--font-size-2xl, 24px)",
+    lhVar: "var(--line-height-2xl, 30px)",
+  },
+  {
+    id: "3xl",
+    label: "Enorme",
+    short: "2XL",
+    fontSize: 30,
+    lineHeight: 36,
+    cssVar: "var(--font-size-3xl, 30px)",
+    lhVar: "var(--line-height-3xl, 36px)",
+  },
+];
+
+export const WB_TEXT_WEIGHTS = [
+  { value: 300, label: "Light" },
+  { value: 400, label: "Regular" },
+  { value: 700, label: "Bold" },
+];
+
+export function resolveWbTextSize(style, fallbackId = "sm") {
+  if (style?.fontSizeToken) {
+    const byToken = WB_TEXT_SIZES.find((s) => s.id === style.fontSizeToken);
+    if (byToken) return byToken;
+  }
+  if (typeof style?.fontSize === "number") {
+    const byPx = WB_TEXT_SIZES.find((s) => s.fontSize === style.fontSize);
+    if (byPx) return byPx;
+  }
+  return WB_TEXT_SIZES.find((s) => s.id === fallbackId) || WB_TEXT_SIZES[1];
+}
+
 /**
  * Deterministic per-user color theme from WB_COLORS (excluding white/slate)
  */

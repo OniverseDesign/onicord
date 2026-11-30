@@ -169,7 +169,9 @@ export default function HardwareWidgetV2({
         <div className="flex-1 flex flex-col justify-between min-h-0">
           <div className="flex items-center gap-1.5">
             <span className="w-2 h-2 rounded-full bg-onicord-success-vivid bento-v2-live-halo" />
-            <span className="bento-v2-label-micro bento-v2-ink-muted">CPU</span>
+            <span className="bento-v2-label-micro bento-v2-ink-muted">
+              {t("widgets.hardware.cpuShort", "CPU")}
+            </span>
           </div>
           <HeroMetric value={telemetryCache.cpuText} unit="%" sizeScale="lg" />
         </div>

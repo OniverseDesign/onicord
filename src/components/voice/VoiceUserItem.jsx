@@ -97,7 +97,6 @@ export default function VoiceUserItem({
         showStatusDot={false} 
         rightSlot={rightIcons}
         onContextMenu={onContextMenu}
-        title={isSelf ? undefined : t("settings.voiceVideo.volume")}
         nameColor={nameColor}
         showFlame={false}
       />

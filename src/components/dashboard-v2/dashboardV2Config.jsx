@@ -6,6 +6,7 @@ import ActivityWidgetV2 from "./widgets/ActivityWidgetV2";
 import ConexionWidgetV2 from "./widgets/ConexionWidgetV2";
 import FilesWidgetV2 from "./widgets/FilesWidgetV2";
 import SketchpadWidgetV2 from "./widgets/SketchpadWidgetV2";
+import NewsWidgetV2 from "./widgets/NewsWidgetV2";
 import PluginWidgetAdapterV2 from "./widgets/PluginWidgetAdapterV2";
 
 export const V2_WIDGET_REGISTRY = [
@@ -120,6 +121,21 @@ export const V2_WIDGET_REGISTRY = [
     maxH: 8,
     isV2Native: true,
     component: SketchpadWidgetV2,
+  },
+  {
+    id: "news",
+    title: "Noticias",
+    description: "Feed estilo Discover con tus topics y fuentes RSS",
+    icon: "newspaper",
+    defaultSurface: "dark",
+    defaultGeo: { x: 1, y: 1, w: 3, h: 3 },
+    minW: 1,
+    minH: 1,
+    maxW: 12,
+    maxH: 6,
+    isV2Native: true,
+    defaultHidden: true,
+    component: NewsWidgetV2,
   },
 ];
 

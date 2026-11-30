@@ -368,7 +368,14 @@ export default function AppSettingsModal({
   const [showResetConfirm, setShowResetConfirm] = useState(false);
   const [showCloseConfirm, setShowCloseConfirm] = useState(false);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
-  const { isTestingMic, micLevel, toggleMicTest } = useMicTest(audio.inputDeviceId);
+  const {
+    isTestingMic,
+    micLevel,
+    isGateOpen,
+    isMonitoring,
+    toggleMicTest,
+    toggleMonitoring,
+  } = useMicTest(audio);
   const { inputs, outputs, videoInputs, devicesLoading, refreshDevices } = useAudioDevices(section === "audio");
 
   const [visibilidadWidgets, setVisibilidadWidgets] = useState(() => {
@@ -548,6 +555,7 @@ export default function AppSettingsModal({
     if (currentAudio.autoVad !== originalAudio.autoVad) return true;
     if (currentAudio.vadThreshold !== originalAudio.vadThreshold) return true;
     if (currentAudio.noiseSuppression !== originalAudio.noiseSuppression) return true;
+    if (currentAudio.noiseSuppressionMode !== originalAudio.noiseSuppressionMode) return true;
     if (currentAudio.echoCancellation !== originalAudio.echoCancellation) return true;
     if (currentAudio.autoGainControl !== originalAudio.autoGainControl) return true;
     if (currentAudio.inputMode !== originalAudio.inputMode) return true;
@@ -815,7 +823,10 @@ export default function AppSettingsModal({
           refreshDevices={refreshDevices}
           isTestingMic={isTestingMic}
           micLevel={micLevel}
+          isGateOpen={isGateOpen}
+          isMonitoring={isMonitoring}
           toggleMicTest={toggleMicTest}
+          toggleMonitoring={toggleMonitoring}
         />
       )}
 

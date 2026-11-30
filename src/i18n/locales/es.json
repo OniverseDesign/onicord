@@ -266,6 +266,8 @@
       "add": "+ Añadir",
       "remove": "Quitar",
       "surface": "Superficie",
+      "surfaceSolid": "Sólidos",
+      "surfaceDuotone": "Duotono",
       "changeStyle": "Cambiar estilo",
       "hideWidget": "Ocultar widget",
       "presets": {
@@ -285,6 +287,7 @@
         "conexion": "Mapa orbital P2P y latencia con peers",
         "ares": "Índice de envíos y descargas compartidas",
         "sketchpad": "Espacio colaborativo de dibujo en vivo",
+        "news": "Feed estilo Discover con tus topics y fuentes RSS",
         "plugin": "Widget de complemento"
       }
     }
@@ -302,13 +305,15 @@
       "searchingPeers": "Buscando terminales en DHT...",
       "peersCount": "{{count}} compañeros",
       "offline": "DESCONECTADO",
-      "idleShort": "INACTIVO"
+      "idleShort": "INACTIVO",
+      "meshShort": "MESH"
     },
     "hardware": {
       "title": "Rendimiento",
       "live": "En vivo",
       "all": "TODO",
       "netShort": "RED",
+      "cpuShort": "CPU",
       "cpuApp": "CPU App",
       "memoryOS": "Memory OS",
       "network": "Red",
@@ -384,7 +389,8 @@
       "received": "Recibidos",
       "noDownloads": "Ninguna descarga",
       "filestoreIndex": "Índice del FileStore",
-      "objects": "Objetos"
+      "objects": "Objetos",
+      "p2pShort": "P2P"
     },
     "servers": {
       "title": "Estadísticas",
@@ -401,7 +407,70 @@
       "music-player": "Música",
       "servidores": "Red P2P",
       "sketchpad": "Espacio Colaborativo",
-      "gaming_stats": "Actividad"
+      "gaming_stats": "Actividad",
+      "news": "Noticias"
+    },
+    "news": {
+      "title": "Noticias",
+      "settingsTitle": "Fuentes y Topics",
+      "refresh": "Actualizar",
+      "backToFeed": "Volver al feed",
+      "configure": "Configurar topics",
+      "loading": "Cargando noticias...",
+      "noTopics": "Elige al menos un topic o feed RSS",
+      "noSaved": "No guardaste noticias todavía",
+      "emptyFeed": "Sin noticias disponibles ahora",
+      "retry": "Reintentar",
+      "unavailable": "Servicio de noticias no disponible",
+      "loadError": "No se pudieron cargar las noticias",
+      "nextArticle": "Siguiente noticia",
+      "prevArticle": "Noticia anterior",
+      "removeSaved": "Quitar de guardados",
+      "saveForLater": "Guardar para después",
+      "hideSource": "Ocultar esta fuente",
+      "filterAll": "Todo",
+      "filterSaved": "Guardados",
+      "timeMinutes": "{{count}} min",
+      "timeHours": "{{count}} h",
+      "timeDays": "{{count}} d",
+      "topicPlaceholder": "Añadir tema libre (ej. IA, F1)...",
+      "addTopic": "Añadir topic",
+      "activeTopics": "Tus topics",
+      "removeTopic": "Quitar topic",
+      "suggestedTopics": "Sugeridos",
+      "rssPlaceholder": "Pegar URL RSS o Atom (https://...)...",
+      "rssNamePlaceholder": "Nombre (opcional, se autodetecta)",
+      "addRss": "Añadir feed RSS",
+      "rssInvalidUrl": "Ingresa una URL http:// o https:// válida",
+      "noCustomFeeds": "Opcional: añade URLs RSS/Atom de tus blogs o medios favoritos.",
+      "removeRss": "Eliminar feed",
+      "noMutedSources": "No ocultaste ningún medio todavía. Puedes silenciar fuentes desde cualquier noticia.",
+      "unmuteSource": "Mostrar",
+      "tabs": {
+        "topics": "Topics",
+        "rss": "RSS",
+        "region": "Región",
+        "muted": "Ocultos"
+      },
+      "categories": {
+        "tech": "Tecnología",
+        "gaming": "Gaming",
+        "movies": "Cine y Series",
+        "science": "Ciencia",
+        "sports": "Deportes",
+        "design": "Diseño",
+        "economy": "Economía",
+        "music": "Música"
+      },
+      "regions": {
+        "auto": "Automático (idioma de Onicord)",
+        "esAR": "Español · Argentina / LATAM",
+        "esMX": "Español · México",
+        "esES": "Español · España",
+        "enUS": "English · United States",
+        "enGB": "English · United Kingdom",
+        "ptBR": "Português · Brasil"
+      }
     },
     "sketchpad": {
       "title": "Pizarra de Dibujo",
@@ -1366,6 +1435,10 @@
       "determineAutoSensitivity": "Determinar la sensibilidad automática",
       "noiseSuppression": "Supresión de ruido",
       "noiseSuppressionDesc": "Reduce el ruido de fondo.",
+      "noiseSuppressionModeDesc": "Elige entre supresión neuronal por IA (teclados, ventiladores), el filtro estándar del sistema o audio sin filtrar.",
+      "noiseSuppressionAi": "Mejorado con IA",
+      "noiseSuppressionStandard": "Estándar",
+      "noiseSuppressionOff": "Desactivada",
       "echoCancellation": "Cancelación de eco",
       "echoCancellationDesc": "Evita capturar audio de tus altavoces.",
       "autoGainControl": "Control automático de ganancia",
@@ -1373,6 +1446,10 @@
       "resetAudio": "Restablecer ajustes de audio",
       "stopTest": "Detener prueba",
       "testMic": "Probar micrófono",
+      "listenSelf": "Escucharme",
+      "stopListening": "Dejar de escucharme",
+      "listenSelfHint": "Monitoreo activo con los filtros actuales. Usa auriculares para evitar acoples.",
+      "vadThresholdLabel": "Umbral",
       "inputModeTitle": "Modo de Entrada",
       "voiceActivity": "Actividad de Voz",
       "voiceActivityDesc": "El micrófono se activará automáticamente cuando detecte sonido por encima del umbral.",
@@ -1432,7 +1509,17 @@
       "localStreamEnabledToast": "Transmisión propia en pantalla grande activada",
       "localStreamDisabledToast": "Transmisión propia limitada a ventana PiP",
       "badgeTestTitle": "Insignia de Notificación en Barra de Tareas (Overlay Badge)",
-      "badgeTestDesc": "Prueba el contador de mensajes sin leer sobre el icono de la app en Windows (setOverlayIcon), macOS Dock y título de pestaña."
+      "badgeTestDesc": "Prueba el contador de mensajes sin leer sobre el icono de la app en Windows (setOverlayIcon), macOS Dock y título de pestaña.",
+      "windowControlsStyleTitle": "Estilo de Botones de Ventana (TitleBar)",
+      "windowControlsStyleDesc": "Previsualiza el estilo circular tipo macOS (izquierda del logo), Linux/GTK circular neutro (derecha) o Windows (derecha), o déjalo en automático según el sistema operativo.",
+      "windowControlsAuto": "Auto (SO)",
+      "windowControlsMac": "macOS",
+      "windowControlsLinux": "Linux",
+      "windowControlsWindows": "Windows",
+      "windowControlsToastAuto": "Estilo de controles de ventana en automático (SO)",
+      "windowControlsToastMac": "Estilo de controles de ventana macOS activado",
+      "windowControlsToastLinux": "Estilo de controles de ventana Linux (GTK) activado",
+      "windowControlsToastWindows": "Estilo de controles de ventana Windows activado"
     },
     "plugins": {
       "installedPlugins": "Complementos Instalados",
@@ -2029,7 +2116,13 @@
     "updateAvailableTitle": "Actualización disponible",
     "updateAvailableMsg": "Hay una nueva versión de Onicord disponible (v{{version}}).",
     "updateDownloadedTitle": "Actualización lista",
-    "updateDownloadedMsg": "Onicord v{{version}} se descargó y se instalará al reiniciar. Haz clic para ver novedades o reiniciar ahora."
+    "updateDownloadedMsg": "Onicord v{{version}} se descargó y se instalará al reiniciar. Haz clic para ver novedades o reiniciar ahora.",
+    "supportPrompt": {
+      "title": "¿Estás disfrutando de Onicord?",
+      "message": "Onicord es gratuito e independiente. Si te resulta útil, puedes apoyar su desarrollo.",
+      "supportBtn": "Apoyar",
+      "neverShowBtn": "No volver a mostrar"
+    }
   },
   "gamesTab": {
     "masterTitle": "Actividad y Presencia",
@@ -2222,7 +2315,16 @@
     "noPendingRequests": "No hay solicitudes de acceso pendientes.",
     "noPendingDesc": "Cuando alguien solicite unirse, aparecerá listado aquí para que puedas admitirlo o rechazarlo.",
     "rejectBtn": "Rechazar",
-    "approveBtn": "Aprobar"
+    "approveBtn": "Aprobar",
+    "unannounceOrphanTooltip": "Desactivar Discover (eres el propietario)",
+    "unannounceShortBtn": "Desactivar",
+    "unannounceBtn": "Desactivar Discover",
+    "unannounceConfirmTitle": "Desactivar Discover",
+    "unannounceConfirmDesc": "¿Deseas retirar \"{{server}}\" de la red Discover? Esto enviará una revocación firmada a los peers para ocultarlo.",
+    "unannounceSuccessTitle": "Discover desactivado",
+    "unannounceSuccessDesc": "El servidor fue retirado de la red Discover.",
+    "unannounceErrorTitle": "No se pudo desactivar",
+    "unannounceErrorDesc": "No se pudo retirar el servidor de Discover."
   },
   "colorPicker": {
     "eyedropper": "Cuentagotas",

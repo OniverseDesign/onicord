@@ -2,8 +2,10 @@ const { app, ipcMain, shell, Notification, BrowserWindow, nativeImage, dialog } 
 const path = require("path");
 const fs = require("fs");
 const os = require("os");
+const { execFile } = require("child_process");
 const diagService = require("../../services/diagService.cjs");
 const weatherService = require("../../services/weatherService.cjs");
+const newsService = require("../../services/newsService.cjs");
 const openGraphService = require("../../services/openGraphService.cjs");
 
 // State for hardware monitors
@@ -42,6 +44,69 @@ function registerSystemDiagHandlers() {
 
   ipcMain.handle("window:isFullscreen", () => {
     return Boolean(global.mainWindow?.isFullScreen());
+  });
+
+  ipcMain.handle("window:getLinuxButtonPosition", async () => {
+    if (process.platform !== "linux") return "right";
+
+    const parseDecorationLayout = (raw) => {
+      if (!raw || typeof raw !== "string") return null;
+      const cleaned = raw.trim().replace(/^['"]|['"]$/g, "");
+      if (!cleaned.includes(":")) return null;
+      const [leftPart = "", rightPart = ""] = cleaned.split(":");
+      const hasAction = (part) => /\b(close|minimize|maximize)\b/i.test(part);
+      if (hasAction(leftPart) && !hasAction(rightPart)) return "left";
+      if (hasAction(rightPart)) return "right";
+      return null;
+    };
+
+    const runGsettings = (schema) =>
+      new Promise((resolve) => {
+        execFile("gsettings", ["get", schema, "button-layout"], { timeout: 500 }, (err, stdout) => {
+          if (err || !stdout) return resolve(null);
+          resolve(parseDecorationLayout(stdout));
+        });
+      });
+
+    // 1. GNOME / Cinnamon / MATE via gsettings
+    for (const schema of [
+      "org.gnome.desktop.wm.preferences",
+      "org.cinnamon.desktop.wm.preferences",
+      "org.mate.Marco.general",
+    ]) {
+      const pos = await runGsettings(schema);
+      if (pos) return pos;
+    }
+
+    // 2. GTK 4 / GTK 3 settings.ini
+    const home = os.homedir();
+    for (const relPath of [".config/gtk-4.0/settings.ini", ".config/gtk-3.0/settings.ini"]) {
+      try {
+        const iniPath = path.join(home, relPath);
+        if (fs.existsSync(iniPath)) {
+          const content = fs.readFileSync(iniPath, "utf8");
+          const match = content.match(/^\s*gtk-decoration-layout\s*=\s*(.+)$/m);
+          const pos = parseDecorationLayout(match?.[1]);
+          if (pos) return pos;
+        }
+      } catch (_) {}
+    }
+
+    // 3. KDE Plasma kwinrc (ButtonsOnLeft / ButtonsOnRight: X = close)
+    try {
+      const kwinPath = path.join(home, ".config/kwinrc");
+      if (fs.existsSync(kwinPath)) {
+        const content = fs.readFileSync(kwinPath, "utf8");
+        const leftMatch = content.match(/^\s*ButtonsOnLeft\s*=\s*(.*)$/m);
+        const rightMatch = content.match(/^\s*ButtonsOnRight\s*=\s*(.*)$/m);
+        const leftBtns = leftMatch?.[1]?.trim() || "";
+        const rightBtns = rightMatch?.[1]?.trim() || "";
+        if (leftBtns.includes("X") && !rightBtns.includes("X")) return "left";
+        if (rightBtns.includes("X")) return "right";
+      }
+    } catch (_) {}
+
+    return "right";
   });
 
   ipcMain.on("window:close", () => {
@@ -460,6 +525,14 @@ function registerSystemDiagHandlers() {
   });
   ipcMain.handle("weather:loadForecast", async (event, { lat, lon }) => {
     return weatherService.loadForecast(lat, lon);
+  });
+
+  // === News ===
+  ipcMain.handle("news:fetchFeed", async (event, payload) => {
+    return newsService.fetchNewsFeed(payload || {});
+  });
+  ipcMain.handle("news:enrichArticles", async (event, payload) => {
+    return newsService.enrichNewsArticles(payload || {});
   });
 
   // === Game & App Presence ===

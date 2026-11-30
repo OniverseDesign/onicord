@@ -104,8 +104,14 @@ export function compactVertical(layout, pinnedKey = null) {
   );
 
   movableKeys.forEach((key) => {
-    const g = { ...draft[key] };
-    while (g.y > 1) {
+    const raw = draft[key];
+    if (!raw || !Number.isFinite(raw.x) || !Number.isFinite(raw.y) || !Number.isFinite(raw.w) || !Number.isFinite(raw.h)) {
+      return;
+    }
+    const g = { ...raw };
+    let guard = 0;
+    while (g.y > 1 && guard < 200) {
+      guard++;
       const candidate = { ...g, y: g.y - 1 };
       const collides = Object.values(placed).some((other) => rectsOverlap(candidate, other));
       if (collides) break;
@@ -123,8 +129,11 @@ export function resolveDrag(initialLayout, activeKey, targetX, targetY, constrai
   const origA = initialLayout[activeKey];
   if (!origA) return draft;
 
+  const safeX = Number.isFinite(targetX) ? targetX : origA.x;
+  const safeY = Number.isFinite(targetY) ? targetY : origA.y;
+
   const nextA = clampGeo(
-    { ...origA, x: targetX, y: targetY },
+    { ...origA, x: safeX, y: safeY },
     constraintsMap[activeKey] || DEFAULT_CONSTRAINTS
   );
 
@@ -182,7 +191,7 @@ export function resolveResize(initialLayout, activeKey, nextGeo, direction = "",
   if (!initialLayout || typeof initialLayout !== "object") return {};
   const draft = cloneLayout(initialLayout);
   const origA = initialLayout[activeKey];
-  if (!origA) return draft;
+  if (!origA || !nextGeo || !Number.isFinite(nextGeo.w) || !Number.isFinite(nextGeo.h)) return draft;
 
   const clampedA = clampGeo(nextGeo, constraintsMap[activeKey] || DEFAULT_CONSTRAINTS);
   draft[activeKey] = clampedA;

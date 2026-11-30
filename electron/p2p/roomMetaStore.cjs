@@ -70,6 +70,19 @@ class RoomMetaStore {
     return CasStore.getInstance(this.userDataPath);
   }
 
+  _getLocalUserId() {
+    const inMemoryId =
+      global.roomManager?.profile?.id || global.roomManager?.p2pService?.profile?.id || null;
+    if (inMemoryId) return inMemoryId;
+    try {
+      const profileDb = this._dbMgr().getGlobalDb("profile");
+      const row = profileDb.prepare("SELECT user_id FROM main_profile WHERE id = 1").get();
+      return row?.user_id || null;
+    } catch {
+      return null;
+    }
+  }
+
   _safeCode(roomCode) {
     return String(roomCode || "")
       .trim()
@@ -531,8 +544,36 @@ class RoomMetaStore {
           user_id, nickname, avatar_ref, banner_ref, card_style, accent_color, bio, status, extra_json, joined_at, last_seen_at
         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `);
+      const selectFlameStmt = flamesDb.prepare(
+        "SELECT current_streak, max_streak, last_active_date, extra_json FROM member_flames WHERE user_id = ?"
+      );
+      const upsertFlameStmt = flamesDb.prepare(`
+        INSERT OR REPLACE INTO member_flames (
+          user_id, current_streak, max_streak, tier, last_active_date,
+          active_seconds_today, ignited_today, extra_json, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `);
       for (const [mId, mData] of Object.entries(savedMembers)) {
         if (!mId || !mData || typeof mData !== "object") continue;
+        if (mData.flame && typeof mData.flame === "object") {
+          try {
+            const existingRow = selectFlameStmt.get(String(mId));
+            const existingRowFlame = existingRow
+              ? {
+                  ...safeParse(existingRow.extra_json, {}),
+                  currentStreak: existingRow.current_streak,
+                  highestStreak: existingRow.max_streak,
+                  lastInteractionDate: existingRow.last_active_date,
+                  serverId: safeCode,
+                }
+              : null;
+            const mergedFlame = mergeFlameData(existingRowFlame, mData.flame);
+            if (mergedFlame) {
+              mData.flame = mergedFlame;
+            }
+          } catch {}
+        }
+
         const cleanMember = cas.ingestObject(mData);
         const mAvatar = cleanMember.avatar || null;
         const mBanner = cleanMember.banner || null;
@@ -553,26 +594,19 @@ class RoomMetaStore {
           Number(cleanMember.updatedAt || cleanMember.lastSeen) || now
         );
 
-        if (mData.flame && typeof mData.flame === "object") {
+        if (cleanMember.flame && typeof cleanMember.flame === "object") {
           try {
-            flamesDb
-              .prepare(`
-                INSERT OR REPLACE INTO member_flames (
-                  user_id, current_streak, max_streak, tier, last_active_date,
-                  active_seconds_today, ignited_today, extra_json, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-              `)
-              .run(
-                String(mId),
-                Number(mData.flame.currentStreak) || 0,
-                Number(mData.flame.highestStreak || mData.flame.currentStreak) || 0,
-                mData.flame.tier || "none",
-                mData.flame.lastInteractionDate || null,
-                Number(mData.flame.activeSecondsToday) || 0,
-                mData.flame.ignitedToday ? 1 : 0,
-                JSON.stringify(mData.flame),
-                Number(mData.updatedAt) || now
-              );
+            upsertFlameStmt.run(
+              String(mId),
+              Number(cleanMember.flame.currentStreak) || 0,
+              Number(cleanMember.flame.highestStreak || cleanMember.flame.currentStreak) || 0,
+              cleanMember.flame.tier || "none",
+              cleanMember.flame.lastInteractionDate || null,
+              Number(cleanMember.flame.activeSecondsToday) || 0,
+              cleanMember.flame.ignitedToday ? 1 : 0,
+              JSON.stringify(cleanMember.flame),
+              Number(mData.updatedAt) || now
+            );
           } catch {}
         }
       }
@@ -850,6 +884,24 @@ class RoomMetaStore {
       const resolvedKickedUsers = remote.kickedUsers ?? local.kickedUsers ?? {};
 
       const mergedSavedMembers = {};
+      const localUserId = this._getLocalUserId();
+      const mergeMemberEntry = (existing, incoming, memberId) => {
+        const mergedFlame =
+          localUserId && memberId === localUserId && existing?.flame
+            ? existing.flame
+            : mergeFlameData(existing?.flame, incoming?.flame);
+        const base =
+          !existing || (incoming.updatedAt || 0) >= (existing.updatedAt || 0)
+            ? { ...(existing || {}), ...incoming }
+            : { ...incoming, ...existing };
+        if (mergedFlame) {
+          base.flame = mergedFlame;
+        } else {
+          delete base.flame;
+        }
+        return base;
+      };
+
       const isRemoteAuthoritative = Boolean(
         isSenderOwnerOrCreator || isSenderAdmin || isLocalUninitialized || verifiedSignerPub
       );
@@ -861,16 +913,16 @@ class RoomMetaStore {
         for (const [mId, mData] of Object.entries(remote.savedMembers)) {
           if (!mData) continue;
           const existing = local.savedMembers?.[mId];
-          if (!existing || (mData.updatedAt || 0) >= (existing.updatedAt || 0)) {
-            mergedSavedMembers[mId] = { ...(existing || {}), ...mData };
-          } else {
-            mergedSavedMembers[mId] = { ...mData, ...existing };
-          }
+          mergedSavedMembers[mId] = mergeMemberEntry(existing, mData, mId);
         }
         if (local.savedMembers && typeof local.savedMembers === "object") {
           for (const [mId, localMember] of Object.entries(local.savedMembers)) {
             if (!localMember || mergedSavedMembers[mId]) continue;
-            if ((localMember.joinedAt || 0) > (remote.updatedAt || 0)) {
+            if (
+              (localMember.joinedAt || 0) > (remote.updatedAt || 0) ||
+              (localUserId && mId === localUserId) ||
+              (!localOwnerPub && remoteOwnerPub)
+            ) {
               mergedSavedMembers[mId] = localMember;
             }
           }
@@ -881,11 +933,7 @@ class RoomMetaStore {
           for (const [mId, mData] of Object.entries(remote.savedMembers)) {
             if (!mData) continue;
             const existing = mergedSavedMembers[mId];
-            if (!existing || (mData.updatedAt || 0) >= (existing.updatedAt || 0)) {
-              mergedSavedMembers[mId] = { ...(existing || {}), ...mData };
-            } else {
-              mergedSavedMembers[mId] = { ...mData, ...existing };
-            }
+            mergedSavedMembers[mId] = mergeMemberEntry(existing, mData, mId);
           }
         }
       }
@@ -1077,12 +1125,23 @@ class RoomMetaStore {
     return this._withLock(safeCode, async () => {
       const local = await this._loadUnlocked(safeCode, false);
       const mergedSavedMembers = { ...(local.savedMembers || {}) };
+      const localUserId = this._getLocalUserId();
       if (savedMembers && typeof savedMembers === "object") {
         for (const [mId, mData] of Object.entries(savedMembers)) {
           if (!mData) continue;
           const existing = mergedSavedMembers[mId];
+          const mergedFlame =
+            localUserId && mId === localUserId && existing?.flame && !mData.flame
+              ? existing.flame
+              : mergeFlameData(existing?.flame, mData?.flame);
           if (!existing || (mData.updatedAt || 0) >= (existing.updatedAt || 0)) {
-            mergedSavedMembers[mId] = mData;
+            mergedSavedMembers[mId] = {
+              ...(existing || {}),
+              ...mData,
+              ...(mergedFlame ? { flame: mergedFlame } : {}),
+            };
+          } else if (mergedFlame) {
+            mergedSavedMembers[mId] = { ...existing, flame: mergedFlame };
           }
         }
       }
@@ -1319,6 +1378,43 @@ function buildSignableMeta(meta = {}) {
   };
 }
 
+function mergeFlameData(localFlame, remoteFlame) {
+  const hasLocal = Boolean(localFlame && typeof localFlame === "object");
+  const hasRemote = Boolean(remoteFlame && typeof remoteFlame === "object");
+  if (!hasLocal && !hasRemote) return null;
+  if (!hasLocal) return { ...remoteFlame };
+  if (!hasRemote) return { ...localFlame };
+
+  const localDate = String(localFlame.lastInteractionDate || "");
+  const remoteDate = String(remoteFlame.lastInteractionDate || "");
+  const localCur = Number(localFlame.currentStreak) || 0;
+  const remoteCur = Number(remoteFlame.currentStreak) || 0;
+  const highestStreak = Math.max(
+    Number(localFlame.highestStreak) || 0,
+    Number(remoteFlame.highestStreak) || 0,
+    localCur,
+    remoteCur
+  );
+
+  const useRemote =
+    remoteDate > localDate || (remoteDate === localDate && remoteCur > localCur);
+  const winner = useRemote ? remoteFlame : localFlame;
+
+  return {
+    ...localFlame,
+    ...remoteFlame,
+    ...winner,
+    currentStreak: Number(winner.currentStreak) || 0,
+    highestStreak,
+    lastInteractionDate:
+      winner.lastInteractionDate ||
+      localFlame.lastInteractionDate ||
+      remoteFlame.lastInteractionDate ||
+      null,
+    serverId: winner.serverId || localFlame.serverId || remoteFlame.serverId,
+  };
+}
+
 function signMeta(meta, secretKeyBuf, publicKey) {
   if (!meta || !secretKeyBuf || !publicKey) return meta;
   const cryptoService = require("../services/cryptoService.cjs");
@@ -1338,6 +1434,7 @@ module.exports = {
   buildSignableActiveInvite,
   buildSignableKeyEnvelope,
   buildSignableMeta,
+  mergeFlameData,
   signMeta,
   DEFAULT_CHANNELS,
 };
