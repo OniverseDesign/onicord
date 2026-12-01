@@ -3,6 +3,7 @@ const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
 const { encodeMessage } = require("./p2pService.cjs");
+const { canUserAccessFile } = require("../p2p/fileIndexStore.cjs");
 
 function computeFileSha256(filePath) {
   return new Promise((resolve, reject) => {
@@ -91,10 +92,15 @@ class FileService {
           allowedRooms.unshift(activeUpper);
         }
       }
+      const requestingPeer = this.p2p?.peers?.get(requestingPeerId);
+      const requestingUserId = requestingPeer?.userId || requestingPeer?.id || requestingPeerId;
       for (const room of allowedRooms) {
         try {
           const records = await this.fileIndexStore.load(room);
           const fileMeta = records.find((f) => f.id === cleanFileId);
+          if (fileMeta && !canUserAccessFile(fileMeta, requestingUserId)) {
+            continue;
+          }
           if (fileMeta?.realPath && fs.existsSync(fileMeta.realPath)) {
             candidatePath = fileMeta.realPath;
             ownerRoomCode = room;

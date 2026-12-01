@@ -1,3 +1,11 @@
+# Onicord v0.4.2
+
+## Changes
+
+- **Direct Message File Isolation & Access Control**: Tagged dropped, pasted, and selected file uploads with their originating `channelId` and `isPrivate` flag for DM channels (`mediaFileHandlers.cjs`, `preload.cjs`, `ChatPanel.jsx`, `ThreadSidePanel.jsx`). Enforced participant-only access checks (`isDmChannel`, `isUserInDmChannel`, `canUserAccessFile`) across `fileIndexStore.cjs`, `chatService.cjs`, `fileService.cjs`, and `cacheService.cjs` so DM attachments are excluded from third-party P2P file-index sync, blocked from unauthorized peer downloads, and hidden from shared server storage.
+- **Legacy DM File Backfill & Unauthorized Pruning**: Added `backfillDmFileChannels` and `pruneUnauthorizedFiles` in `fileIndexStore.cjs`, wired into `roomManager.cjs`, `chatService.cjs`, and `cacheService.cjs`, to retroactively tag existing DM attachments on room entry/sync and remove unauthorized private entries from peers' local indices.
+- **Dashboard Private File Indicators & UI Polish**: Added private DM lock indicators and badges (`widgets.files.privateDm`) in `FilesWidgetV2.jsx` and `FilesWidget.jsx` across English, Spanish, and Portuguese locales (`en.json`, `es.json`, `pt.json`); upgraded server owner crown badges to portal `Tooltip` components (`UserListItem.jsx`, `UserProfilePopout.jsx`, `ServerMembersTab.jsx`); and refined Home rail star icon contrast on hover/active states (`ServerRail.jsx`).
+
 # Onicord v0.4.1
 
 ## Changes

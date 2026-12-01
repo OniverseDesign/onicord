@@ -368,11 +368,12 @@ export default function ThreadSidePanel({
             : null);
 
         let meta = null;
+        const threadChannelId = parentMessage?.channelId || null;
         if (realPath && window.electronAPI?.processDroppedMeta) {
-          meta = await window.electronAPI.processDroppedMeta(server.roomCode, realPath);
+          meta = await window.electronAPI.processDroppedMeta(server.roomCode, realPath, threadChannelId);
         } else if (file.arrayBuffer && window.electronAPI?.uploadClipboardImage) {
           const arrayBuffer = await file.arrayBuffer();
-          meta = await window.electronAPI.uploadClipboardImage(server.roomCode, arrayBuffer);
+          meta = await window.electronAPI.uploadClipboardImage(server.roomCode, arrayBuffer, threadChannelId);
         }
 
         if (meta && meta.id) {

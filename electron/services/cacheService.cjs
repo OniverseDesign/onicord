@@ -3,6 +3,7 @@ const fsPromises = require("fs/promises");
 const path = require("path");
 const { app } = require("electron");
 const { DbManager } = require("../storage/dbManager.cjs");
+const { isDmChannel } = require("../p2p/fileIndexStore.cjs");
 
 class CacheService {
   _getDownloadsMap() {
@@ -36,6 +37,16 @@ class CacheService {
   async getServerFiles(roomCode) {
     if (!roomCode || !global.roomManager?.fileIndexStore) return [];
     try {
+      const myUserId = global.roomManager?.profile?.id || null;
+      if (global.roomManager.fileIndexStore.backfillDmFileChannels) {
+        await global.roomManager.fileIndexStore
+          .backfillDmFileChannels(
+            roomCode,
+            myUserId,
+            (rc, chId, txt) => global.roomManager.decryptChannelText?.(rc, chId, txt) ?? txt
+          )
+          .catch(() => {});
+      }
       const records = await global.roomManager.fileIndexStore.load(roomCode);
       const files = [];
 
@@ -43,6 +54,7 @@ class CacheService {
       const downloadsRegistry = this._getDownloadsMap();
 
       for (const record of records) {
+        if (isDmChannel(record.channelId)) continue;
         let localPath = null;
 
         // Case A: User uploaded this file, check realPath

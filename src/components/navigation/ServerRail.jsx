@@ -527,8 +527,10 @@ export default function ServerRail({
             }`}
           />
           <span
-            className={`onicord-rail-btn-server ${
-              homeActive ? "onicord-rail-btn-active" : "text-onicord-accent"
+            className={`onicord-rail-btn-server hover:text-onicord-on-scrim ${
+              homeActive
+                ? "onicord-rail-btn-active text-onicord-on-scrim"
+                : "text-onicord-accent"
             }`}
           >
             <IconEstrella className="w-7 h-7 transition-transform duration-relaxed ease-in-out transform group-hover:rotate-180" />

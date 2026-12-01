@@ -1386,6 +1386,16 @@ class RoomManager {
       keepLegacyTopic = isPublicDiscover || isLegacyMigrated;
     }
 
+    if (!this.isPreview && this.fileIndexStore?.backfillDmFileChannels) {
+      await this.fileIndexStore
+        .backfillDmFileChannels(
+          normalized,
+          profile?.id || null,
+          (rc, chId, txt) => this.decryptChannelText(rc, chId, txt)
+        )
+        .catch(() => {});
+    }
+
     await this.p2pService.joinRoom(normalized, {
       waitFlush: Boolean(options?.waitFlush),
       roomSecret,

@@ -4,6 +4,7 @@ import { ModalInput } from "../ui/ModalShell";
 import { checkPermission } from "../../lib/permissionsHelper";
 import MaterialIcon from "../icons/MaterialIcon";
 import ConfirmDialogModal from "../modals/ConfirmDialogModal";
+import Tooltip from "../ui/Tooltip";
 
 function hexToRgba(hex, alpha = 0.25) {
   if (!hex) return `rgba(255, 255, 255, ${alpha})`;
@@ -191,13 +192,16 @@ export default function ServerMembersTab({
                         </span>
                       )}
                       {isOwner && (
-                        <MaterialIcon
-                          name="crown"
-                          size={15}
-                          fill={true}
-                          className="text-[#FFD700] cursor-help shrink-0"
-                          title={t("common.owner", "Propietario del Servidor")}
-                        />
+                        <Tooltip content={t("common.owner", "Propietario del Servidor")} side="top">
+                          <span className="inline-flex items-center shrink-0 cursor-help">
+                            <MaterialIcon
+                              name="crown"
+                              size={15}
+                              fill={true}
+                              className="text-[#FFD700] shrink-0"
+                            />
+                          </span>
+                        </Tooltip>
                       )}
                     </div>
                   </div>
@@ -207,12 +211,11 @@ export default function ServerMembersTab({
                 <div className="flex items-center gap-2 shrink-0">
                   <div className="flex flex-wrap items-center gap-1.5 max-w-[220px] justify-end">
                     {isOwner && (
-                      <div
-                        className="flex items-center justify-center w-6 h-6 rounded-full border border-onicord-warning/30 bg-onicord-warning/10 shrink-0"
-                        title={t("common.owner", "Propietario del Servidor")}
-                      >
-                        <MaterialIcon name="crown" size={13} fill={true} className="text-[#FFD700]" />
-                      </div>
+                      <Tooltip content={t("common.owner", "Propietario del Servidor")} side="top">
+                        <div className="flex items-center justify-center w-6 h-6 rounded-full border border-onicord-warning/30 bg-onicord-warning/10 shrink-0 cursor-help">
+                          <MaterialIcon name="crown" size={13} fill={true} className="text-[#FFD700]" />
+                        </div>
+                      </Tooltip>
                     )}
                     {userAssignedRoles.map((r) => (
                       <div

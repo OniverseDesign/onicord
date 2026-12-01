@@ -12,9 +12,102 @@ function safeParse(jsonStr, fallback) {
   }
 }
 
+function isDmChannel(channelId) {
+  return typeof channelId === "string" && channelId.startsWith("dm_");
+}
+
+function isUserInDmChannel(channelId, userId) {
+  if (!isDmChannel(channelId)) return true;
+  if (!userId) return false;
+  const uid = String(userId);
+  const parts = channelId.split("_");
+  if (parts.length === 3) {
+    return parts[1] === uid || parts[2] === uid;
+  }
+  const raw = channelId.slice(3);
+  return raw.startsWith(uid + "_") || raw.endsWith("_" + uid) || raw === uid;
+}
+
+function canUserAccessFile(fileRecord, userId) {
+  if (!fileRecord) return false;
+  if (!isDmChannel(fileRecord.channelId)) return true;
+  return isUserInDmChannel(fileRecord.channelId, userId);
+}
+
+function extractFileAttachmentsFromText(rawText) {
+  if (!rawText) return [];
+  let textToScan = String(rawText);
+  try {
+    const parsed = JSON.parse(textToScan);
+    if (parsed && typeof parsed.body === "string") {
+      textToScan = parsed.body;
+    }
+  } catch {}
+
+  const marker = "[FILE_ATTACHMENT]:";
+  const attachments = [];
+  let idx = 0;
+
+  while (idx < textToScan.length) {
+    const markerPos = textToScan.indexOf(marker, idx);
+    if (markerPos === -1) break;
+    const jsonStart = markerPos + marker.length;
+    if (textToScan[jsonStart] !== "{") {
+      idx = jsonStart;
+      continue;
+    }
+
+    let depth = 0;
+    let inString = false;
+    let escaped = false;
+    let jsonEnd = -1;
+
+    for (let i = jsonStart; i < textToScan.length; i++) {
+      const ch = textToScan[i];
+      if (escaped) {
+        escaped = false;
+        continue;
+      }
+      if (ch === "\\" && inString) {
+        escaped = true;
+        continue;
+      }
+      if (ch === '"') {
+        inString = !inString;
+        continue;
+      }
+      if (!inString) {
+        if (ch === "{") depth++;
+        else if (ch === "}") {
+          depth--;
+          if (depth === 0) {
+            jsonEnd = i + 1;
+            break;
+          }
+        }
+      }
+    }
+
+    if (jsonEnd !== -1) {
+      try {
+        const obj = JSON.parse(textToScan.slice(jsonStart, jsonEnd));
+        if (obj && typeof obj.id === "string" && obj.id.trim()) {
+          attachments.push(obj);
+        }
+      } catch {}
+      idx = jsonEnd;
+    } else {
+      idx = jsonStart + 1;
+    }
+  }
+
+  return attachments;
+}
+
 class FileIndexStore {
   constructor(userDataPath) {
     this.userDataPath = path.resolve(userDataPath);
+    this._backfilledRooms = new Set();
   }
 
   _dbMgr() {
@@ -32,6 +125,7 @@ class FileIndexStore {
     const extra = safeParse(row.extra_json, {});
     delete extra.realPath;
     delete extra.local_path;
+    const channelId = extra.channelId || null;
     return {
       ...extra,
       id: row.file_id,
@@ -40,6 +134,8 @@ class FileIndexStore {
       size: Number(row.size_bytes) || extra.size || 0,
       sha256: row.cas_hash || extra.sha256 || null,
       realPath: row.local_path || null,
+      channelId,
+      isPrivate: Boolean(extra.isPrivate || isDmChannel(channelId)),
       uploadedAt: Number(row.uploaded_at) || extra.uploadedAt || 0,
       updatedAt: Number(row.updated_at) || extra.updatedAt || 0,
     };
@@ -187,6 +283,143 @@ class FileIndexStore {
       return false;
     }
   }
+
+  async tagFilesWithChannel(roomCode, fileIds, channelId) {
+    const safeCode = this._safeCode(roomCode);
+    const cleanChannelId = typeof channelId === "string" && channelId.trim() ? channelId.trim() : null;
+    if (!safeCode || !cleanChannelId || !Array.isArray(fileIds) || fileIds.length === 0) return 0;
+
+    try {
+      const msgDb = this._dbMgr().getServerDb(safeCode, "messages");
+      const getStmt = msgDb.prepare("SELECT file_id, extra_json, updated_at FROM shared_files WHERE file_id = ?");
+      const updateStmt = msgDb.prepare("UPDATE shared_files SET extra_json = ?, updated_at = ? WHERE file_id = ?");
+      const markPrivate = isDmChannel(cleanChannelId);
+      const now = Date.now();
+      let updatedCount = 0;
+
+      const tx = msgDb.transaction((ids) => {
+        for (const rawId of ids) {
+          if (!rawId) continue;
+          const fileId = String(rawId);
+          const row = getStmt.get(fileId);
+          if (!row) continue;
+          const extra = safeParse(row.extra_json, {});
+          if (extra.channelId === cleanChannelId && (!markPrivate || extra.isPrivate === true)) {
+            continue;
+          }
+          extra.channelId = cleanChannelId;
+          if (markPrivate) {
+            extra.isPrivate = true;
+          }
+          const nextUpdatedAt = Math.max(now, (Number(row.updated_at) || 0) + 1);
+          extra.updatedAt = nextUpdatedAt;
+          updateStmt.run(JSON.stringify(extra), nextUpdatedAt, fileId);
+          updatedCount++;
+        }
+      });
+
+      tx(fileIds);
+      return updatedCount;
+    } catch {
+      return 0;
+    }
+  }
+
+  async pruneUnauthorizedFiles(roomCode, fileIds, myUserId) {
+    const safeCode = this._safeCode(roomCode);
+    if (!safeCode || !Array.isArray(fileIds) || fileIds.length === 0) return 0;
+
+    try {
+      const msgDb = this._dbMgr().getServerDb(safeCode, "messages");
+      const getStmt = msgDb.prepare("SELECT file_id, owner_id, extra_json FROM shared_files WHERE file_id = ?");
+      const delStmt = msgDb.prepare("DELETE FROM shared_files WHERE file_id = ?");
+      let deletedCount = 0;
+
+      const tx = msgDb.transaction((ids) => {
+        for (const rawId of ids) {
+          if (!rawId) continue;
+          const fileId = String(rawId);
+          const row = getStmt.get(fileId);
+          if (!row) continue;
+
+          if (myUserId && row.owner_id === myUserId) continue;
+
+          const extra = safeParse(row.extra_json, {});
+          if (isDmChannel(extra.channelId) && isUserInDmChannel(extra.channelId, myUserId)) {
+            continue;
+          }
+
+          const info = delStmt.run(fileId);
+          if (info.changes > 0) deletedCount++;
+        }
+      });
+
+      tx(fileIds);
+      return deletedCount;
+    } catch {
+      return 0;
+    }
+  }
+
+  async backfillDmFileChannels(roomCode, myUserId, decryptFn = null, { force = false } = {}) {
+    const safeCode = this._safeCode(roomCode);
+    if (!safeCode) return 0;
+    if (!force && this._backfilledRooms.has(safeCode)) return 0;
+
+    let totalUpdated = 0;
+    try {
+      const dbMgr = this._dbMgr();
+      const peerIds = dbMgr.listServerDmPeerIds(safeCode);
+      for (const peerId of peerIds) {
+        try {
+          const dmDb = dbMgr.getServerDmDb(safeCode, peerId);
+          const metaRow = dmDb.prepare("SELECT last_read_message_id FROM dm_meta LIMIT 1").get();
+          let dmChannelId = null;
+          if (metaRow?.last_read_message_id && isDmChannel(metaRow.last_read_message_id)) {
+            dmChannelId = metaRow.last_read_message_id;
+          } else if (myUserId) {
+            const sorted = [String(myUserId), String(peerId)].sort();
+            dmChannelId = `dm_${sorted[0]}_${sorted[1]}`;
+          } else {
+            dmChannelId = `dm_${peerId}`;
+          }
+
+          const rows = dmDb.prepare("SELECT content FROM dm_messages").all();
+          const fileIds = [];
+          for (const row of rows) {
+            if (!row?.content) continue;
+            let plain = row.content;
+            if (typeof decryptFn === "function") {
+              try {
+                const dec = decryptFn(safeCode, dmChannelId, row.content);
+                if (typeof dec === "string" && dec.length > 0) {
+                  plain = dec;
+                }
+              } catch {}
+            }
+            const atts = extractFileAttachmentsFromText(plain);
+            for (const att of atts) {
+              if (att?.id) fileIds.push(att.id);
+            }
+          }
+
+          if (fileIds.length > 0) {
+            totalUpdated += await this.tagFilesWithChannel(safeCode, fileIds, dmChannelId);
+          }
+        } catch {}
+      }
+      this._backfilledRooms.add(safeCode);
+    } catch {
+      return totalUpdated;
+    }
+    return totalUpdated;
+  }
 }
 
-module.exports = { FileIndexStore };
+module.exports = {
+  FileIndexStore,
+  isDmChannel,
+  isUserInDmChannel,
+  canUserAccessFile,
+  extractFileAttachmentsFromText,
+};

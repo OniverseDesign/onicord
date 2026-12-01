@@ -5,6 +5,7 @@ import RichPresenceCard from "./RichPresenceCard";
 import FlameBadge from "./FlameBadge";
 import AvatarPicker from "./AvatarPicker";
 import SmartAnimatedImage from "./SmartAnimatedImage";
+import Tooltip from "./Tooltip";
 import { evaluateUserFlame } from "../../lib/flameService";
 import MaterialIcon from "../icons/MaterialIcon";
 import { APP_COLORS } from "../../lib/colors";
@@ -476,30 +477,30 @@ export default function UserProfilePopout({
                 const adaptedColor = getAdaptedRgb(r.color, 0.25);
 
                 return (
-                  <div
+                  <Tooltip
                     key={r.id}
-                    className="flex items-center justify-center gap-1.5 px-2 py-0.5 h-[22px] rounded-full border select-none transition-all"
-                    style={{
-                      backgroundColor: adaptedColor.translucent,
-                      borderColor: isEffectiveLightSurface
-                        ? adaptedColor.solid
-                        : adaptedColor.border,
-                    }}
-                    title={
-                      isVirtualOwner
-                        ? t("common.owner", "Propietario del Servidor")
-                        : undefined
-                    }
+                    content={t("common.owner", "Propietario del Servidor")}
+                    side="top"
+                    disabled={!isVirtualOwner}
                   >
-                    {isVirtualOwner ? (
-                      <MaterialIcon
-                        name="crown"
-                        size={13}
-                        fill={true}
-                        weight={400}
-                        className="text-[#FFD700]"
-                      />
-                    ) : (
+                    <div
+                      className="flex items-center justify-center gap-1.5 px-2 py-0.5 h-[22px] rounded-full border select-none transition-all"
+                      style={{
+                        backgroundColor: adaptedColor.translucent,
+                        borderColor: isEffectiveLightSurface
+                          ? adaptedColor.solid
+                          : adaptedColor.border,
+                      }}
+                    >
+                      {isVirtualOwner ? (
+                        <MaterialIcon
+                          name="crown"
+                          size={13}
+                          fill={true}
+                          weight={400}
+                          className="text-[#FFD700]"
+                        />
+                      ) : (
                       <>
                         <div
                           className="w-2.5 h-2.5 rounded-full shrink-0 border border-onicord-on-light/10"
@@ -518,7 +519,8 @@ export default function UserProfilePopout({
                         </span>
                       </>
                     )}
-                  </div>
+                    </div>
+                  </Tooltip>
                 );
               })}
             </div>

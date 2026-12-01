@@ -118,20 +118,28 @@ export default function FilesWidgetV2({ recentFiles = [], profile }) {
             <SegmentedBlockBar segments={splitSegments} className="h-3" />
           </div>
           <div className="flex-1 min-w-0 space-y-1">
-            {visibleList.slice(0, 2).map((file, idx) => (
-              <button
-                key={file.id || idx}
-                type="button"
-                onClick={() => openFileFolder(file)}
-                className="w-full px-2.5 py-1 rounded-onicord-button bento-v2-ink-track flex items-center gap-2 text-left cursor-pointer"
-              >
-                <MaterialIcon name={getFileIcon(file.name)} size={14} className="shrink-0" />
-                <span className="text-xs font-bold truncate flex-1">{file.name}</span>
-                <span className="text-2xs font-mono bento-v2-ink-muted shrink-0">
-                  {file.dir === "sent" ? "↑" : "↓"}
-                </span>
-              </button>
-            ))}
+            {visibleList.slice(0, 2).map((file, idx) => {
+              const isDm = Boolean(file.isDm || String(file.channelId || "").startsWith("dm_"));
+              return (
+                <button
+                  key={file.id || idx}
+                  type="button"
+                  onClick={() => openFileFolder(file)}
+                  className="w-full px-2.5 py-1 rounded-onicord-button bento-v2-ink-track flex items-center gap-2 text-left cursor-pointer"
+                >
+                  <MaterialIcon name={getFileIcon(file.name)} size={14} className="shrink-0" />
+                  <span className="text-xs font-bold truncate flex-1">{file.name}</span>
+                  {isDm && (
+                    <span title={t("widgets.files.privateDm", "Mensaje privado")} className="shrink-0 flex items-center">
+                      <MaterialIcon name="lock" size={11} className="bento-v2-ink-muted" />
+                    </span>
+                  )}
+                  <span className="text-2xs font-mono bento-v2-ink-muted shrink-0">
+                    {file.dir === "sent" ? "↑" : "↓"}
+                  </span>
+                </button>
+              );
+            })}
           </div>
         </div>
       </WidgetShell>
@@ -179,10 +187,11 @@ export default function FilesWidgetV2({ recentFiles = [], profile }) {
           ) : (
             visibleList.slice(0, sizeMode === "compact" ? 3 : 10).map((file, idx) => {
               const sizeStr = formatFileSize(file.size || file.fileSize);
+              const isDm = Boolean(file.isDm || String(file.channelId || "").startsWith("dm_"));
               return (
                 <Tooltip
                   key={file.id || `${file.name}-${idx}`}
-                  content={file.name}
+                  content={isDm ? `${file.name} (${t("widgets.files.privateDm", "Mensaje privado")})` : file.name}
                   side="top"
                 >
                   <button
@@ -197,6 +206,11 @@ export default function FilesWidgetV2({ recentFiles = [], profile }) {
                         <p className="text-2xs font-mono bento-v2-ink-muted truncate">{sizeStr}</p>
                       )}
                     </div>
+                    {isDm && (
+                      <span title={t("widgets.files.privateDm", "Mensaje privado")} className="shrink-0 flex items-center">
+                        <MaterialIcon name="lock" size={11} className="bento-v2-ink-muted" />
+                      </span>
+                    )}
                     <span className="text-xs font-mono font-black shrink-0 bento-v2-ink-muted">
                       {file.dir === "sent" ? "↑" : "↓"}
                     </span>

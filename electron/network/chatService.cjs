@@ -3,6 +3,12 @@ const fs = require("fs");
 const path = require("path");
 const { app } = require("electron");
 const { checkAdminPermission } = require("../p2p/roomMetaStore.cjs");
+const {
+  isDmChannel,
+  isUserInDmChannel,
+  canUserAccessFile,
+  extractFileAttachmentsFromText,
+} = require("../p2p/fileIndexStore.cjs");
 const emojiService = require("../services/emojiService.cjs");
 
 class ChatService {
@@ -164,15 +170,37 @@ class ChatService {
     });
 
     const meta = await this.getLocalMeta(code);
-    const files = (await this.fileIndexStore.load(code))
-      .filter((f) => (f.updatedAt || f.uploadedAt || 0) > filesSince)
-      .map((f) => {
-        const { realPath, local_path, ...safe } = f || {};
-        return safe;
-      });
+    const myUserId = this.p2p.profile?.id || this.p2p._resolveLocalPeerId();
+    if (this.fileIndexStore?.backfillDmFileChannels) {
+      await this.fileIndexStore
+        .backfillDmFileChannels(
+          code,
+          this.p2p.profile?.id || null,
+          (rc, chId, txt) => global.roomManager?.decryptChannelText?.(rc, chId, txt) ?? txt
+        )
+        .catch(() => {});
+    }
+    const recentFiles = (await this.fileIndexStore.load(code)).filter(
+      (f) => (f.updatedAt || f.uploadedAt || 0) > filesSince
+    );
+    const files = [];
+    const prunedFileIds = [];
+    for (const f of recentFiles) {
+      if (!f) continue;
+      if (isDmChannel(f.channelId)) {
+        if (requestingUserId && isUserInDmChannel(f.channelId, requestingUserId)) {
+          const { realPath, local_path, ...safe } = f;
+          files.push(safe);
+        } else if (f.id) {
+          prunedFileIds.push(f.id);
+        }
+      } else {
+        const { realPath, local_path, ...safe } = f;
+        files.push(safe);
+      }
+    }
     const theirV = watermarks._metaVersion || 0;
     const theirT = watermarks._metaUpdatedAt || 0;
-    const myUserId = this.p2p.profile?.id || this.p2p._resolveLocalPeerId();
     const hasMetaAuthority = Boolean(
       meta &&
         myUserId &&
@@ -210,7 +238,7 @@ class ChatService {
     }
 
     const sendMeta = shouldSendMeta ? meta : null;
-    return { messages: allowedMessages, meta: sendMeta, files };
+    return { messages: allowedMessages, meta: sendMeta, files, prunedFileIds };
   }
 
   async mergeSyncPayload(payload, fromPeerId, roomCode) {
@@ -293,15 +321,27 @@ class ChatService {
     if (payload.meta) {
       await this.applyRemoteMeta(payload.meta, fromPeerId, code);
     }
+    const myUserIdForFiles = this.p2p.profile?.id || null;
     if (payload.files?.length && this.fileIndexStore) {
       const sanitizedFiles = payload.files
-        .filter((f) => f && typeof f === "object")
+        .filter((f) => f && typeof f === "object" && canUserAccessFile(f, myUserIdForFiles))
         .map(({ realPath: _rp, local_path: _lp, ...safe }) => safe);
-      const { added } = await this.fileIndexStore.merge(
-        code,
-        sanitizedFiles
-      );
-      filesAdded = added;
+      if (sanitizedFiles.length > 0) {
+        const { added } = await this.fileIndexStore.merge(
+          code,
+          sanitizedFiles
+        );
+        filesAdded = added;
+      }
+    }
+    if (Array.isArray(payload.prunedFileIds) && payload.prunedFileIds.length > 0 && this.fileIndexStore?.pruneUnauthorizedFiles) {
+      const pruned = await this.fileIndexStore.pruneUnauthorizedFiles(code, payload.prunedFileIds, myUserIdForFiles);
+      if (pruned > 0) {
+        global.mainWindow?.webContents.send("sync:complete", {
+          type: "file_prune",
+          roomCode: code,
+        });
+      }
     }
     return { messagesAdded, filesAdded };
   }
@@ -316,12 +356,13 @@ class ChatService {
     try {
       const watermarks = payload?.watermarks || {};
       const filesSince = payload?.filesSince || 0;
-      const { messages, meta, files } = await this.buildSyncPayload(watermarks, filesSince, fromPeerId, code);
+      const { messages, meta, files, prunedFileIds } = await this.buildSyncPayload(watermarks, filesSince, fromPeerId, code);
 
       // Phase 1: Send server metadata and files index first (lightweight & prioritized)
       this.p2p._sendToPeer(fromPeerId, "sync-res", {
         meta,
         files,
+        ...(prunedFileIds?.length ? { prunedFileIds } : {}),
         roomCode: code,
         hasMore: (messages && messages.length > 0),
       });
@@ -627,7 +668,15 @@ class ChatService {
       this._scheduleEphemeralExpiry(message, code);
     }
 
-    if (channelId.startsWith("dm_")) {
+    if (isDmChannel(channelId)) {
+      if (this.fileIndexStore?.tagFilesWithChannel) {
+        const atts = extractFileAttachmentsFromText(trimmed);
+        if (atts.length > 0) {
+          await this.fileIndexStore
+            .tagFilesWithChannel(code, atts.map((a) => a.id), channelId)
+            .catch(() => {});
+        }
+      }
       const raw = channelId.slice(3);
       const myUserId = this.p2p.profile?.id;
       let recipientUserId = null;
@@ -849,7 +898,7 @@ class ChatService {
       return;
 
     const channelId = payload.channelId || "general";
-    if (channelId.startsWith("dm_")) {
+    if (isDmChannel(channelId)) {
       const raw = channelId.slice(3);
       const myUserId = this.p2p.profile?.id;
       const involvesMe =
@@ -920,6 +969,31 @@ class ChatService {
     await this.persistAndEmit(message, payload.roomCode);
     if (message.isEphemeral) {
       this._scheduleEphemeralExpiry(message, payload.roomCode);
+    }
+
+    if (isDmChannel(channelId) && this.fileIndexStore) {
+      try {
+        const plain = global.roomManager?.decryptChannelText?.(payload.roomCode, channelId, message.text) ?? message.text;
+        const atts = extractFileAttachmentsFromText(plain);
+        if (atts.length > 0) {
+          const ts = message.timestamp || Date.now();
+          const dmFileRecords = atts.map((att) => ({
+            id: att.id,
+            name: att.name || "archivo",
+            size: Number(att.size) || 0,
+            ownerId: message.authorId,
+            channelId,
+            isPrivate: true,
+            uploadedAt: ts,
+            updatedAt: ts,
+          }));
+          await this.fileIndexStore.merge(payload.roomCode, dmFileRecords);
+          global.mainWindow?.webContents.send("sync:complete", {
+            type: "file_upload",
+            roomCode: payload.roomCode,
+          });
+        }
+      } catch {}
     }
 
     const stickerInfo = this._extractStickerInfo(message.text, payload.roomCode);

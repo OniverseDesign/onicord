@@ -4,6 +4,7 @@ import FlameBadge from "./FlameBadge";
 import { evaluateUserFlame } from "../../lib/flameService";
 import MaterialIcon from "../icons/MaterialIcon";
 import SmartAnimatedImage from "./SmartAnimatedImage";
+import Tooltip from "./Tooltip";
 import { cn } from "../../lib/cn";
 
 const SIZES = {
@@ -280,14 +281,17 @@ export default function UserListItem({
             >
               <span className="truncate">{name}</span>
               {isOwner && (
-                <MaterialIcon
-                  name="crown"
-                  size={15}
-                  fill={true}
-                  weight={400}
-                  className="text-[#FFD700] cursor-help shrink-0"
-                  title={t("common.owner", "Propietario del Servidor")}
-                />
+                <Tooltip content={t("common.owner", "Propietario del Servidor")} side="top">
+                  <span className="inline-flex items-center shrink-0 cursor-help">
+                    <MaterialIcon
+                      name="crown"
+                      size={15}
+                      fill={true}
+                      weight={400}
+                      className="text-[#FFD700] shrink-0"
+                    />
+                  </span>
+                </Tooltip>
               )}
             </span>
 

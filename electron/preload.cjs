@@ -423,10 +423,10 @@ contextBridge.exposeInMainWorld("electronAPI", {
   generateVideoThumbnail: (filePath) => ipcRenderer.invoke("media:generateVideoThumbnail", filePath),
   getNativePath: (file) => webUtils.getPathForFile(file),
   saveDevDefaultLayout: (layoutMap) => ipcRenderer.invoke("dev:save-default-layout", layoutMap),
-  processDroppedMeta: (roomCode, filePath) =>
-    ipcRenderer.invoke("files:processDroppedMeta", roomCode, filePath),
-  selectFileMeta: (roomCode) =>
-    ipcRenderer.invoke("files:selectFileMeta", roomCode),
+  processDroppedMeta: (roomCode, filePath, channelId) =>
+    ipcRenderer.invoke("files:processDroppedMeta", roomCode, filePath, channelId),
+  selectFileMeta: (roomCode, channelId) =>
+    ipcRenderer.invoke("files:selectFileMeta", roomCode, channelId),
   selectDownloadDirectory: () =>
     ipcRenderer.invoke("files:selectDownloadDirectory"),
   getDefaultDownloadDirectory: () =>
@@ -439,8 +439,8 @@ contextBridge.exposeInMainWorld("electronAPI", {
     ipcRenderer.on("file:progress", subscription);
     return () => ipcRenderer.removeListener("file:progress", subscription);
   },
-  uploadClipboardImage: (roomCode, arrayBuffer) =>
-    ipcRenderer.invoke("files:uploadClipboardImage", roomCode, arrayBuffer),
+  uploadClipboardImage: (roomCode, arrayBuffer, channelId) =>
+    ipcRenderer.invoke("files:uploadClipboardImage", roomCode, arrayBuffer, channelId),
 
   fetchUploadedLocalPath: (roomCode, fileId) =>
     ipcRenderer.invoke("files:getUploadedLocalPath", roomCode, fileId),

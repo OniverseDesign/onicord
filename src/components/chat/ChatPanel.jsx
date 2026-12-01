@@ -514,6 +514,7 @@ export default function ChatPanel({
               meta = await window.electronAPI.processDroppedMeta(
                 roomCode,
                 pf.path,
+                channelId,
               );
             } else if (
               pf.fileObj &&
@@ -523,6 +524,7 @@ export default function ChatPanel({
               meta = await window.electronAPI.uploadClipboardImage(
                 roomCode,
                 arrayBuffer,
+                channelId,
               );
             }
 

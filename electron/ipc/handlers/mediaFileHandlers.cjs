@@ -9,6 +9,7 @@ const emojiService = require("../../services/emojiService.cjs");
 const ytdlpService = require("../../services/ytdlpService.cjs");
 const mediaTranscodeService = require("../../services/mediaTranscodeService.cjs");
 const { DbManager } = require("../../storage/dbManager.cjs");
+const { isDmChannel, canUserAccessFile } = require("../../p2p/fileIndexStore.cjs");
 
 function computeFileSha256(filePath) {
   return new Promise((resolve, reject) => {
@@ -85,7 +86,7 @@ function registerMediaFileHandlers() {
   migrateLegacyDownloadsJson(app.getPath("userData"));
 
   // === Files & Ares P2P ===
-  ipcMain.handle("files:processDroppedMeta", async (_event, roomCode, filePath) => {
+  ipcMain.handle("files:processDroppedMeta", async (_event, roomCode, filePath, channelId = null) => {
     const targetCode = roomCode || global.roomManager?.roomCode;
     if (!global.roomManager || !targetCode)
       throw new Error("No hay sala activa");
@@ -94,6 +95,7 @@ function registerMediaFileHandlers() {
     const sha256 = await computeFileSha256(fp);
     const name = path.basename(fp);
     const id = crypto.randomUUID();
+    const cleanChannelId = typeof channelId === "string" && channelId.trim() ? channelId.trim() : null;
 
     let thumbnail = null;
     if (mediaTranscodeService.isVideoFile(fp)) {
@@ -114,6 +116,8 @@ function registerMediaFileHandlers() {
       updatedAt: Date.now(),
       realPath: fp,
       ownerId: global.roomManager.profile?.id || null,
+      ...(cleanChannelId ? { channelId: cleanChannelId } : {}),
+      ...(isDmChannel(cleanChannelId) ? { isPrivate: true } : {}),
     };
     await global.roomManager.fileIndexStore.merge(targetCode, [record], { isLocal: true });
     await saveDownloadToRegistry(id, fp, targetCode);
@@ -125,7 +129,7 @@ function registerMediaFileHandlers() {
     return { id, name, size: stat.size, sha256, thumbnail };
   });
 
-  ipcMain.handle("files:uploadClipboardImage", async (_event, roomCode, arrayBuffer) => {
+  ipcMain.handle("files:uploadClipboardImage", async (_event, roomCode, arrayBuffer, channelId = null) => {
     const targetCode = roomCode || global.roomManager?.roomCode;
     if (!global.roomManager || !targetCode)
       throw new Error("No hay sala activa");
@@ -144,6 +148,7 @@ function registerMediaFileHandlers() {
 
       const stat = await fsPromises.stat(fp);
       const id = crypto.randomUUID();
+      const cleanChannelId = typeof channelId === "string" && channelId.trim() ? channelId.trim() : null;
 
       const record = {
         id,
@@ -154,6 +159,8 @@ function registerMediaFileHandlers() {
         updatedAt: Date.now(),
         realPath: fp,
         ownerId: global.roomManager.profile?.id || null,
+        ...(cleanChannelId ? { channelId: cleanChannelId } : {}),
+        ...(isDmChannel(cleanChannelId) ? { isPrivate: true } : {}),
       };
 
       await global.roomManager.fileIndexStore.merge(targetCode, [record], { isLocal: true });
@@ -170,7 +177,7 @@ function registerMediaFileHandlers() {
     }
   });
 
-  ipcMain.handle("files:selectFileMeta", async (_event, roomCode) => {
+  ipcMain.handle("files:selectFileMeta", async (_event, roomCode, channelId = null) => {
     const targetCode = roomCode || global.roomManager?.roomCode;
     if (!global.roomManager || !targetCode)
       throw new Error("No hay sala activa");
@@ -184,6 +191,7 @@ function registerMediaFileHandlers() {
     const sha256 = await computeFileSha256(fp);
     const name = path.basename(fp);
     const id = crypto.randomUUID();
+    const cleanChannelId = typeof channelId === "string" && channelId.trim() ? channelId.trim() : null;
 
     let thumbnail = null;
     if (mediaTranscodeService.isVideoFile(fp)) {
@@ -204,6 +212,8 @@ function registerMediaFileHandlers() {
       updatedAt: Date.now(),
       realPath: fp,
       ownerId: global.roomManager.profile?.id || null,
+      ...(cleanChannelId ? { channelId: cleanChannelId } : {}),
+      ...(isDmChannel(cleanChannelId) ? { isPrivate: true } : {}),
     };
     await global.roomManager.fileIndexStore.merge(targetCode, [record], { isLocal: true });
     await saveDownloadToRegistry(id, fp, targetCode);
@@ -496,8 +506,22 @@ function registerMediaFileHandlers() {
       if (!global.roomManager || !targetCode || !global.roomManager.fileIndexStore)
         return [];
 
+      const myUserId = global.roomManager.profile?.id || null;
+      if (global.roomManager.fileIndexStore.backfillDmFileChannels) {
+        await global.roomManager.fileIndexStore
+          .backfillDmFileChannels(
+            targetCode,
+            myUserId,
+            (rc, chId, txt) => global.roomManager.decryptChannelText?.(rc, chId, txt) ?? txt
+          )
+          .catch(() => {});
+      }
+
       const records = await global.roomManager.fileIndexStore.load(targetCode);
-      return records.sort((a, b) => (b.uploadedAt || 0) - (a.uploadedAt || 0));
+      return records
+        .filter((r) => canUserAccessFile(r, myUserId))
+        .map((r) => ({ ...r, isDm: isDmChannel(r.channelId) }))
+        .sort((a, b) => (b.uploadedAt || 0) - (a.uploadedAt || 0));
     } catch (err) {
       return [];
     }

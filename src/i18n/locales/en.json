@@ -390,7 +390,8 @@
       "noDownloads": "No downloads",
       "filestoreIndex": "FileStore Index",
       "objects": "Objects",
-      "p2pShort": "P2P"
+      "p2pShort": "P2P",
+      "privateDm": "Direct message"
     },
     "servers": {
       "title": "Statistics",
