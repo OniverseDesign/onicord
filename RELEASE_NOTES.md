@@ -1,3 +1,12 @@
+# Onicord v0.4.3
+
+## Changes
+
+- **On-Demand `yt-dlp` & `ffmpeg` Binary Manager and Slimmer Installers**: Added `electron/services/binManagerService.cjs` to download, verify via SHA-256, atomically stage, and periodically update `yt-dlp` and `ffmpeg` in `userData/bin` on demand (`mediaTranscodeService.cjs`, `ytdlpService.cjs`, `torrentService.cjs`, `torrentProcess.cjs`, `main.cjs`). Removed bundled `@ffmpeg-installer/ffmpeg` and `electron/bin/yt-dlp.exe` from installers (`package.json`), significantly reducing multiplatform package sizes.
+- **Electron Fuses Security Hardening, Maximum Compression & CI Optimization**: Added `scripts/after-pack.cjs` applying `@electron/fuses` (`RunAsNode: false`, `EnableNodeOptionsEnvironmentVariable: false`, `EnableNodeCliInspectArguments: false`, `OnlyLoadAppFromAsar: true`), pruning foreign platform/arch prebuilds and C++/debug artifacts, and verifying `better_sqlite3.node` in CI. Enabled `compression: "maximum"`, `deb.compression: "xz"`, and expanded build exclusions in `package.json`; added Electron/electron-builder caching in `.github/workflows/release.yml` and authenticated `prebuild-install` (`GITHUB_TOKEN`) with strict CI error checks (`scripts/install-better-sqlite3.cjs`).
+- **Packaged Worker Module Resolution & Vite Build Optimization**: Added resilient ASAR/unpacked fallback loaders (`loadBetterSqlite3` in `suggestionIndexerWorker.cjs` and `loadTorrentStream` in `torrentProcess.cjs`) to ensure reliable module loading in packaged builds, targeted `chrome130`, and configured esbuild to strip `debugger` and `console.debug` in production (`vite.config.js`).
+- **Rich Message Previews in Delete Confirmation Modal**: Upgraded `DeleteMessageModal.jsx` (and callers `ChatPanel.jsx` and `ThreadSidePanel.jsx`) to render full visual previews of messages prior to deletion, including formatted text, mentions, custom emojis, stickers, plugin embeds, OpenGraph link cards, and webhook embeds.
+
 # Onicord v0.4.2
 
 ## Changes

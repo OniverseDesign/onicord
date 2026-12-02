@@ -105,6 +105,7 @@ const {
   setMainWindow: setGameScannerMainWindow,
 } = require("./gameScanner.cjs");
 const profileService = require("./services/profileService.cjs");
+const binManagerService = require("./services/binManagerService.cjs");
 const ytdlpService = require("./services/ytdlpService.cjs");
 const updateService = require("./services/updateService.cjs");
 const mcpBridgeService = require("./services/mcpBridgeService.cjs");
@@ -1420,9 +1421,7 @@ app.whenReady().then(async () => {
   });
 
   updateService.init(global.mainWindow);
-  ytdlpService.autoUpdateYtdlp().catch((err) => {
-    console.warn("[yt-dlp] Fallo al buscar actualización en segundo plano:", err?.message || err);
-  });
+  binManagerService.initBackgroundDownloads();
 
   // Deferred background cache maintenance (60s after ready, non-blocking)
   setTimeout(async () => {

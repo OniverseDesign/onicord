@@ -1,26 +1,7 @@
 const fs = require("fs");
 const path = require("path");
 const { spawn } = require("child_process");
-
-let ffmpegPath = null;
-try {
-  ffmpegPath = require("@ffmpeg-installer/ffmpeg").path;
-  if (
-    ffmpegPath &&
-    ffmpegPath.includes("app.asar") &&
-    !ffmpegPath.includes("app.asar.unpacked")
-  ) {
-    const unpackedPath = ffmpegPath.replace("app.asar", "app.asar.unpacked");
-    if (fs.existsSync(unpackedPath)) {
-      ffmpegPath = unpackedPath;
-    }
-  }
-} catch (err) {
-  console.warn(
-    "[MediaTranscodeService] @ffmpeg-installer/ffmpeg no disponible:",
-    err.message
-  );
-}
+const binManagerService = require("./binManagerService.cjs");
 
 const SUPPORTED_VIDEO_EXTS = new Set([
   ".mp4",
@@ -41,7 +22,7 @@ class MediaTranscodeService {
   }
 
   static getFFmpegPath() {
-    return ffmpegPath;
+    return binManagerService.getFfmpegPath();
   }
 
   /**
@@ -49,6 +30,7 @@ class MediaTranscodeService {
    * Runs non-blocking via child_process.spawn with an automatic timeout.
    */
   static async generateVideoThumbnailBase64(videoPath, options = {}) {
+    const ffmpegPath = await binManagerService.ensureFfmpeg();
     if (!ffmpegPath || !fs.existsSync(ffmpegPath)) {
       console.warn("[MediaTranscodeService] Binario FFmpeg no encontrado.");
       return null;
@@ -124,7 +106,7 @@ class MediaTranscodeService {
             }
           }
           // If webp pipe produced nothing, try JPEG fallback
-          MediaTranscodeService._generateJpegFallback(videoPath, options)
+          MediaTranscodeService._generateJpegFallback(videoPath, options, ffmpegPath)
             .then(resolve)
             .catch(() => resolve(null));
         }
@@ -132,7 +114,9 @@ class MediaTranscodeService {
     });
   }
 
-  static async _generateJpegFallback(videoPath, options = {}) {
+  static async _generateJpegFallback(videoPath, options = {}, ffmpegPathOverride = null) {
+    const ffmpegPath = ffmpegPathOverride || binManagerService.getFfmpegPath();
+    if (!ffmpegPath || !fs.existsSync(ffmpegPath)) return null;
     const { seekSeconds = 1, width = 360, timeoutMs = 5000 } = options;
     return new Promise((resolve) => {
       let isDone = false;

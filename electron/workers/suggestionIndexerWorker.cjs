@@ -2,7 +2,42 @@ const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
 const { parentPort } = require("worker_threads");
-const Database = require("better-sqlite3");
+function loadBetterSqlite3() {
+  try {
+    return require("better-sqlite3");
+  } catch (origErr) {
+    if (origErr && origErr.code !== "MODULE_NOT_FOUND") {
+      throw origErr;
+    }
+    const candidates = [];
+    if (__dirname.includes("app.asar.unpacked")) {
+      candidates.push(
+        path.resolve(__dirname.replace("app.asar.unpacked", "app.asar"), "../../node_modules/better-sqlite3")
+      );
+    }
+    if (process.resourcesPath) {
+      candidates.push(
+        path.join(process.resourcesPath, "app.asar", "node_modules", "better-sqlite3"),
+        path.join(process.resourcesPath, "app.asar.unpacked", "node_modules", "better-sqlite3")
+      );
+    }
+    if (process.env.NODE_PATH) {
+      for (const dir of String(process.env.NODE_PATH).split(path.delimiter).filter(Boolean)) {
+        candidates.push(path.join(dir, "better-sqlite3"));
+      }
+    }
+    candidates.push(path.resolve(__dirname, "../../node_modules/better-sqlite3"));
+
+    for (const candidate of candidates) {
+      try {
+        return require(candidate);
+      } catch (_) {}
+    }
+    throw origErr;
+  }
+}
+
+const Database = loadBetterSqlite3();
 
 function loadNormalizeModule() {
   const localPath = path.join(__dirname, "../services/suggestionNormalize.cjs");

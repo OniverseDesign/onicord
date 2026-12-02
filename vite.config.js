@@ -9,6 +9,7 @@ export default defineConfig(({ command }) => ({
   root: ".",
   publicDir: "public",
   build: {
+    target: "chrome130",
     outDir: "dist",
     emptyOutDir: true,
     rollupOptions: {
@@ -45,6 +46,13 @@ export default defineConfig(({ command }) => ({
       },
     },
   },
+  esbuild:
+    command === "build"
+      ? {
+          drop: ["debugger"],
+          pure: ["console.debug"],
+        }
+      : undefined,
   resolve: {
     alias: {
       ...(command === "build"

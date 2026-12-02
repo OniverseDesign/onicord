@@ -7,6 +7,7 @@ const http = require("http");
 const https = require("https");
 const url = require("url");
 const crypto = require("crypto");
+const binManagerService = require("./binManagerService.cjs");
 
 const ALLOWED_MEDIA_HOSTS = new Set([
   "youtube.com",
@@ -53,13 +54,14 @@ class YtdlpService {
     const platFolder = isWin ? "win" : process.platform === "darwin" ? "mac" : "linux";
     const binName = isWin ? "yt-dlp.exe" : "yt-dlp";
     const candidates = [
+      binManagerService.getYtdlpPath(),
       path.join(process.resourcesPath || "", "bin", binName),
       path.join(process.resourcesPath || "", "app.asar.unpacked", "electron", "bin", platFolder, binName),
       path.join(process.resourcesPath || "", "app.asar.unpacked", "electron", "bin", binName),
       path.join(__dirname, "..", "bin", platFolder, binName),
       path.join(__dirname, "..", "bin", binName),
     ];
-    this.ytdlpBinaryPath = candidates.find((p) => p && fs.existsSync(p)) || candidates[candidates.length - 1];
+    this.ytdlpBinaryPath = candidates.find((p) => p && fs.existsSync(p)) || binManagerService.getYtdlpTargetPath();
     if (!isWin && fs.existsSync(this.ytdlpBinaryPath)) {
       try { fs.chmodSync(this.ytdlpBinaryPath, 0o755); } catch {}
     }
@@ -78,21 +80,10 @@ class YtdlpService {
   }
 
   async autoUpdateYtdlp() {
-    console.log("[Onicord Core] Verificando actualizaciones de seguridad para yt-dlp...");
-    return new Promise((resolve) => {
-      if (!fs.existsSync(this.ytdlpBinaryPath)) {
-        console.error(`[Onicord Core Error] No se encontró el binario en: ${this.ytdlpBinaryPath}`);
-        return resolve();
-      }
-      execFile(this.ytdlpBinaryPath, ["-U"], (error, stdout, stderr) => {
-        if (error) {
-          console.log("[Onicord Core] Verificación de yt-dlp completada (proceso activo o versión al día).");
-        } else {
-          console.log("[Onicord Core] yt-dlp actualizado con éxito:", stdout.trim());
-        }
-        resolve();
-      });
-    });
+    const resolved = await binManagerService.checkYtdlpUpdate();
+    if (resolved) {
+      this.ytdlpBinaryPath = resolved;
+    }
   }
 
   startLocalStreamServer() {
@@ -401,6 +392,15 @@ class YtdlpService {
   }
 
   async extractTrack(videoUrl, options = {}) {
+    const binPath = await binManagerService.ensureYtdlp();
+    if (!binPath) {
+      return {
+        success: false,
+        error: "Motor de reproducción (yt-dlp) no disponible todavía. Verifica tu conexión a internet e intenta de nuevo.",
+      };
+    }
+    this.ytdlpBinaryPath = binPath;
+
     return new Promise((resolve) => {
       let isPromiseResolved = false;
 

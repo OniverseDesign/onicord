@@ -2,6 +2,7 @@ const { app, utilityProcess } = require("electron");
 const http = require("http");
 const path = require("path");
 const { resolveWorkerPath, buildWorkerEnv } = require("../workers/workerRunner.cjs");
+const binManagerService = require("./binManagerService.cjs");
 
 /**
  * Lightweight main-process facade for TorrentService.
@@ -28,9 +29,17 @@ class TorrentServiceFacade {
     return ytdlpService.streamPort || 42883;
   }
 
-  ensureProcess() {
+  async ensureProcess() {
     if (this._proc && this._port > 0) {
-      return Promise.resolve(this._port);
+      return this._port;
+    }
+    if (this._readyPromise) {
+      return this._readyPromise;
+    }
+
+    const resolvedFfmpegPath = binManagerService.getFfmpegPath() || (await binManagerService.ensureFfmpeg());
+    if (this._proc && this._port > 0) {
+      return this._port;
     }
     if (this._readyPromise) {
       return this._readyPromise;
@@ -45,6 +54,7 @@ class TorrentServiceFacade {
         env: buildWorkerEnv({
           ...process.env,
           ONICORD_TORRENT_TEMP: this._getTempDir(),
+          ONICORD_FFMPEG_PATH: resolvedFfmpegPath || "",
         }),
       });
 

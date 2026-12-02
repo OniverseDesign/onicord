@@ -4,19 +4,47 @@ const path = require("path");
 const fs = require("fs");
 const os = require("os");
 const { spawn } = require("child_process");
-const torrentStream = require("torrent-stream");
-
-let ffmpegPath = null;
-try {
-  ffmpegPath = require("@ffmpeg-installer/ffmpeg").path;
-  if (ffmpegPath && ffmpegPath.includes("app.asar") && !ffmpegPath.includes("app.asar.unpacked")) {
-    const unpackedPath = ffmpegPath.replace("app.asar", "app.asar.unpacked");
-    if (fs.existsSync(unpackedPath)) {
-      ffmpegPath = unpackedPath;
+function loadTorrentStream() {
+  try {
+    return require("torrent-stream");
+  } catch (origErr) {
+    if (origErr && origErr.code !== "MODULE_NOT_FOUND") {
+      throw origErr;
     }
+    const candidates = [];
+    if (__dirname.includes("app.asar.unpacked")) {
+      candidates.push(
+        path.resolve(__dirname.replace("app.asar.unpacked", "app.asar"), "../../node_modules/torrent-stream")
+      );
+    }
+    if (process.resourcesPath) {
+      candidates.push(
+        path.join(process.resourcesPath, "app.asar", "node_modules", "torrent-stream"),
+        path.join(process.resourcesPath, "app.asar.unpacked", "node_modules", "torrent-stream")
+      );
+    }
+    if (process.env.NODE_PATH) {
+      for (const dir of String(process.env.NODE_PATH).split(path.delimiter).filter(Boolean)) {
+        candidates.push(path.join(dir, "torrent-stream"));
+      }
+    }
+    candidates.push(path.resolve(__dirname, "../../node_modules/torrent-stream"));
+
+    for (const candidate of candidates) {
+      try {
+        return require(candidate);
+      } catch (_) {}
+    }
+    throw origErr;
   }
-} catch (err) {
-  console.warn("[TorrentProcess] @ffmpeg-installer/ffmpeg no disponible:", err.message);
+}
+
+const torrentStream = loadTorrentStream();
+
+let ffmpegPath = process.env.ONICORD_FFMPEG_PATH || null;
+if (ffmpegPath && !fs.existsSync(ffmpegPath)) {
+  console.warn("[TorrentProcess] ONICORD_FFMPEG_PATH no encontrado en disco:", ffmpegPath);
+  ffmpegPath = null;
 }
 
 const DEFAULT_TRACKERS = [

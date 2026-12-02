@@ -1,6 +1,6 @@
 {
   "name": "onicord",
-  "version": "0.4.2",
+  "version": "0.4.3",
   "description": "Onicord",
   "main": "electron/main.cjs",
   "type": "module",
@@ -20,11 +20,11 @@
     "build:demo": "vite build --config vite.demo.config.js",
     "icons": "node scripts/prepare-icons.cjs",
     "ensure-ytdlp": "node scripts/ensure-ytdlp.cjs",
-    "pack": "node scripts/ensure-ytdlp.cjs --platform=win && npm run icons && npm run build && electron-builder --win nsis",
-    "pack:portable": "node scripts/ensure-ytdlp.cjs --platform=win && npm run icons && npm run build && electron-builder --win portable",
-    "pack:linux": "node scripts/ensure-ytdlp.cjs --platform=linux && npm run icons && npm run build && electron-builder --linux AppImage deb",
-    "pack:mac": "node scripts/ensure-ytdlp.cjs --platform=mac && npm run icons && npm run build && electron-builder --mac dmg zip",
-    "pack:all": "node scripts/ensure-ytdlp.cjs --platform=all && npm run icons && npm run build && electron-builder -mwl",
+    "pack": "npm run icons && npm run build && electron-builder --win nsis",
+    "pack:portable": "npm run icons && npm run build && electron-builder --win portable",
+    "pack:linux": "npm run icons && npm run build && electron-builder --linux AppImage deb",
+    "pack:mac": "npm run icons && npm run build && electron-builder --mac dmg zip",
+    "pack:all": "npm run icons && npm run build && electron-builder -mwl",
     "dist": "npm run pack",
     "export:github": "node scripts/export-to-github.cjs",
     "check:i18n": "node check-i18n.js",
@@ -34,7 +34,6 @@
     "postinstall": "node scripts/install-better-sqlite3.cjs"
   },
   "dependencies": {
-    "@ffmpeg-installer/ffmpeg": "^1.1.0",
     "adm-zip": "^0.6.0",
     "b4a": "^1.6.9",
     "better-sqlite3": "^12.11.1",
@@ -44,6 +43,7 @@
     "uiohook-napi": "^1.5.5"
   },
   "devDependencies": {
+    "@electron/fuses": "^2.1.3",
     "@eslint/js": "^9.39.5",
     "@fontsource-variable/roboto": "^5.3.0",
     "@fontsource-variable/roboto-mono": "^5.3.0",
@@ -78,6 +78,8 @@
   },
   "build": {
     "npmRebuild": false,
+    "compression": "maximum",
+    "afterPack": "scripts/after-pack.cjs",
     "electronLanguages": [
       "en",
       "en-US",
@@ -126,16 +128,27 @@
       "!dist/join/**",
       "electron/**/*",
       "!electron/bin/**",
+      "!node_modules/**/*.bare",
+      "!node_modules/**/*.map",
+      "!node_modules/**/*.d.ts",
+      "!node_modules/**/*.md",
+      "!node_modules/**/*.lib",
+      "!node_modules/**/*.iobj",
+      "!node_modules/**/*.ipdb",
+      "!node_modules/**/*.pdb",
+      "!node_modules/**/*.obj",
+      "!node_modules/**/*.exp",
+      "!node_modules/**/*.tlog",
       "!node_modules/better-sqlite3/deps/**",
       "!node_modules/better-sqlite3/src/**",
       "!node_modules/better-sqlite3/binding.gyp",
-      "build/icon.png",
+      "!node_modules/uiohook-napi/libuiohook/**",
+      "!node_modules/uiohook-napi/build/Release/obj/**",
       "package.json"
     ],
     "asar": true,
     "asarUnpack": [
       "**/*.node",
-      "node_modules/@ffmpeg-installer/**",
       "electron/workers/**",
       "node_modules/adm-zip/**"
     ],
@@ -144,10 +157,6 @@
         {
           "from": "build/icon.png",
           "to": "icon.png"
-        },
-        {
-          "from": "electron/bin/win/yt-dlp.exe",
-          "to": "bin/yt-dlp.exe"
         }
       ],
       "target": [
@@ -178,12 +187,6 @@
       "artifactName": "${productName}-Portable-${version}.${ext}"
     },
     "linux": {
-      "extraResources": [
-        {
-          "from": "electron/bin/linux/yt-dlp",
-          "to": "bin/yt-dlp"
-        }
-      ],
       "maintainer": "Oniverse <oniverse.dsg@gmail.com>",
       "target": [
         "AppImage",
@@ -193,13 +196,10 @@
       "artifactName": "${productName}-${version}-${arch}.${ext}",
       "icon": "build/icon.png"
     },
+    "deb": {
+      "compression": "xz"
+    },
     "mac": {
-      "extraResources": [
-        {
-          "from": "electron/bin/mac/yt-dlp",
-          "to": "bin/yt-dlp"
-        }
-      ],
       "target": [
         "dmg",
         "zip"

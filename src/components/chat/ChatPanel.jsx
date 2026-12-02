@@ -1345,6 +1345,9 @@ export default function ChatPanel({
             message={messageToDelete.msg}
             authorName={messageToDelete.nickname}
             authorAvatar={messageToDelete.avatar}
+            profile={profile}
+            peers={peers}
+            server={server}
             onClose={() => setMessageToDelete(null)}
             onConfirm={async () => {
               try {

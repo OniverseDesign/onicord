@@ -7,11 +7,17 @@ const betterSqliteDir = path.join(__dirname, "..", "node_modules", "better-sqlit
 
 try {
   console.log(`[postinstall] Fetching prebuilt better-sqlite3 for Electron ${electronVer}...`);
-  execSync(`npx prebuild-install -r electron -t ${electronVer}`, {
+  const tokenArg = process.env.GITHUB_TOKEN ? ` --token "${process.env.GITHUB_TOKEN}"` : "";
+  execSync(`npx prebuild-install -r electron -t ${electronVer}${tokenArg}`, {
     cwd: betterSqliteDir,
     stdio: "inherit",
   });
   console.log(`[postinstall] better-sqlite3 prebuilt ready for Electron!`);
 } catch (err) {
-  console.warn(`[postinstall] Warning fetching better-sqlite3 prebuild: ${err.message}`);
+  const msg = `[postinstall] Failed fetching better-sqlite3 prebuild: ${err.message}`;
+  if (process.env.CI === "true" || process.env.CI === "1") {
+    console.error(msg);
+    process.exit(1);
+  }
+  console.warn(msg);
 }
