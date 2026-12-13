@@ -276,7 +276,7 @@ export default function ServerNetworkTab({
                     }}
                     className={`shrink-0 h-9 px-4 rounded-xl font-bold text-xs transition-all flex items-center gap-1.5 cursor-pointer ${
                       copiedLink 
-                        ? "bg-onicord-success text-white" 
+                        ? "bg-onicord-success text-onicord-on-accent" 
                         : "bg-onicord-success/20 hover:bg-onicord-success/30 border border-onicord-success/30 text-onicord-success"
                     }`}
                   >

@@ -2,6 +2,7 @@ const { ipcMain } = require("electron");
 const webhookService = require("../../services/webhookService.cjs");
 const feedPollerService = require("../../services/feedPollerService.cjs");
 const serverService = require("../../services/serverService.cjs");
+const { tMain } = require("../../services/i18nMain.cjs");
 
 function registerWebhookHandlers() {
   ipcMain.handle("webhook:getInfo", async () => {
@@ -166,12 +167,12 @@ function registerWebhookHandlers() {
     const content = samplePayload.content !== undefined ? samplePayload.content : "";
     const embeds = samplePayload.embeds || [
       {
-        title: "Test de Integración P2P",
-        description: `Este mensaje confirma que el webhook **${webhook.name}** está funcionando correctamente en Onicord sin servidores centrales.`,
+        title: tMain("webhook.testTitle"),
+        description: tMain("webhook.testDesc", { name: webhook.name }),
         color: 5793266, // Onicord accent / Discord blurple
         fields: [
-          { name: "Canal", value: `#${webhook.channelId || "general"}`, inline: true },
-          { name: "Tipo", value: webhook.type || "incoming", inline: true },
+          { name: tMain("webhook.channel"), value: `#${webhook.channelId || "general"}`, inline: true },
+          { name: tMain("webhook.type"), value: webhook.type || "incoming", inline: true },
         ],
       },
     ];

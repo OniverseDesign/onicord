@@ -118,7 +118,7 @@ export function parseBlocks(text, allUsers, searchQuery, roles = []) {
         return (
           <h1
             key={i}
-            className="text-xl font-black text-white mt-4 mb-2 text-left select-text leading-snug border-b border-onicord-border pb-1"
+            className="text-xl font-black text-onicord-text mt-4 mb-2 text-left select-text leading-snug border-b border-onicord-border pb-1"
           >
             {parseInlineStyles(block.content, allUsers, searchQuery, roles)}
           </h1>
@@ -127,7 +127,7 @@ export function parseBlocks(text, allUsers, searchQuery, roles = []) {
         return (
           <h2
             key={i}
-            className="text-lg font-black text-white mt-3.5 mb-1.5 text-left select-text leading-snug"
+            className="text-lg font-black text-onicord-text mt-3.5 mb-1.5 text-left select-text leading-snug"
           >
             {parseInlineStyles(block.content, allUsers, searchQuery, roles)}
           </h2>
@@ -136,7 +136,7 @@ export function parseBlocks(text, allUsers, searchQuery, roles = []) {
         return (
           <h3
             key={i}
-            className="text-base font-extrabold text-white mt-3 mb-1 text-left select-text leading-snug"
+            className="text-base font-extrabold text-onicord-text mt-3 mb-1 text-left select-text leading-snug"
           >
             {parseInlineStyles(block.content, allUsers, searchQuery, roles)}
           </h3>

@@ -534,7 +534,7 @@ export default function ColorPickerPopout({
                 }}
               />
               <div
-                className="w-3.5 h-3.5 rounded-full border-2 border-white absolute -translate-x-1/2 -translate-y-1/2 pointer-events-none"
+                className="w-3.5 h-3.5 rounded-full border-2 border-onicord-on-scrim absolute -translate-x-1/2 -translate-y-1/2 pointer-events-none"
                 style={{
                   left: `${hsv.s * 100}%`,
                   top: `${(1 - hsv.v) * 100}%`,
@@ -571,7 +571,7 @@ export default function ColorPickerPopout({
               }}
             >
               <div
-                className="w-4 h-4 rounded-full border-2 border-white absolute top-1/2 -translate-x-1/2 -translate-y-1/2 pointer-events-none"
+                className="w-4 h-4 rounded-full border-2 border-onicord-on-scrim absolute top-1/2 -translate-x-1/2 -translate-y-1/2 pointer-events-none"
                 style={{
                   left: `${(hsv.h / 360) * 100}%`,
                   backgroundColor: `hsl(${hsv.h}, 100%, 50%)`,
@@ -659,7 +659,7 @@ export default function ColorPickerPopout({
                             className={
                               isLightHex(preset.hex)
                                 ? "text-onicord-dark"
-                                : "text-white"
+                                : "text-onicord-on-scrim"
                             }
                           />
                         )}

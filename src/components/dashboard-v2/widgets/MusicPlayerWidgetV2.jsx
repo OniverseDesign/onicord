@@ -6,9 +6,11 @@ import Tooltip from "../../ui/Tooltip";
 import { cn } from "../../../lib/cn";
 import { useWidgetLayout } from "../WidgetLayoutContext";
 import WidgetShell from "../primitives/WidgetShell";
+import { useMusicPlaybackStore } from "../../../stores/useMusicPlaybackStore";
 
 export default function MusicPlayerWidgetV2({ musicState, setCustomBackground }) {
   const { t } = useTranslation();
+  const isLoadingTrack = useMusicPlaybackStore((s) => s.isLoadingTrack);
   const { sizeMode, cols, rows, widthPx, heightPx } = useWidgetLayout();
   const [activeTab, setActiveTab] = useState("queue");
   const [draggedIdx, setDraggedIdx] = useState(null);
@@ -35,7 +37,9 @@ export default function MusicPlayerWidgetV2({ musicState, setCustomBackground })
     skipTrack,
     stopTrack,
     playTrackNow,
+    playFromQueue,
     enqueueTrack,
+    seekTo,
     toggleRepeat: contextToggleRepeat,
     setRepeatMode,
   } = musicState || {};
@@ -99,7 +103,11 @@ export default function MusicPlayerWidgetV2({ musicState, setCustomBackground })
       ? `https://soundcloud.com/tracks/${track.trackId}`
       : `https://youtube.com/watch?v=${track.trackId}`);
 
-  const handlePlayTrack = (track) => {
+  const handlePlayTrack = (track, index) => {
+    if (activeTab === "queue" && currentTrack) {
+      if (canManageMusic) playFromQueue?.(index, track);
+      return;
+    }
     const url = resolveTrackUrl(track);
     if (canManageMusic) playTrackNow?.(url);
     else enqueueTrack?.(url);
@@ -119,7 +127,9 @@ export default function MusicPlayerWidgetV2({ musicState, setCustomBackground })
 
   const statusBadge = (
     <span className="bento-v2-pill font-mono">
-      {isPlaying ? (
+      {isLoadingTrack ? (
+        <span className="animate-pulse">{t("widgets.music.statusLoading", "LOADING")}</span>
+      ) : isPlaying ? (
         <>
           <span className="inline-flex items-end gap-[2px] h-3">
             <span className="w-[2.5px] h-full rounded-full bg-current bento-v2-eq-bar" />
@@ -352,7 +362,7 @@ export default function MusicPlayerWidgetV2({ musicState, setCustomBackground })
                 setDraggedIdx(null);
               }}
               onDragEnd={() => setDraggedIdx(null)}
-              onClick={() => handlePlayTrack(track)}
+              onClick={() => handlePlayTrack(track, idx)}
               className={cn(
                 "flex items-center gap-2 p-1.5 rounded-onicord-button hover:bg-onicord-tint/10 transition-colors cursor-pointer group/item",
                 draggedIdx === idx && "opacity-40"
@@ -550,6 +560,8 @@ export default function MusicPlayerWidgetV2({ musicState, setCustomBackground })
                 durationLabel={currentTrack.duration || "0:00"}
                 timeTextClassName={hasMediaBg ? "text-onicord-on-scrim/85" : "bento-v2-ink-muted"}
                 wrapperClassName="mt-1.5"
+                onSeek={seekTo}
+                canSeek={canManageMusic}
               />
             </div>
           </div>
@@ -589,6 +601,8 @@ export default function MusicPlayerWidgetV2({ musicState, setCustomBackground })
           <MusicProgressBar
             durationLabel={currentTrack.duration || "0:00"}
             timeTextClassName={hasMediaBg ? "text-onicord-on-scrim/85" : "bento-v2-ink-muted"}
+            onSeek={seekTo}
+            canSeek={canManageMusic}
           />
 
           <div className="flex items-center justify-center gap-2 shrink-0">
@@ -627,6 +641,8 @@ export default function MusicPlayerWidgetV2({ musicState, setCustomBackground })
             <MusicProgressBar
               durationLabel={currentTrack.duration || "0:00"}
               timeTextClassName={hasMediaBg ? "text-onicord-on-scrim/85" : "bento-v2-ink-muted"}
+              onSeek={seekTo}
+              canSeek={canManageMusic}
             />
 
             <div className="flex items-center justify-between gap-2">
@@ -668,6 +684,8 @@ export default function MusicPlayerWidgetV2({ musicState, setCustomBackground })
               durationLabel={currentTrack.duration || "0:00"}
               timeTextClassName={hasMediaBg ? "text-onicord-on-scrim/85" : "bento-v2-ink-muted"}
               wrapperClassName="mt-1.5"
+              onSeek={seekTo}
+              canSeek={canManageMusic}
             />
           </div>
         </div>

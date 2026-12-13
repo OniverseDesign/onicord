@@ -93,7 +93,7 @@ const AvatarPicker = React.forwardRef(function AvatarPicker(
         ? undefined
         : {
             border: "4px solid var(--onicord-surface, #181825)",
-            boxShadow: "0 0 0 2px rgba(255, 255, 255, 0.08)",
+            boxShadow: "0 0 0 2px var(--onicord-border-subtle)",
           };
 
   const handleCircleClick = () => {
@@ -203,11 +203,11 @@ const AvatarPicker = React.forwardRef(function AvatarPicker(
         )}
 
         {isInteractive && (
-          <div className="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity bg-black/40 rounded-full pointer-events-none">
+          <div className="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity bg-onicord-scrim rounded-full pointer-events-none">
             <MaterialIcon
               name="photo_camera"
               size={cfg.cameraIcon}
-              className="text-white"
+              className="text-onicord-on-scrim"
             />
           </div>
         )}
@@ -219,7 +219,7 @@ const AvatarPicker = React.forwardRef(function AvatarPicker(
           onClick={handleRemoveClick}
           title={removeTitle || t("common.delete", "Eliminar")}
           className={cn(
-            "absolute z-20 rounded-full bg-onicord-danger hover:bg-onicord-danger/80 text-white flex items-center justify-center shadow-md transition-opacity cursor-pointer",
+            "absolute z-20 rounded-full bg-onicord-danger hover:bg-onicord-danger/80 text-onicord-on-danger flex items-center justify-center shadow-md transition-opacity cursor-pointer",
             cfg.removeBtn,
             removeOnHoverOnly
               ? "opacity-0 group-hover:opacity-100"

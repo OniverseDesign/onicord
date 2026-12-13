@@ -370,7 +370,8 @@
       "repeatMode": "Modo repetición",
       "statusPlaying": "PLAY",
       "statusPaused": "PAUSA",
-      "statusIdle": "INACTIVO"
+      "statusIdle": "INACTIVO",
+      "statusLoading": "CARGANDO"
     },
     "gaming": {
       "title": "Actividad",
@@ -982,6 +983,7 @@
     "memberJoinedText": "{{name}} se ha unido al servidor."
   },
   "chat": {
+    "p2pWebhook": "Webhook P2P",
     "newMember": "Nuevo Miembro",
     "welcomeBadge": "Bienvenida",
     "defaultWelcomeMessage": "¡Bienvenido {user} a {server}! 🎉",
@@ -1162,6 +1164,8 @@
     "threadShort": "Hilo"
   },
   "voice": {
+    "audioTrackLang": "Audio {{lang}}",
+    "audioTrackIndex": "Pista de Audio {{index}}",
     "screenOf": "Pantalla de {{name}}",
     "viewChat": "Ver Chat",
     "pipMode": "Ventana Flotante",
@@ -2011,10 +2015,10 @@
       "desc": "Envía un zumbido de Messenger."
     },
     "play": {
-      "desc": "Limpia la cola e inicia una canción de inmediato. Uso: /play [Link]"
+      "desc": "Limpia la cola e inicia una canción de inmediato. Uso: /play [Link o búsqueda]"
     },
     "add": {
-      "desc": "Encola una canción en la playlist. Uso: /add [Link]"
+      "desc": "Encola una canción en la playlist. Uso: /add [Link o búsqueda]"
     },
     "stop": {
       "desc": "Detiene la música por completo."
@@ -2027,7 +2031,11 @@
     },
     "skip": {
       "desc": "Salta a la siguiente canción."
-    }
+    },
+    "helpHeader": "Comandos disponibles de Onicord:",
+    "pingResponse": "🏓 **Pong!** La latencia actual es de **{{ms}}ms**.",
+    "ttsUsage": "⚠️ **Uso correcto:** `/tts [mensaje]`",
+    "bzzUsage": "⚠️ **Uso:** `/bzz @everyone` o `/bzz @usuario`."
   },
   "keybindings": {
     "description": "Configura combinaciones de teclas para realizar acciones rápidas en la aplicación.",
@@ -2388,7 +2396,20 @@
     "playingInServer": "Música en la sala",
     "joinPromptText": "¿Deseas unirte a la reproducción de música en el servidor?",
     "stopForAll": "Detener música para todos",
-    "leaveListening": "Dejar de escuchar"
+    "leaveListening": "Dejar de escuchar",
+    "loadingTrack": "Cargando pista...",
+    "errors": {
+      "title": "Reproductor de Música",
+      "joinVoiceFirst": "Únete a un canal de voz para reproducir música.",
+      "drmProtected": "Esta canción tiene protección DRM (ej. SoundCloud Go+) y no se puede reproducir.",
+      "unavailable": "Esta pista es privada, fue eliminada o no está disponible.",
+      "geoBlocked": "Esta pista está bloqueada en tu región.",
+      "youtubeBlocked": "YouTube solicitó verificación y bloqueó la reproducción.",
+      "timeout": "La extracción de la pista tardó demasiado. Intenta de nuevo.",
+      "generic": "No se pudo cargar esta pista.",
+      "playlistSkipped": "Se omitieron {{count}} pista(s) no disponibles de la playlist.",
+      "playlistSkippedDrm": "Se omitieron {{count}} pista(s) de la playlist (protección DRM o no disponibles)."
+    }
   },
   "changelog": {
     "title": "Novedades de la versión",
@@ -2428,6 +2449,29 @@
     "emptyText": "Texto vacío",
     "dragToRotate": "Arrastrar para rotar (Shift: pasos de 45°)",
     "dragToRound": "Arrastrar para redondear esquinas",
-    "dragToConnect": "Arrastrar para conectar"
+    "dragToConnect": "Arrastrar para conectar",
+    "shapesHeading": "Figuras",
+    "connectorsHeading": "Conectores",
+    "shapes": {
+      "rect": "Rectángulo",
+      "circle": "Círculo",
+      "diamond": "Rombo",
+      "triangle": "Triángulo",
+      "pill": "Cápsula",
+      "cylinder": "Base de datos"
+    },
+    "connectors": {
+      "arrow": "Flecha recta",
+      "line": "Línea recta",
+      "elbow": "Conector curvo"
+    },
+    "textSizes": {
+      "xs": "Muy chico",
+      "sm": "Chico",
+      "base": "Mediano",
+      "lg": "Grande",
+      "2xl": "Extra grande",
+      "3xl": "Enorme"
+    }
   }
 }

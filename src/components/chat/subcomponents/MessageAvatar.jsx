@@ -37,7 +37,7 @@ export default function MessageAvatar({ src, avatar, name, nickname, nameColor, 
         />
       ) : (
         <span
-          className="flex h-full w-full items-center justify-center text-sm font-semibold text-white"
+          className="flex h-full w-full items-center justify-center text-sm font-semibold text-onicord-text"
           style={nameColor ? { color: nameColor } : {}}
         >
           {initial}

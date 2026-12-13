@@ -357,7 +357,7 @@ export default function PluginIsland({ roomCode, profile, server, voice }) {
             onClick={handlePrev}
             className={`p-0.5 rounded-full transition-colors flex items-center justify-center cursor-pointer active:scale-90 ${
               !displayWidget?.supportsLightMode
-                ? "text-onicord-muted hover:text-onicord-text hover:bg-onicord-hover [.light-mode_&]:text-white/50 [.light-mode_&]:hover:text-white [.light-mode_&]:hover:bg-white/10"
+                ? "text-onicord-muted hover:text-onicord-text hover:bg-onicord-hover [.light-mode_&]:text-onicord-on-scrim/50 [.light-mode_&]:hover:text-onicord-on-scrim [.light-mode_&]:hover:bg-onicord-on-scrim/10"
                 : "text-onicord-muted hover:text-onicord-text hover:bg-onicord-hover"
             }`}
             title={t("plugins.prevPlugin", "Anterior complemento")}
@@ -376,10 +376,10 @@ export default function PluginIsland({ roomCode, profile, server, voice }) {
                 className={`rounded-full transition-all duration-normal cursor-pointer ${
                   idx === currentIndex
                     ? !displayWidget?.supportsLightMode
-                      ? "bg-onicord-text [.light-mode_&]:bg-white w-2 h-2 opacity-95"
+                      ? "bg-onicord-text [.light-mode_&]:bg-onicord-on-scrim w-2 h-2 opacity-95"
                       : "bg-onicord-text w-2 h-2 opacity-95"
                     : !displayWidget?.supportsLightMode
-                    ? "bg-onicord-tint/25 hover:bg-onicord-tint/40 [.light-mode_&]:bg-white/25 [.light-mode_&]:hover:bg-white/40 w-1.5 h-1.5"
+                    ? "bg-onicord-tint/25 hover:bg-onicord-tint/40 [.light-mode_&]:bg-onicord-on-scrim/25 [.light-mode_&]:hover:bg-onicord-on-scrim/40 w-1.5 h-1.5"
                     : "bg-onicord-tint/25 hover:bg-onicord-tint/40 w-1.5 h-1.5"
                 }`}
               />
@@ -390,7 +390,7 @@ export default function PluginIsland({ roomCode, profile, server, voice }) {
             onClick={handleNext}
             className={`p-0.5 rounded-full transition-colors flex items-center justify-center cursor-pointer active:scale-90 ${
               !displayWidget?.supportsLightMode
-                ? "text-onicord-muted hover:text-onicord-text hover:bg-onicord-hover [.light-mode_&]:text-white/50 [.light-mode_&]:hover:text-white [.light-mode_&]:hover:bg-white/10"
+                ? "text-onicord-muted hover:text-onicord-text hover:bg-onicord-hover [.light-mode_&]:text-onicord-on-scrim/50 [.light-mode_&]:hover:text-onicord-on-scrim [.light-mode_&]:hover:bg-onicord-on-scrim/10"
                 : "text-onicord-muted hover:text-onicord-text hover:bg-onicord-hover"
             }`}
             title={t("plugins.nextPlugin", "Siguiente complemento")}

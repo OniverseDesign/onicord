@@ -1,3 +1,12 @@
+# Onicord v0.4.4
+
+## Changes
+
+- **Music Jukebox Overhaul (Search, Smart Prefetch, Seeking & Error Diagnostics)**: Upgraded `ytdlpService.cjs`, `MusicContext.jsx`, `MusicProgressBar.jsx`, `MusicIsland.jsx`, `MusicPlayerWidgetV2.jsx`, `useMusicPlaybackStore.js`, and `commands.js` with direct YouTube search in `/play` and `/add`, `on.soundcloud.com` link resolution, smart next-track prefetching (`music:prefetch-track`), batch playlist queuing (`music:queue-batch`, `music:playlist-notice`), interactive pointer-scrubbing seek bars (`onSeek`) with track loading states (`isLoadingTrack`), audio output device (`setSinkId`) routing, and structured error classification (`DRM_PROTECTED`, `UNAVAILABLE`, `GEO_BLOCKED`, `YOUTUBE_BOT_BLOCKED`, `TIMEOUT`) with localized toast alerts.
+- **Main-Process Localization, Byte-Range Media Streaming & Binary Hardening**: Added `electron/services/i18nMain.cjs` to localize system tray menus, OpenGraph fallbacks, and backend service errors across English, Spanish, and Portuguese (`main.cjs`, `openGraphService.cjs`, `pluginService.cjs`, `backupService.cjs`, `discoverService.cjs`, `feedPollerService.cjs`), achieving 0 untranslated strings across 295 scanned files. Added `electron/services/mediaRangeParser.cjs` for HTTP `Range` (`206`/`416`) streaming over `onicord-media://`, hardened `binManagerService.cjs` with retry-safe atomic replacement (`atomicReplaceFile`) and tag tracking, and enabled `EnableEmbeddedAsarIntegrityValidation: true` in `scripts/after-pack.cjs`.
+- **Automated Unit Test Suite & CI Validation Gate**: Added `npm test` (`node --test tests/*.test.cjs`) covering `binManagerService`, `fileIndexStore` DM isolation, and `mediaRangeParser`, and added a `validate` job in `.github/workflows/release.yml` enforcing `npm test` and `npm run check:i18n` prior to multiplatform builds.
+- **Legacy Dashboard v1 Removal, Semantic Token Cleanup & Legal Docs**: Removed deprecated Dashboard v1 files (`HomeDashboard.jsx`, `dashboardConfig.jsx`, `WidgetsTab.jsx`, `Isla.jsx`, and all 9 legacy v1 widgets) and cleaned up fallback code in `HomeView.jsx`, `AppSettingsModal.jsx`, and `DevSandboxTab.jsx`. Migrated remaining hardcoded colors to adaptive Onicord tokens across 40+ components (reducing theme audit findings from 144 to 18) and added privacy policy, terms of use, and moderation guideline web pages for WinGet compliance.
+
 # Onicord v0.4.3
 
 ## Changes

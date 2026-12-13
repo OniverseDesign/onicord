@@ -234,8 +234,8 @@ export default function SmartAnimatedImage({
       {/* Anti-aliasing edge-smoothing overlay to hide pixelated/jagged edges on avatars */}
       {isAvatar && (
         <div 
-          className="absolute inset-0 rounded-[inherit] border border-black/15 pointer-events-none z-10" 
-          style={{ boxShadow: "inset 0 0 0 1px rgba(255, 255, 255, 0.05)" }}
+          className="absolute inset-0 rounded-[inherit] border border-onicord-border pointer-events-none z-10" 
+          style={{ boxShadow: "inset 0 0 0 1px var(--onicord-border-subtle)" }}
         />
       )}
     </div>

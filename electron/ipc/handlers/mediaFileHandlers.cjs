@@ -10,6 +10,7 @@ const ytdlpService = require("../../services/ytdlpService.cjs");
 const mediaTranscodeService = require("../../services/mediaTranscodeService.cjs");
 const { DbManager } = require("../../storage/dbManager.cjs");
 const { isDmChannel, canUserAccessFile } = require("../../p2p/fileIndexStore.cjs");
+const { tMain } = require("../../services/i18nMain.cjs");
 
 function computeFileSha256(filePath) {
   return new Promise((resolve, reject) => {
@@ -233,7 +234,7 @@ function registerMediaFileHandlers() {
 
   ipcMain.handle("files:selectDownloadDirectory", async () => {
     const result = await dialog.showOpenDialog(global.mainWindow, {
-      title: "Seleccionar carpeta de descargas",
+      title: tMain("dialog.selectDownloadDir"),
       properties: ["openDirectory", "createDirectory"],
     });
     if (result.canceled || !result.filePaths?.[0]) return null;
@@ -688,8 +689,8 @@ function registerMediaFileHandlers() {
     return { success: true };
   });
 
-  ipcMain.handle("music:extract-track", async (event, videoUrl) => {
-    return ytdlpService.extractTrack(videoUrl);
+  ipcMain.handle("music:extract-track", async (event, videoUrl, options = {}) => {
+    return ytdlpService.extractTrack(videoUrl, options && typeof options === "object" ? options : {});
   });
 
   ipcMain.handle("music:resolve-prepare", async (event, videoUrl) => {
@@ -698,6 +699,10 @@ function registerMediaFileHandlers() {
 
   ipcMain.handle("music:localize-track", async (event, track) => {
     return ytdlpService.localizeTrack(track);
+  });
+
+  ipcMain.handle("music:prefetch-track", async (_event, track) => {
+    return ytdlpService.prefetchTrack(track);
   });
 
   ipcMain.handle("music:broadcast-state", async (_event, channelId, state, roomCode) => {

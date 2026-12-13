@@ -295,7 +295,7 @@ const CommandsPopover = memo(
                 className={`flex items-center justify-between px-2.5 py-1.5 rounded cursor-pointer transition-colors text-xs group ${
                   isSelected
                     ? "bg-onicord-accent text-onicord-on-accent"
-                    : "hover:bg-onicord-accent/20 hover:text-white text-onicord-text"
+                    : "hover:bg-onicord-accent/20 hover:text-onicord-text text-onicord-text"
                 }`}
               >
                 <div className="flex items-center gap-2">

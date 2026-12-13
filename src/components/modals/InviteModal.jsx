@@ -80,7 +80,7 @@ export default function InviteModal({
               ) : null}
               {/* Fallback letter avatar */}
               <div
-                className="w-full h-full flex items-center justify-center text-3xl font-black text-white select-none"
+                className="w-full h-full flex items-center justify-center text-3xl font-black text-onicord-on-accent select-none"
                 style={{
                   display: serverAvatar ? "none" : "flex",
                   background:

@@ -2665,14 +2665,14 @@ export default function AddonStageDisplay({
                         let label = "";
                         if (langName && track.title) {
                           label = track.title.toLowerCase().includes(langName.toLowerCase())
-                            ? (/^audio\b/i.test(track.title) ? track.title : `Audio ${track.title}`)
-                            : `Audio ${langName} - ${track.title}`;
+                            ? (/^audio\b/i.test(track.title) ? track.title : t("voice.audioTrackLang", "Audio {{lang}}", { lang: track.title }))
+                            : `${t("voice.audioTrackLang", "Audio {{lang}}", { lang: langName })} - ${track.title}`;
                         } else if (langName) {
-                          label = `Audio ${langName}`;
+                          label = t("voice.audioTrackLang", "Audio {{lang}}", { lang: langName });
                         } else if (track.title) {
-                          label = /^audio\b/i.test(track.title) ? track.title : `Audio ${track.title}`;
+                          label = /^audio\b/i.test(track.title) ? track.title : t("voice.audioTrackLang", "Audio {{lang}}", { lang: track.title });
                         } else {
-                          label = track.label || `Pista de Audio ${track.id + 1}`;
+                          label = track.label || t("voice.audioTrackIndex", "Pista de Audio {{index}}", { index: track.id + 1 });
                         }
                         return {
                           id: track.id,

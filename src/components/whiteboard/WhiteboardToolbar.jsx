@@ -202,7 +202,7 @@ export default function WhiteboardToolbar({
                 }}
                 style={{ backgroundColor: c.fill }}
                 className={cn(
-                  "w-6 h-6 rounded-lg border border-white/20 cursor-pointer hover:scale-110 transition-transform",
+                  "w-6 h-6 rounded-lg border border-onicord-border-strong cursor-pointer hover:scale-110 transition-transform",
                   activeColor.id === c.id && "ring-2 ring-sky-400"
                 )}
                 title={c.label}
@@ -234,7 +234,7 @@ export default function WhiteboardToolbar({
         >
           <div className="p-1.5 space-y-2">
             <div className="text-2xs font-bold uppercase tracking-wider text-onicord-muted px-1">
-              Figuras
+              {t("whiteboard.shapesHeading", "Figuras")}
             </div>
             <div className="grid grid-cols-6 gap-1">
               {WB_SHAPES.map((sh) => (
@@ -252,14 +252,14 @@ export default function WhiteboardToolbar({
                       activeShapeKind === sh.kind &&
                       "bg-onicord-accent/20 text-onicord-accent"
                   )}
-                  title={sh.label}
+                  title={t(`whiteboard.shapes.${sh.kind}`, sh.label)}
                 >
                   {renderShapeIcon(sh.kind, 18)}
                 </button>
               ))}
             </div>
             <div className="text-2xs font-bold uppercase tracking-wider text-onicord-muted px-1 pt-1">
-              Conectores
+              {t("whiteboard.connectorsHeading", "Conectores")}
             </div>
             <div className="grid grid-cols-3 gap-1">
               {WB_CONNECTORS.map((cnItem) => (
@@ -277,7 +277,7 @@ export default function WhiteboardToolbar({
                       activeConnectorKind === cnItem.kind &&
                       "bg-onicord-accent/20 text-onicord-accent"
                   )}
-                  title={cnItem.label}
+                  title={t(`whiteboard.connectors.${cnItem.kind}`, cnItem.label)}
                 >
                   {renderConnectorIcon(cnItem.kind, 16)}
                 </button>

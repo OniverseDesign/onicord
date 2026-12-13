@@ -4,7 +4,6 @@ const os = require("os");
 const https = require("https");
 const zlib = require("zlib");
 const crypto = require("crypto");
-const { execFile } = require("child_process");
 
 let electronApp = null;
 try {
@@ -19,6 +18,40 @@ const BACKGROUND_LOOP_MS = 24 * 60 * 60 * 1000; // 24 hours
 
 const MIN_YTDLP_BYTES = 100 * 1024;
 const MIN_FFMPEG_BYTES = 5 * 1024 * 1024;
+
+const YTDLP_LATEST_URL = "https://github.com/yt-dlp/yt-dlp/releases/latest";
+
+function parseSha256Sums(content, assetName) {
+  if (!content || typeof content !== "string" || !assetName) return null;
+  for (const line of content.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed) continue;
+    const parts = trimmed.split(/\s+/);
+    if (parts.length >= 2 && parts[1] === assetName && /^[a-f0-9]{64}$/i.test(parts[0])) {
+      return parts[0].toLowerCase();
+    }
+  }
+  return null;
+}
+
+function atomicReplaceFile(tmpPath, destPath, retries = 3) {
+  const retryableCodes = new Set(["EBUSY", "EPERM", "EACCES"]);
+  const sleepBuf = new Int32Array(new SharedArrayBuffer(4));
+
+  for (let attempt = 0; attempt <= retries; attempt++) {
+    try {
+      fs.renameSync(tmpPath, destPath);
+      return destPath;
+    } catch (err) {
+      if (attempt < retries && retryableCodes.has(err?.code)) {
+        Atomics.wait(sleepBuf, 0, 0, 120 * (attempt + 1));
+        continue;
+      }
+      throw err;
+    }
+  }
+  return destPath;
+}
 
 function getYtdlpAssetName() {
   if (process.platform === "win32") return "yt-dlp.exe";
@@ -194,7 +227,7 @@ function downloadToFile(urlStr, destPath, options = {}, redirectsLeft = 5) {
                 if (process.platform !== "win32") {
                   fs.chmodSync(tmpPath, 0o755);
                 }
-                fs.renameSync(tmpPath, destPath);
+                atomicReplaceFile(tmpPath, destPath);
                 resolve(destPath);
               } catch (err) {
                 cleanupTmp();
@@ -310,14 +343,7 @@ class BinManagerService {
     try {
       const sumsUrl = "https://github.com/yt-dlp/yt-dlp/releases/latest/download/SHA2-256SUMS";
       const content = await fetchText(sumsUrl);
-      for (const line of content.split(/\r?\n/)) {
-        const trimmed = line.trim();
-        if (!trimmed) continue;
-        const parts = trimmed.split(/\s+/);
-        if (parts.length >= 2 && parts[1] === assetName && /^[a-f0-9]{64}$/i.test(parts[0])) {
-          return parts[0];
-        }
-      }
+      return parseSha256Sums(content, assetName);
     } catch (err) {
       console.warn("[BinManager] No se pudo obtener SHA2-256SUMS de yt-dlp:", err.message);
     }
@@ -333,6 +359,11 @@ class BinManagerService {
     console.log(`[BinManager] Descargando yt-dlp en segundo plano (${assetName})...`);
 
     try {
+      let latestTag = null;
+      try {
+        latestTag = await resolveLatestReleaseTag(YTDLP_LATEST_URL);
+      } catch {}
+
       const expectedSha256 = await this._fetchYtdlpExpectedSha256(assetName);
       await downloadToFile(downloadUrl, targetPath, {
         gunzip: false,
@@ -345,11 +376,12 @@ class BinManagerService {
       this._writeManifest({
         ytdlp: {
           asset: assetName,
+          tag: latestTag || "latest",
           lastCheckedAt: Date.now(),
         },
       });
       this._status.ytdlp = { downloading: false, progress: 100 };
-      console.log(`[BinManager] yt-dlp listo en: ${targetPath}`);
+      console.log(`[BinManager] yt-dlp listo en: ${targetPath} (tag=${latestTag || "latest"})`);
       return targetPath;
     } catch (err) {
       this._status.ytdlp = { downloading: false, progress: 0 };
@@ -422,7 +454,7 @@ class BinManagerService {
     return this._ffmpegPromise;
   }
 
-  async checkYtdlpUpdate({ force = false } = {}) {
+  async checkYtdlpUpdate({ force = false, resolveTag = resolveLatestReleaseTag } = {}) {
     const ytdlpPath = this.getYtdlpPath();
     if (!ytdlpPath) {
       return this.ensureYtdlp();
@@ -434,22 +466,32 @@ class BinManagerService {
       return ytdlpPath;
     }
 
-    return new Promise((resolve) => {
-      execFile(ytdlpPath, ["-U"], { timeout: 60000 }, (error, stdout) => {
-        if (error) {
-          console.log("[BinManager] Chequeo de actualización yt-dlp finalizado (al día o en uso).");
-        } else {
-          console.log("[BinManager] Chequeo yt-dlp:", (stdout || "").trim());
+    try {
+      const latestTag = await resolveTag(YTDLP_LATEST_URL);
+      const currentTag = manifest?.ytdlp?.tag;
+
+      if (latestTag && (force || (currentTag && latestTag !== currentTag))) {
+        console.log(`[BinManager] Nueva versión de yt-dlp detectada (${currentTag || "unknown"} -> ${latestTag}). Actualizando...`);
+        if (!this._ytdlpPromise) {
+          this._ytdlpPromise = this._downloadYtdlp().finally(() => {
+            this._ytdlpPromise = null;
+          });
         }
+        await this._ytdlpPromise;
+      } else {
         this._writeManifest({
           ytdlp: {
             ...(manifest.ytdlp || {}),
+            tag: latestTag || currentTag || "latest",
             lastCheckedAt: Date.now(),
           },
         });
-        resolve(ytdlpPath);
-      });
-    });
+      }
+    } catch (err) {
+      console.warn("[BinManager] Error verificando actualización de yt-dlp:", err.message);
+    }
+
+    return this.getYtdlpPath();
   }
 
   async checkFfmpegUpdate({ force = false } = {}) {
@@ -515,4 +557,14 @@ class BinManagerService {
   }
 }
 
-module.exports = new BinManagerService();
+const instance = new BinManagerService();
+instance._internals = {
+  parseSha256Sums,
+  atomicReplaceFile,
+  BinManagerService,
+  resolveLatestReleaseTag,
+  MIN_YTDLP_BYTES,
+  MIN_FFMPEG_BYTES,
+};
+
+module.exports = instance;

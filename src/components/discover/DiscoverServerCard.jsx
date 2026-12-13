@@ -52,7 +52,7 @@ export default function DiscoverServerCard({
             />
           ) : (
             <div className="w-full h-full bg-onicord-mantle/70 flex items-center justify-center">
-              <MaterialIcon name="groups" size={32} className="text-white/10" />
+              <MaterialIcon name="groups" size={32} className="text-onicord-tint/15" />
             </div>
           )}
 

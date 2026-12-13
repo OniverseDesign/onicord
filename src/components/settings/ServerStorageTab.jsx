@@ -238,7 +238,7 @@ export default function ServerStorageTab({ server }) {
                   title={t("common.clickToPreview", "Clic para previsualizar")}
                 >
                   {/* Fast file preview */}
-                  <div className="w-full aspect-video rounded-lg bg-black/40 flex items-center justify-center overflow-hidden mb-2 relative">
+                  <div className="w-full aspect-video rounded-lg bg-onicord-scrim flex items-center justify-center overflow-hidden mb-2 relative">
                     {file.type === "image" ? (
                       <img
                         src={getMediaUrl(file.localPath)}
@@ -263,8 +263,8 @@ export default function ServerStorageTab({ server }) {
                     )}
 
                     {/* Preview overlay icon */}
-                    <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity duration-normal flex items-center justify-center">
-                      <MaterialIcon name="visibility" size={20} className="text-white drop-shadow" />
+                    <div className="absolute inset-0 bg-onicord-scrim opacity-0 group-hover:opacity-100 transition-opacity duration-normal flex items-center justify-center">
+                      <MaterialIcon name="visibility" size={20} className="text-onicord-on-scrim drop-shadow" />
                     </div>
                   </div>
 

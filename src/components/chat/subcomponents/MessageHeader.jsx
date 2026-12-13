@@ -138,7 +138,7 @@ export default function MessageHeader({
           fill={true}
           weight={400}
           className="text-onicord-accent shrink-0 inline"
-          title="Webhook P2P"
+          title={t("chat.p2pWebhook", "Webhook P2P")}
         />
       )}
       <time className="text-xs text-onicord-muted opacity-60 font-medium ml-1">

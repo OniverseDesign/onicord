@@ -4,6 +4,7 @@ const path = require("path");
 const crypto = require("crypto");
 const zlib = require("zlib");
 const util = require("util");
+const { tMain } = require("./i18nMain.cjs");
 
 const gunzipAsync = util.promisify(zlib.gunzip);
 const gzipAsync = util.promisify(zlib.gzip);
@@ -837,7 +838,7 @@ class PluginService {
   }
 
   async updatePlugin(pluginId) {
-    if (!pluginId) throw new Error("ID de complemento no válido");
+    if (!pluginId) throw new Error(tMain("plugin.invalidId"));
     console.log(`[PLUGIN SERVICE] Iniciando actualización del complemento: ${pluginId}`);
     const installResult = await this.downloadAndInstallPlugin(pluginId);
 

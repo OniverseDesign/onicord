@@ -7,6 +7,7 @@ const diagService = require("../../services/diagService.cjs");
 const weatherService = require("../../services/weatherService.cjs");
 const newsService = require("../../services/newsService.cjs");
 const openGraphService = require("../../services/openGraphService.cjs");
+const { tMain } = require("../../services/i18nMain.cjs");
 
 // State for hardware monitors
 let lastCpuUsage = process.cpuUsage();
@@ -190,7 +191,7 @@ function registerSystemDiagHandlers() {
           if (count > 0 && typeof dataUrl === "string" && dataUrl.startsWith("data:image/")) {
             const badgeImg = nativeImage.createFromDataURL(dataUrl);
             if (!badgeImg.isEmpty()) {
-              const desc = `${count > 9 ? "+9" : count} mensajes sin leer`;
+              const desc = tMain("tray.unreadMessages", { count: count > 9 ? "+9" : count });
               targetWin.setOverlayIcon(badgeImg, desc);
             } else {
               targetWin.setOverlayIcon(null, "");
@@ -647,15 +648,15 @@ function registerSystemDiagHandlers() {
     const isWindows = process.platform === "win32";
     const filters = isWindows
       ? [
-          { name: "Juegos y Aplicaciones (*.exe, *.lnk)", extensions: ["exe", "lnk"] },
-          { name: "Ejecutables (*.exe)", extensions: ["exe"] },
-          { name: "Accesos directos (*.lnk)", extensions: ["lnk"] },
-          { name: "Todos los archivos", extensions: ["*"] },
+          { name: tMain("dialog.gamesAndApps"), extensions: ["exe", "lnk"] },
+          { name: tMain("dialog.executables"), extensions: ["exe"] },
+          { name: tMain("dialog.shortcuts"), extensions: ["lnk"] },
+          { name: tMain("dialog.allFiles"), extensions: ["*"] },
         ]
-      : [{ name: "Todos los archivos", extensions: ["*"] }];
+      : [{ name: tMain("dialog.allFiles"), extensions: ["*"] }];
 
     const result = await dialog.showOpenDialog(win, {
-      title: "Seleccionar Juego o Aplicación",
+      title: tMain("dialog.selectGameOrApp"),
       properties: ["openFile"],
       filters,
     });

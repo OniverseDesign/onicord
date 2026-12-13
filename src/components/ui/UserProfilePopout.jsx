@@ -333,7 +333,7 @@ export default function UserProfilePopout({
             className={cn(
               "w-full h-[54px] rounded-xl border border-dashed transition-all flex items-center justify-center gap-2 text-xs font-semibold cursor-pointer group",
               isLightBg
-                ? "border-black/15 hover:border-black/40 bg-black/[0.04] hover:bg-black/[0.08] text-onicord-dark-muted hover:text-onicord-dark"
+                ? "border-onicord-on-light/15 hover:border-onicord-on-light/40 bg-onicord-on-light/[0.04] hover:bg-onicord-on-light/[0.08] text-onicord-dark-muted hover:text-onicord-dark"
                 : "border-onicord-tint/15 hover:border-onicord-accent/50 bg-onicord-tint/[0.02] hover:bg-onicord-tint/[0.06] text-onicord-muted hover:text-onicord-text"
             )}
             title={t("profileTab.uploadBanner", "Subir Portada")}

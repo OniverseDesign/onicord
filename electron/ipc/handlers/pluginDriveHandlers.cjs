@@ -8,6 +8,7 @@ const updateService = require("../../services/updateService.cjs");
 const overlayService = require("../../services/overlayService.cjs");
 const profileService = require("../../services/profileService.cjs");
 const diagService = require("../../services/diagService.cjs");
+const { tMain } = require("../../services/i18nMain.cjs");
 
 function registerPluginDriveHandlers() {
   // === Plugins System ===
@@ -376,12 +377,12 @@ function registerPluginDriveHandlers() {
     if (isStageTarget) {
       if (!act || act.isCatalog || act.type === "launcher") {
         act = {
-          name: stageDef.title || stageDef.name || (isMediaTarget ? "Película" : "Actividad"),
-          details: stageDef.details || (isMediaTarget ? "Cinema" : stageDef.pluginId ? "Complemento" : "Actividad"),
-          state: stageDef.state || (isMediaTarget ? "Viendo ahora" : "En curso"),
+          name: stageDef.title || stageDef.name || (isMediaTarget ? tMain("plugin.movie") : tMain("plugin.activity")),
+          details: stageDef.details || (isMediaTarget ? "Cinema" : stageDef.pluginId ? tMain("plugin.complement") : tMain("plugin.activity")),
+          state: stageDef.state || (isMediaTarget ? tMain("plugin.watchingNow") : tMain("plugin.inProgress")),
           cover: stageDef.cover || stageDef.poster || null,
           smallCover: stageDef.smallCover || null,
-          smallText: stageDef.smallText || stageDef.details || (isMediaTarget ? "Cinema" : "Actividad"),
+          smallText: stageDef.smallText || stageDef.details || (isMediaTarget ? "Cinema" : tMain("plugin.activity")),
           party: stageDef.party || null,
           startTime: stageDef.startTime || Date.now(),
           type: isMediaTarget ? "movie" : (stageDef.type || "game"),

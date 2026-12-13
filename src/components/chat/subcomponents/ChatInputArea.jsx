@@ -441,7 +441,7 @@ export default function ChatInputArea({
           }`}
         >
           {pendingFiles.length > 1 ? (
-            <div className="flex items-center gap-2 overflow-x-auto py-1 px-1 minimal-scrollbar bg-black/20 rounded-lg p-1.5 border border-onicord-border">
+            <div className="flex items-center gap-2 overflow-x-auto py-1 px-1 minimal-scrollbar bg-onicord-mantle/60 rounded-lg p-1.5 border border-onicord-border">
               {pendingFiles.map((pf, idx) => {
                 const isMedia =
                   pf.type?.startsWith("image/") ||
@@ -453,7 +453,7 @@ export default function ChatInputArea({
                     key={idx}
                     className="relative flex items-center gap-2 bg-onicord-base border border-onicord-border-strong rounded-lg p-1.5 shrink-0 pr-7 max-w-[230px] shadow"
                   >
-                    <div className="w-10 h-10 rounded bg-black/50 overflow-hidden shrink-0 flex items-center justify-center relative">
+                    <div className="w-10 h-10 rounded bg-onicord-scrim overflow-hidden shrink-0 flex items-center justify-center relative">
                       {pf.previewUrl ? (
                         pf.type?.startsWith("video/") ? (
                           <video
@@ -510,7 +510,7 @@ export default function ChatInputArea({
                     <button
                       type="button"
                       onClick={() => onRemovePendingFile(idx)}
-                      className="w-5 h-5 flex items-center justify-center rounded-full bg-onicord-danger/10 text-onicord-danger hover:bg-onicord-danger hover:text-white transition-colors absolute top-1 right-1"
+                      className="w-5 h-5 flex items-center justify-center rounded-full bg-onicord-danger/10 text-onicord-danger hover:bg-onicord-danger hover:text-onicord-on-danger transition-colors absolute top-1 right-1"
                       title={t("chat.cancelSend")}
                     >
                       <span className="text-xs font-bold leading-none">✕</span>
@@ -529,7 +529,7 @@ export default function ChatInputArea({
               const isNsfw = Boolean(activeFile.isNsfw);
               return (
                 <div className="onicord-pending-file-card group/pending relative overflow-hidden bg-onicord-base border border-onicord-border p-2 flex items-center gap-3">
-                  <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-md bg-black/50 overflow-hidden">
+                  <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-md bg-onicord-scrim overflow-hidden">
                     {displayPreviewUrl ? (
                       displayPendingFile.type?.startsWith("video/") ? (
                         <video
@@ -596,7 +596,7 @@ export default function ChatInputArea({
                         setPendingFile?.(null);
                       }
                     }}
-                    className="w-8 h-8 flex items-center justify-center rounded-full bg-onicord-danger/10 text-onicord-danger hover:bg-onicord-danger hover:text-white transition-colors absolute top-2 right-2"
+                    className="w-8 h-8 flex items-center justify-center rounded-full bg-onicord-danger/10 text-onicord-danger hover:bg-onicord-danger hover:text-onicord-on-danger transition-colors absolute top-2 right-2"
                     title={t("chat.cancelSend")}
                   >
                     <span className="text-sm font-bold leading-none">✕</span>

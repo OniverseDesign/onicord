@@ -3,6 +3,7 @@ const fs = require("fs");
 const fsPromises = require("fs/promises");
 const path = require("path");
 const { runOneShotWorker } = require("../workers/workerRunner.cjs");
+const { tMain } = require("./i18nMain.cjs");
 
 // ─── HELPERS ──────────────────────────────────────────────────────────────────
 function getUserDataPath() {
@@ -512,7 +513,7 @@ async function createBackupFile(categories = ["profile", "servers", "addons", "s
   }
 
   const { filePath, size, manifest } = await buildAndWriteBackupZip(categories, finalPath);
-  sendProgress("Copia de seguridad completada", 100);
+  sendProgress(tMain("backup.completed"), 100);
 
   return {
     success: true,
@@ -654,7 +655,7 @@ async function restoreBackup(filePath, categoriesToRestore = null) {
     console.warn("[BackupService] Error post-processing restored databases:", postErr.message);
   }
 
-  sendProgress("Restauración completada con éxito", 100);
+  sendProgress(tMain("backup.restoreCompleted"), 100);
   return {
     ...res,
     restoredEmojiPacks,

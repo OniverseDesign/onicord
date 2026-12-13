@@ -1,4 +1,5 @@
 import React from "react";
+import { useTranslation } from "react-i18next";
 import {
   ChevronDown,
   Copy,
@@ -78,6 +79,7 @@ export default function WhiteboardContextBar({
   onExportSelection,
   setSelectedIds,
 }) {
+  const { t } = useTranslation();
   if (!contextBarPos || !canEdit || !commonProps) return null;
 
   const isSectionSelected = selectedElement?.type === "section";
@@ -157,7 +159,7 @@ export default function WhiteboardContextBar({
           {contextShapeOpen && (
             <div className="absolute bottom-full left-0 mb-2 p-1.5 rounded-xl bg-onicord-surface/95 backdrop-blur-onicord-island border border-onicord-island shadow-xl flex gap-1">
               {WB_SHAPES.map((sh) => (
-                <Tooltip key={sh.kind} content={sh.label} side="top">
+                <Tooltip key={sh.kind} content={t(`whiteboard.shapes.${sh.kind}`, sh.label)} side="top">
                   <button
                     type="button"
                     onClick={() => {
@@ -204,7 +206,7 @@ export default function WhiteboardContextBar({
           {contextShapeOpen && (
             <div className="absolute bottom-full left-0 mb-2 p-1.5 rounded-xl bg-onicord-surface/95 backdrop-blur-onicord-island border border-onicord-island shadow-xl flex gap-1">
               {WB_CONNECTORS.map((cnItem) => (
-                <Tooltip key={cnItem.kind} content={cnItem.label} side="top">
+                <Tooltip key={cnItem.kind} content={t(`whiteboard.connectors.${cnItem.kind}`, cnItem.label)} side="top">
                   <button
                     type="button"
                     onClick={() => {
@@ -370,8 +372,8 @@ export default function WhiteboardContextBar({
                       currentSizeToken.id === sz.id && "bg-onicord-tint/15 text-onicord-accent font-semibold"
                     )}
                   >
-                    <span>{sz.label}</span>
-                    <span className="text-onicord-muted font-mono text-[10px]">{sz.fontSize}px</span>
+                    <span>{t(`whiteboard.textSizes.${sz.id}`, sz.label)}</span>
+                    <span className="text-onicord-muted font-mono text-2xs">{sz.fontSize}px</span>
                   </button>
                 ))}
               </div>

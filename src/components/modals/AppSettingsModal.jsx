@@ -7,7 +7,6 @@ import MaterialIcon from "../icons/MaterialIcon";
 import SegmentedControl from "../ui/SegmentedControl";
 import { normalizeAudioSettings, DEFAULT_AUDIO } from "../../lib/audioSettings";
 import ConfirmDialogModal from "./ConfirmDialogModal";
-import { CONFIG_ISLAS, STORAGE_KEY, WIDGET_COMPONENTS, getCombinedConfigs, getWidgetComponent } from "../dashboard/dashboardConfig";
 import { useMicTest } from "../../hooks/useMicTest";
 import { useAudioDevices } from "../../hooks/useAudioDevices";
 import { normalizeKeybindings } from "../../lib/defaultKeybindings";
@@ -19,7 +18,6 @@ const EmojiManagerTab = lazy(() => import("../settings/EmojiManagerTab"));
 const ThemeManagerTab = lazy(() => import("../settings/ThemeManagerTab"));
 const ProfileTab = lazy(() => import("../settings/ProfileTab"));
 const AudioTab = lazy(() => import("../settings/AudioTab"));
-const WidgetsTab = lazy(() => import("../settings/WidgetsTab"));
 const GeneralTab = lazy(() => import("../settings/GeneralTab"));
 const DevSandboxTab = lazy(() => import("../settings/DevSandboxTab"));
 const AboutTab = lazy(() => import("../settings/AboutTab"));
@@ -33,8 +31,6 @@ export default function AppSettingsModal({
   profile,
   onClose,
   onSaved,
-  currentLayout,
-  onUpdateLayout,
   servers = [],
   currentServer = null,
   activeServerId = null,
@@ -46,33 +42,6 @@ export default function AppSettingsModal({
   const initialLanguageRef = useRef(i18n.language || "es");
   const initialZoomRef = useRef(profile?.general?.zoomLevel ?? 100);
   const isSavedRef = useRef(false);
-  const [isLegacyDashboardV1, setIsLegacyDashboardV1] = useState(() => {
-    if (!import.meta.env.DEV) return false;
-    try {
-      return localStorage.getItem("onicord_dev_dashboard_version") === "v1";
-    } catch {
-      return false;
-    }
-  });
-
-  useEffect(() => {
-    if (!import.meta.env.DEV) return;
-    const handleSwitch = (e) => {
-      const next = e?.detail?.version || localStorage.getItem("onicord_dev_dashboard_version") || "v2";
-      setIsLegacyDashboardV1(next === "v1");
-    };
-    const handleStorage = (e) => {
-      if (e.key === "onicord_dev_dashboard_version") {
-        setIsLegacyDashboardV1((e.newValue || "v2") === "v1");
-      }
-    };
-    window.addEventListener("onicord:dev-dashboard-changed", handleSwitch);
-    window.addEventListener("storage", handleStorage);
-    return () => {
-      window.removeEventListener("onicord:dev-dashboard-changed", handleSwitch);
-      window.removeEventListener("storage", handleStorage);
-    };
-  }, []);
 
   const sections = useMemo(() => {
     const list = [
@@ -180,21 +149,6 @@ export default function AppSettingsModal({
           { id: "themePreview", label: t("settings.theme.preview", "Previsualización interactiva en vivo"), keywords: ["preview", "vista previa", "mockup", "chat"] },
         ],
       },
-      ...(isLegacyDashboardV1
-        ? [
-            {
-              id: "widgets",
-              label: t("settings.tabs.widgets", "Dashboard"),
-              icon: "dashboard",
-              keywords: ["dashboard", "widgets", "inicio", "panel", "cuadricula"],
-              features: [
-                { id: "widgetLayout", label: t("settings.widgets.layout", "Organización de la cuadrícula del Dashboard"), keywords: ["grid", "cuadricula", "dashboard", "widgets", "inicio"] },
-                { id: "musicWidget", label: t("settings.widgets.music", "Widget de Música P2P"), keywords: ["musica", "reproductor", "cancion", "yt-dlp", "dj"] },
-                { id: "sketchpadWidget", label: t("settings.widgets.sketchpad", "Widget de Pizarra / Sketchpad"), keywords: ["dibujo", "pizarra", "sketchpad", "notas", "lienzo"] },
-              ],
-            },
-          ]
-        : []),
       {
         id: "stickers",
         label: t("settings.tabs.stickersAndEmojis", "Stickers y Emojis"),
@@ -252,10 +206,10 @@ export default function AppSettingsModal({
       });
     }
     return list;
-  }, [t, isLegacyDashboardV1]);
+  }, [t]);
 
   const [section, setSection] = useState(() =>
-    initialSection === "widgets" && !isLegacyDashboardV1 ? "general" : initialSection || "general"
+    initialSection && initialSection !== "widgets" ? initialSection : "general"
   );
   const [expressionsSubTab, setExpressionsSubTab] = useState("stickers");
 
@@ -270,15 +224,9 @@ export default function AppSettingsModal({
 
   useEffect(() => {
     if (initialSection) {
-      setSection(initialSection === "widgets" && !isLegacyDashboardV1 ? "general" : initialSection);
+      setSection(initialSection === "widgets" ? "general" : initialSection);
     }
-  }, [initialSection, isLegacyDashboardV1]);
-
-  useEffect(() => {
-    if (!isLegacyDashboardV1 && section === "widgets") {
-      setSection("general");
-    }
-  }, [isLegacyDashboardV1, section]);
+  }, [initialSection]);
 
   const [nickname, setNickname] = useState(profile?.nickname ?? "");
   const [avatar, setAvatar] = useState(profile?.avatar ?? null);
@@ -365,7 +313,6 @@ export default function AppSettingsModal({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
 
-  const [showResetConfirm, setShowResetConfirm] = useState(false);
   const [showCloseConfirm, setShowCloseConfirm] = useState(false);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const {
@@ -378,148 +325,8 @@ export default function AppSettingsModal({
   } = useMicTest(audio);
   const { inputs, outputs, videoInputs, devicesLoading, refreshDevices } = useAudioDevices(section === "audio");
 
-  const [visibilidadWidgets, setVisibilidadWidgets] = useState(() => {
-    const layoutActual = currentLayout || {};
-    return getCombinedConfigs().reduce((acc, curr) => {
-      acc[curr.id] = Object.prototype.hasOwnProperty.call(
-        layoutActual,
-        curr.id,
-      );
-      return acc;
-    }, {});
-  });
-
   const profileReady = nickname.trim().length >= 2;
   const userId = profile?.id;
-
-  const handleToggleWidget = (widgetId) => {
-    setVisibilidadWidgets((prev) => {
-      const nuevoEstado = { ...prev, [widgetId]: !prev[widgetId] };
-      let nuevoLayout = {};
-
-      const celdaEstaOcupada = (x, y, w, h, elLayout) => {
-        return Object.values(elLayout).some(
-          (o) =>
-            x < o.x + o.w &&
-            x + w > o.x &&
-            y < o.y + o.h &&
-            y + h > o.y
-        );
-      };
-
-      const reubicarEnEspacioVacio = (targetGeo, elLayout) => {
-        for (let y = 1; y <= 6; y++) {
-          for (let x = 1; x <= 12; x++) {
-            if (x + targetGeo.w - 1 <= 12 && y + targetGeo.h - 1 <= 6) {
-              if (!celdaEstaOcupada(x, y, targetGeo.w, targetGeo.h, elLayout)) {
-                return { x, y, w: targetGeo.w, h: targetGeo.h };
-              }
-            }
-          }
-        }
-        return null;
-      };
-
-      const packLayout = (estadoDeVisibilidad) => {
-        let packed = {};
-        getCombinedConfigs().forEach((meta) => {
-          if (estadoDeVisibilidad[meta.id]) {
-            const Comp = getWidgetComponent(meta.id);
-            const w = Comp?.minW || meta.defaultGeo?.w || 1;
-            const h = Comp?.minH || meta.defaultGeo?.h || 1;
-            let targetGeo = { w, h };
-            let slot = reubicarEnEspacioVacio(targetGeo, packed);
-            if (!slot) {
-              slot = { x: 1, y: 1, w, h };
-            }
-            packed[meta.id] = slot;
-          }
-        });
-        return packed;
-      };
-
-      getCombinedConfigs().forEach((meta) => {
-        if (nuevoEstado[meta.id]) {
-          if (currentLayout[meta.id]) {
-            nuevoLayout[meta.id] = { ...currentLayout[meta.id] };
-          }
-        }
-      });
-
-      if (nuevoEstado[widgetId] && !currentLayout[widgetId]) {
-        const meta = getCombinedConfigs().find((m) => m.id === widgetId);
-        if (meta) {
-          const Comp = getWidgetComponent(widgetId);
-          const minW = Comp?.minW || meta.defaultGeo?.w || 1;
-          const minH = Comp?.minH || meta.defaultGeo?.h || 1;
-
-          let slot = reubicarEnEspacioVacio(meta.defaultGeo || { w: 2, h: 2 }, nuevoLayout);
-          if (slot) {
-            nuevoLayout[widgetId] = slot;
-          } else {
-            slot = reubicarEnEspacioVacio({ w: minW, h: minH }, nuevoLayout);
-            if (slot) {
-              nuevoLayout[widgetId] = slot;
-            } else {
-              let conseguido = false;
-
-              while (true) {
-                const shrinkable = Object.keys(nuevoLayout).map((k) => {
-                  const C = getWidgetComponent(k);
-                  const mW = C?.minW || 1;
-                  const mH = C?.minH || 1;
-                  const geo = nuevoLayout[k];
-                  return {
-                    key: k,
-                    w: geo.w,
-                    h: geo.h,
-                    minW: mW,
-                    minH: mH,
-                    area: geo.w * geo.h,
-                    excessW: geo.w - mW,
-                    excessH: geo.h - mH,
-                  };
-                }).filter((item) => item.excessW > 0 || item.excessH > 0);
-
-                if (shrinkable.length === 0) {
-                  break;
-                }
-
-                shrinkable.sort((a, b) => b.area - a.area);
-                const target = shrinkable[0];
-
-                if (target.excessW > target.excessH) {
-                  nuevoLayout[target.key].w -= 1;
-                } else {
-                  nuevoLayout[target.key].h -= 1;
-                }
-
-                slot = reubicarEnEspacioVacio({ w: minW, h: minH }, nuevoLayout);
-                if (slot) {
-                  nuevoLayout[widgetId] = slot;
-                  conseguido = true;
-                  break;
-                }
-              }
-
-              if (!conseguido) {
-                nuevoLayout = packLayout(nuevoEstado);
-              }
-            }
-          }
-        }
-      }
-
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(nuevoLayout));
-      if (onUpdateLayout) onUpdateLayout(nuevoLayout);
-
-      return nuevoEstado;
-    });
-  };
-
-  const handleResetBento = () => {
-    setShowResetConfirm(true);
-  };
 
   const hasUnsavedChanges = useMemo(() => {
     const origNickname = (profile?.nickname ?? "").trim();
@@ -849,14 +656,6 @@ export default function AppSettingsModal({
 
       {section === "appearance" && <ThemeManagerTab profile={profile} />}
 
-      {isLegacyDashboardV1 && section === "widgets" && (
-        <WidgetsTab
-          visibilidadWidgets={visibilidadWidgets}
-          handleToggleWidget={handleToggleWidget}
-          handleResetBento={handleResetBento}
-        />
-      )}
-
       {section === "stickers" && (
         <div className="space-y-4">
           <div className="onicord-settings-row flex-col items-stretch gap-2.5">
@@ -872,11 +671,7 @@ export default function AppSettingsModal({
             />
           </div>
           {expressionsSubTab === "stickers" ? (
-            <StickerManagerTab
-              profile={profile}
-              currentLayout={currentLayout}
-              onUpdateLayout={onUpdateLayout}
-            />
+            <StickerManagerTab profile={profile} />
           ) : (
             <EmojiManagerTab profile={profile} />
           )}
@@ -898,27 +693,6 @@ export default function AppSettingsModal({
 
       {error && (
         <p className="onicord-error-banner mt-4 animate-fade-in">{error}</p>
-      )}
-
-      {showResetConfirm && (
-        <ConfirmDialogModal
-          isOpen={showResetConfirm}
-          title={t("settings.resetBento")}
-          message={t("settings.resetBento")}
-          confirmLabel={t("common.confirm")}
-          cancelLabel={t("common.cancel")}
-          onConfirm={() => {
-            localStorage.removeItem(STORAGE_KEY);
-            const baseGeometrias = getCombinedConfigs().reduce((acc, curr) => {
-              acc[curr.id] = { ...curr.defaultGeo };
-              return acc;
-            }, {});
-            onUpdateLayout(baseGeometrias);
-            soundEngine.playCue("undo");
-            setShowResetConfirm(false);
-          }}
-          onCancel={() => setShowResetConfirm(false)}
-        />
       )}
 
       {showCloseConfirm && (

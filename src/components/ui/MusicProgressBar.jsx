@@ -1,5 +1,12 @@
-import { memo } from "react";
+import { memo, useState } from "react";
 import { useMusicPlaybackStore } from "../../stores/useMusicPlaybackStore";
+
+function formatSeconds(sec) {
+  if (!Number.isFinite(sec) || sec < 0) return "0:00";
+  const m = Math.floor(sec / 60);
+  const s = Math.floor(sec % 60);
+  return `${m}:${s.toString().padStart(2, "0")}`;
+}
 
 /**
  * Leaf progress bar + time display subscribed atomically to useMusicPlaybackStore.
@@ -9,22 +16,71 @@ const MusicProgressBar = memo(function MusicProgressBar({
   durationLabel = "0:00",
   timeTextClassName = "text-onicord-text",
   wrapperClassName = "w-full",
+  onSeek = null,
+  canSeek = false,
 }) {
   const currentTimeFormatted = useMusicPlaybackStore((s) => s.currentTimeFormatted);
   const progressPercent = useMusicPlaybackStore((s) => s.progressPercent);
+  const durationSec = useMusicPlaybackStore((s) => s.durationSec);
+  const isLoadingTrack = useMusicPlaybackStore((s) => s.isLoadingTrack);
+
+  const [dragRatio, setDragRatio] = useState(null);
+  const interactive = Boolean(canSeek && typeof onSeek === "function" && durationSec > 0);
+
+  const computeRatio = (e) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    if (!rect.width) return 0;
+    return Math.min(1, Math.max(0, (e.clientX - rect.left) / rect.width));
+  };
+
+  const handlePointerDown = (e) => {
+    if (!interactive) return;
+    e.stopPropagation();
+    e.currentTarget.setPointerCapture?.(e.pointerId);
+    setDragRatio(computeRatio(e));
+  };
+
+  const handlePointerMove = (e) => {
+    if (!interactive || dragRatio === null) return;
+    setDragRatio(computeRatio(e));
+  };
+
+  const handlePointerUp = (e) => {
+    if (!interactive || dragRatio === null) return;
+    const finalRatio = computeRatio(e);
+    setDragRatio(null);
+    e.currentTarget.releasePointerCapture?.(e.pointerId);
+    onSeek(finalRatio * durationSec);
+  };
+
+  const handlePointerCancel = () => {
+    if (dragRatio !== null) setDragRatio(null);
+  };
+
+  const displayedTime =
+    dragRatio !== null ? formatSeconds(dragRatio * durationSec) : currentTimeFormatted;
+  const displayedPercent = dragRatio !== null ? dragRatio * 100 : progressPercent;
 
   return (
     <div className={wrapperClassName}>
       <div
         className={`flex items-center justify-between text-2xs font-mono mb-1 px-0.5 transition-colors ${timeTextClassName}`}
       >
-        <span>{currentTimeFormatted}</span>
+        <span>{displayedTime}</span>
         <span>{durationLabel}</span>
       </div>
-      <div className="h-2 bg-onicord-tint/10 rounded-full overflow-hidden w-full relative transition-all">
+      <div
+        onPointerDown={handlePointerDown}
+        onPointerMove={handlePointerMove}
+        onPointerUp={handlePointerUp}
+        onPointerCancel={handlePointerCancel}
+        className={`h-2 bg-onicord-tint/10 rounded-full overflow-hidden w-full relative transition-all ${
+          interactive ? "cursor-pointer hover:h-2.5" : ""
+        } ${isLoadingTrack ? "animate-pulse" : ""}`}
+      >
         <div
           className="h-full bg-onicord-accent transition-all duration-fast rounded-full"
-          style={{ width: `${progressPercent}%` }}
+          style={{ width: `${displayedPercent}%` }}
         />
       </div>
     </div>

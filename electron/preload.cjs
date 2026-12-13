@@ -245,9 +245,10 @@ contextBridge.exposeInMainWorld("electronAPI", {
   importMediaPackAuto: (data) =>
     ipcRenderer.invoke("import-media-pack-auto", data),
 
-  extractMusicTrack: (url) => ipcRenderer.invoke("music:extract-track", url),
+  extractMusicTrack: (url, options) => ipcRenderer.invoke("music:extract-track", url, options),
   resolveAndPrepareStream: (url) => ipcRenderer.invoke("music:resolve-prepare", url),
   localizeTrack: (track) => ipcRenderer.invoke("music:localize-track", track),
+  prefetchTrack: (track) => ipcRenderer.invoke("music:prefetch-track", track),
   loadHistory: (serverId) => ipcRenderer.invoke("history:load", serverId),
   saveHistory: (serverId, data) =>
     ipcRenderer.invoke("history:save", serverId, data),
@@ -287,6 +288,16 @@ contextBridge.exposeInMainWorld("electronAPI", {
     const handler = (_event, track) => callback(track);
     ipcRenderer.on("music:queue-bridge", handler);
     return () => ipcRenderer.removeListener("music:queue-bridge", handler);
+  },
+  onMusicQueueBatch: (callback) => {
+    const handler = (_event, tracks) => callback(tracks);
+    ipcRenderer.on("music:queue-batch", handler);
+    return () => ipcRenderer.removeListener("music:queue-batch", handler);
+  },
+  onMusicPlaylistNotice: (callback) => {
+    const handler = (_event, info) => callback(info);
+    ipcRenderer.on("music:playlist-notice", handler);
+    return () => ipcRenderer.removeListener("music:playlist-notice", handler);
   },
   onMusicQueueImmediate: (callback) => {
     const handler = (_event, track) => callback(track);

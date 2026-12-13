@@ -196,7 +196,7 @@ export default function NetworkPopover({
             return (
               <div
                 key={m.peerId}
-                className="rounded-lg bg-black/20 border border-onicord-border px-2 py-1.5 space-y-1"
+                className="rounded-lg bg-onicord-mantle/70 border border-onicord-border px-2 py-1.5 space-y-1"
               >
                 <div className="flex items-center justify-between gap-2 text-xs">
                   <span className="text-onicord-text font-semibold truncate max-w-[140px]">
@@ -232,7 +232,7 @@ export default function NetworkPopover({
         )}
       </div>
 
-      <div className="flex items-center justify-between gap-2 text-2xs font-mono bg-black/30 px-2 py-1.5 rounded-lg border border-onicord-border text-onicord-faded">
+      <div className="flex items-center justify-between gap-2 text-2xs font-mono bg-onicord-mantle px-2 py-1.5 rounded-lg border border-onicord-border text-onicord-faded">
         <span>
           <span className="text-onicord-accent font-bold">{t("network.topology")}:</span>{" "}
           {networkTopology.toUpperCase()}

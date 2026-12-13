@@ -18,6 +18,7 @@ const ALLOWED_MEDIA_HOSTS = new Set([
   "soundcloud.com",
   "www.soundcloud.com",
   "m.soundcloud.com",
+  "on.soundcloud.com",
 ]);
 
 function sanitizeAndValidateMediaUrl(rawUrl) {
@@ -48,6 +49,29 @@ function sanitizeAndValidateMediaUrl(rawUrl) {
   return parsed.toString();
 }
 
+function sanitizeAndResolveMediaInput(rawInput) {
+  if (typeof rawInput !== "string") {
+    throw new Error("Entrada multimedia inválida.");
+  }
+  const trimmed = rawInput.trim();
+  if (!trimmed) {
+    throw new Error("Ingresa una URL o búsqueda válida.");
+  }
+  if (/[\x00-\x1F\x7F]/.test(trimmed)) {
+    throw new Error("Caracteres de control no permitidos.");
+  }
+  if (trimmed.startsWith("-") || trimmed.startsWith("/")) {
+    throw new Error("Parámetro no permitido en entrada multimedia.");
+  }
+
+  if (/^https?:\/\//i.test(trimmed)) {
+    return { target: sanitizeAndValidateMediaUrl(trimmed), isSearch: false };
+  }
+
+  const normalizedQuery = trimmed.replace(/\s+/g, " ").slice(0, 180);
+  return { target: `ytsearch1:${normalizedQuery}`, isSearch: true };
+}
+
 class YtdlpService {
   constructor() {
     const isWin = process.platform === "win32";
@@ -75,8 +99,155 @@ class YtdlpService {
     this.activeBackgroundDownloads = new Set();
     this.preferredCookieBrowser = null;
     this.playlistLoadingCancelled = false;
+    this.playlistGenerationId = 0;
+    this.currentExtractingUrl = null;
+    this.inFlightExtractions = new Map();
 
     global.activeDownloadBytesThisSecond = 0;
+  }
+
+  _isYoutubeUrl(targetUrl) {
+    if (typeof targetUrl !== "string") return false;
+    return (
+      targetUrl.includes("youtube.com") ||
+      targetUrl.includes("youtu.be") ||
+      targetUrl.startsWith("ytsearch")
+    );
+  }
+
+  _appendYoutubeArgs(args, targetUrl) {
+    if (this._isYoutubeUrl(targetUrl)) {
+      args.push("--js-runtimes", "node");
+    }
+    return args;
+  }
+
+  _getAudioMimeType(filePath) {
+    const ext = path.extname(String(filePath || "")).toLowerCase();
+    switch (ext) {
+      case ".m4a":
+      case ".mp4":
+        return "audio/mp4";
+      case ".mp3":
+        return "audio/mpeg";
+      case ".ogg":
+        return "audio/ogg";
+      case ".opus":
+        return "audio/opus";
+      case ".webm":
+      default:
+        return 'audio/webm; codecs="opus"';
+    }
+  }
+
+  _findCachedTrackFile(cacheDir, trackId) {
+    const safeTrackId = path.basename(String(trackId || "")).replace(/[^a-zA-Z0-9_-]/g, "");
+    if (!safeTrackId || !cacheDir || !fs.existsSync(cacheDir)) return null;
+    try {
+      const files = fs.readdirSync(cacheDir);
+      const match = files.find(
+        (f) => f.startsWith(`${safeTrackId}_`) && /\.(webm|m4a|mp3|ogg|opus|mp4)$/i.test(f)
+      );
+      if (match) {
+        const fullPath = path.join(cacheDir, match);
+        if (fs.existsSync(fullPath) && fs.statSync(fullPath).size > 1000) {
+          return fullPath;
+        }
+      }
+    } catch {}
+    return null;
+  }
+
+  _extractFirstErrorLine(stderrText) {
+    const lines = String(stderrText || "")
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter(Boolean);
+    return lines.find((l) => /^ERROR:/i.test(l)) || lines[0] || "";
+  }
+
+  _classifyYtdlpError(stderrText, targetUrl = "") {
+    const raw = String(stderrText || "");
+    const lower = raw.toLowerCase();
+
+    if (lower.includes("drm protected") || lower.includes("has drm")) {
+      return {
+        errorCode: "DRM_PROTECTED",
+        error: "This track is DRM-protected (e.g., SoundCloud Go+) and cannot be played.",
+        isBotOrAuth: false,
+      };
+    }
+
+    if (
+      lower.includes("private video") ||
+      lower.includes("video unavailable") ||
+      lower.includes("this video is unavailable") ||
+      lower.includes("has been removed") ||
+      lower.includes("members-only") ||
+      lower.includes("http error 404") ||
+      lower.includes("track is not available")
+    ) {
+      return {
+        errorCode: "UNAVAILABLE",
+        error: "This track is private, removed, or unavailable.",
+        isBotOrAuth: false,
+      };
+    }
+
+    if (
+      lower.includes("geo-restricted") ||
+      lower.includes("not available in your country") ||
+      lower.includes("blocked it in your country")
+    ) {
+      return {
+        errorCode: "GEO_BLOCKED",
+        error: "This track is geo-restricted in your region.",
+        isBotOrAuth: false,
+      };
+    }
+
+    if (
+      lower.includes("sign in to confirm") ||
+      lower.includes("not a bot") ||
+      lower.includes("confirm your age") ||
+      lower.includes("login required") ||
+      lower.includes("cookies")
+    ) {
+      return {
+        errorCode: "YOUTUBE_BOT_BLOCKED",
+        error: this._isYoutubeUrl(targetUrl)
+          ? "YouTube requested bot verification or sign-in."
+          : "Authentication is required to play this track.",
+        isBotOrAuth: true,
+      };
+    }
+
+    if (lower.includes("etimedout") || lower.includes("timed out") || lower.includes("timeout")) {
+      return {
+        errorCode: "TIMEOUT",
+        error: "Track extraction timed out. Please try again.",
+        isBotOrAuth: false,
+      };
+    }
+
+    return {
+      errorCode: "EXTRACTION_FAILED",
+      error: "Could not extract audio from this link.",
+      isBotOrAuth: false,
+    };
+  }
+
+  _resolvePlaylistEntryUrl(entry, playlistUrl = "") {
+    if (!entry || typeof entry !== "object") return "";
+    if (entry.url && /^https?:\/\//i.test(entry.url)) return entry.url;
+    if (entry.webpage_url && /^https?:\/\//i.test(entry.webpage_url)) return entry.webpage_url;
+    if (this._isYoutubeUrl(playlistUrl) && entry.id) {
+      return `https://www.youtube.com/watch?v=${entry.id}`;
+    }
+    const subId = entry.id || entry.id_str || "";
+    const userSlug = entry.user?.permalink || "tracks";
+    const trackSlug = entry.permalink || subId;
+    return `https://soundcloud.com/${userSlug}/${trackSlug}`;
   }
 
   async autoUpdateYtdlp() {
@@ -168,28 +339,15 @@ class YtdlpService {
         req.url.includes("onicord-media://stream")
       ) {
         const trackId = parsedUrl.query.v;
-        const safeTrackId = path.basename(String(trackId || "")).replace(/[^a-zA-Z0-9_-]/g, "");
         const cacheDir = path.join(app.getPath("userData"), "music_cache");
-        let diskFilePath = null;
-
-        if (safeTrackId && fs.existsSync(cacheDir)) {
-          const files = fs.readdirSync(cacheDir);
-          const match = files.find(
-            (f) => f.startsWith(`${safeTrackId}_`) && f.endsWith(".webm")
-          );
-          if (match) {
-            const fullPath = path.join(cacheDir, match);
-            if (fs.existsSync(fullPath) && fs.statSync(fullPath).size > 1000) {
-              diskFilePath = fullPath;
-            }
-          }
-        }
+        const diskFilePath = this._findCachedTrackFile(cacheDir, trackId);
 
         if (diskFilePath) {
           console.log(`\n⚡ [Proxy HTTP] Sirviendo directamente desde caché local en disco para ID: ${trackId}`);
           const stat = fs.statSync(diskFilePath);
           const fileSize = stat.size;
           const range = req.headers.range;
+          const audioMimeType = this._getAudioMimeType(diskFilePath);
 
           if (range) {
             const parts = range.replace(/bytes=/, "").split("-");
@@ -209,7 +367,7 @@ class YtdlpService {
               "Content-Range": `bytes ${start}-${safeEnd}/${fileSize}`,
               "Accept-Ranges": "bytes",
               "Content-Length": chunksize,
-              "Content-Type": 'audio/webm; codecs="opus"',
+              "Content-Type": audioMimeType,
               "Access-Control-Allow-Origin": "*",
             });
             req.on("close", () => file.destroy());
@@ -219,7 +377,7 @@ class YtdlpService {
             const file = fs.createReadStream(diskFilePath);
             res.writeHead(200, {
               "Content-Length": fileSize,
-              "Content-Type": 'audio/webm; codecs="opus"',
+              "Content-Type": audioMimeType,
               "Access-Control-Allow-Origin": "*",
             });
             req.on("close", () => file.destroy());
@@ -269,6 +427,9 @@ class YtdlpService {
                 "Content-Type": streamResponse.headers["content-type"] || 'audio/webm; codecs="opus"',
               };
 
+              if (streamResponse.headers["content-length"]) {
+                resHeaders["Content-Length"] = streamResponse.headers["content-length"];
+              }
               if (streamResponse.headers["content-range"]) {
                 resHeaders["Content-Range"] = streamResponse.headers["content-range"];
               }
@@ -338,6 +499,7 @@ class YtdlpService {
 
   abortAllMusicDownloads() {
     this.playlistLoadingCancelled = true;
+    this.playlistGenerationId += 1;
     this.currentExtractingUrl = null;
     console.log("🛑 Cancelando todas las descargas...");
 
@@ -354,6 +516,7 @@ class YtdlpService {
       } catch { }
     }
     this.activeBackgroundDownloads.clear();
+    this.inFlightExtractions.clear();
   }
 
   stop() {
@@ -370,7 +533,7 @@ class YtdlpService {
     try {
       if (!cacheDir || !fs.existsSync(cacheDir)) return;
       const files = await fsPromises.readdir(cacheDir);
-      const webmFiles = files.filter((f) => f.endsWith(".webm") || f.endsWith(".part"));
+      const webmFiles = files.filter((f) => /\.(webm|m4a|mp3|ogg|opus|mp4|part)$/i.test(f));
       if (webmFiles.length <= 40) return;
 
       const entries = [];
@@ -401,7 +564,28 @@ class YtdlpService {
     }
     this.ytdlpBinaryPath = binPath;
 
-    return new Promise((resolve) => {
+    let resolvedInput;
+    try {
+      resolvedInput = sanitizeAndResolveMediaInput(videoUrl);
+    } catch (err) {
+      console.warn("❌ [URL Validation Error]", err.message);
+      return { success: false, error: String(err.message) };
+    }
+
+    const { target: cleanUrl, isSearch } = resolvedInput;
+    const isPlaylist =
+      !isSearch &&
+      (cleanUrl.includes("/sets/") ||
+        cleanUrl.includes("playlist") ||
+        cleanUrl.includes("&list=") ||
+        cleanUrl.includes("?list="));
+
+    if (!isPlaylist && this.inFlightExtractions.has(cleanUrl)) {
+      console.log(`♻️ [Orcesthrator] Reutilizando extracción en vuelo para: ${cleanUrl}`);
+      return this.inFlightExtractions.get(cleanUrl);
+    }
+
+    const extractionPromise = new Promise((resolve) => {
       let isPromiseResolved = false;
 
       const safeResolve = (response) => {
@@ -416,33 +600,74 @@ class YtdlpService {
         safeResolve({
           success: false,
           error: "Timeout o proceso abortado en el backend.",
+          errorCode: "TIMEOUT",
         });
-      }, 45000);
+      }, 60000);
 
-      try {
-        const cleanUrl = sanitizeAndValidateMediaUrl(videoUrl);
-        console.log(`\n📥 [Orcesthrator] Evaluando URL validada: ${cleanUrl} (Silent: ${Boolean(options?.silent)})`);
-        const isPlaylist =
-          cleanUrl.includes("/sets/") ||
-          cleanUrl.includes("playlist") ||
-          cleanUrl.includes("&list=") ||
-          cleanUrl.includes("?list=");
+      console.log(`\n📥 [Orcesthrator] Evaluando entrada validada: ${cleanUrl} (Silent: ${Boolean(options?.silent)})`);
 
-        if (isPlaylist) {
-          return this.procesarListaDeReproduccion(cleanUrl, safeResolve, options);
-        }
+      if (isPlaylist) {
+        return this.procesarListaDeReproduccion(cleanUrl, safeResolve, options);
+      }
 
-        this.playlistLoadingCancelled = false;
-        return this.iniciarExtraccionTradicional(cleanUrl, false, safeResolve, options);
-      } catch (err) {
-        console.warn("❌ [URL Validation Error]", err.message);
-        return safeResolve({ success: false, error: String(err.message) });
+      this.playlistLoadingCancelled = false;
+      return this.iniciarExtraccionTradicional(cleanUrl, false, safeResolve, options);
+    }).finally(() => {
+      if (!isPlaylist && this.inFlightExtractions.get(cleanUrl) === extractionPromise) {
+        this.inFlightExtractions.delete(cleanUrl);
       }
     });
+
+    if (!isPlaylist) {
+      this.inFlightExtractions.set(cleanUrl, extractionPromise);
+    }
+
+    return extractionPromise;
+  }
+
+  _buildFlatTrackData(entry, playlistUrl) {
+    const trackId = String(entry.id || entry.id_str || Date.now());
+    const totalSeconds = parseInt(entry.duration, 10) || 0;
+    const minutes = Math.floor(totalSeconds / 60);
+    const seconds = totalSeconds % 60;
+    const durationFormatted = `${minutes}:${seconds < 10 ? "0" : ""}${seconds}`;
+    const cleanTitle = String(entry.title || "Room Audio")
+      .replace(/\s*[\(\[][^()\[\]]*official[^()\[\]]*[\)\]]/gi, "")
+      .replace(/\s*[\(\[][^()\[\]]*video[^()\[\]]*[\)\]]/gi, "");
+    const author =
+      entry.artist ||
+      entry.uploader ||
+      entry.channel ||
+      entry.uploader_id ||
+      "YouTube";
+    const thumbList = Array.isArray(entry.thumbnails) ? entry.thumbnails : [];
+    const thumbnail =
+      entry.thumbnail ||
+      (thumbList.length > 0 ? thumbList[thumbList.length - 1]?.url || thumbList[0]?.url : "") ||
+      `https://img.youtube.com/vi/${trackId}/mqdefault.jpg`;
+
+    return {
+      title: cleanTitle,
+      author: String(author),
+      duration: durationFormatted,
+      durationSeconds: Number(totalSeconds),
+      thumbnail,
+      audioUrl: "",
+      trackId,
+      fileName: "",
+      localPath: "",
+      source: "Youtube",
+      originalUrl: this._resolvePlaylistEntryUrl(entry, playlistUrl),
+    };
   }
 
   procesarListaDeReproduccion(targetUrl, safeResolve, options = {}) {
+    if (!options?.silent && options?.abortExisting !== false) {
+      this.abortAllMusicDownloads();
+    }
     this.playlistLoadingCancelled = false;
+    const generationId = ++this.playlistGenerationId;
+    const isYoutubePlaylist = this._isYoutubeUrl(targetUrl);
     console.log("📋 [Playlist Module] Iniciando escáner de URLs planas...");
 
     const flatArgs = [
@@ -451,18 +676,29 @@ class YtdlpService {
       "100",
       "--dump-json",
       "--no-warnings",
-      "--",
-      targetUrl,
     ];
+    if (isYoutubePlaylist) {
+      flatArgs.push("--yes-playlist");
+    }
+    this._appendYoutubeArgs(flatArgs, targetUrl);
+    flatArgs.push("--", targetUrl);
 
     execFile(
       this.ytdlpBinaryPath,
       flatArgs,
-      { timeout: 15000 },
-      async (flatErr, flatStdout) => {
+      { timeout: 25000, maxBuffer: 10 * 1024 * 1024 },
+      async (flatErr, flatStdout, flatStderr) => {
+        if (this.playlistLoadingCancelled || this.playlistGenerationId !== generationId) {
+          return safeResolve({ success: false, error: "Playlist loading cancelled.", errorCode: "CANCELLED" });
+        }
+
         if (flatErr || !flatStdout) {
-          console.warn("⚠️ [Playlist Module] Falló desglose plano. Derivando a track único...");
-          return this.iniciarExtraccionTradicional(targetUrl, false, safeResolve, options);
+          const detail = this._extractFirstErrorLine(flatStderr || flatErr?.message);
+          console.warn("⚠️ [Playlist Module] Falló desglose plano. Derivando a track único...", detail);
+          return this.iniciarExtraccionTradicional(targetUrl, false, safeResolve, {
+            ...options,
+            abortExisting: false,
+          });
         }
 
         try {
@@ -475,77 +711,222 @@ class YtdlpService {
               cancionesDetectadas = playlistObjeto.entries;
             }
           } else {
-            const lineas = crudoLimpio.split("\n");
+            const lineas = crudoLimpio.split("\n").filter((l) => l.trim().length > 0);
             cancionesDetectadas = lineas.map((l) => JSON.parse(l));
           }
 
+          cancionesDetectadas = cancionesDetectadas.filter(Boolean);
+          let skippedCount = 0;
+
+          if (isYoutubePlaylist) {
+            const availableEntries = [];
+            for (const entry of cancionesDetectadas) {
+              const titleText = String(entry?.title || "").trim();
+              if (
+                /^\[(deleted|private|unavailable) video\]$/i.test(titleText) ||
+                entry?.availability === "private"
+              ) {
+                skippedCount++;
+              } else {
+                availableEntries.push(entry);
+              }
+            }
+            cancionesDetectadas = availableEntries;
+
+            if (cancionesDetectadas.length > 1) {
+              try {
+                const parsedTarget = new URL(targetUrl);
+                const startVideoId = parsedTarget.searchParams.get("v");
+                const startIndexParam = parseInt(parsedTarget.searchParams.get("index"), 10);
+                let startIdx = -1;
+                if (startVideoId) {
+                  startIdx = cancionesDetectadas.findIndex((e) => String(e?.id || "") === startVideoId);
+                } else if (
+                  !Number.isNaN(startIndexParam) &&
+                  startIndexParam >= 1 &&
+                  startIndexParam <= cancionesDetectadas.length
+                ) {
+                  startIdx = startIndexParam - 1;
+                }
+                if (startIdx > 0) {
+                  cancionesDetectadas = cancionesDetectadas.slice(startIdx);
+                }
+              } catch {}
+            }
+          }
+
           if (cancionesDetectadas.length === 0) {
-            return this.iniciarExtraccionTradicional(targetUrl, false, safeResolve, options);
+            return this.iniciarExtraccionTradicional(targetUrl, false, safeResolve, {
+              ...options,
+              abortExisting: false,
+            });
           }
 
           console.log(`🎉 [Playlist Module] ¡Éxito! Se detectaron ${cancionesDetectadas.length} tracks.`);
 
-          const primerTrack = cancionesDetectadas[0];
-          const primerTrackUrl =
-            primerTrack.url ||
-            primerTrack.webpage_url ||
-            `https://soundcloud.com/${primerTrack.id}`;
+          let drmCount = 0;
+          let alfaResult = null;
+          let alfaIndex = -1;
 
-          const restoDePistas =
-            cancionesDetectadas.length > 1 ? cancionesDetectadas.slice(1) : [];
+          for (let idx = 0; idx < cancionesDetectadas.length; idx++) {
+            if (this.playlistLoadingCancelled || this.playlistGenerationId !== generationId) {
+              return safeResolve({ success: false, error: "Playlist loading cancelled.", errorCode: "CANCELLED" });
+            }
 
-          console.log(`🔥 [Playlist Module] Lanzando prioridad Alfa inmediata: ${primerTrackUrl}`);
+            const candidateUrl = this._resolvePlaylistEntryUrl(cancionesDetectadas[idx], targetUrl);
+            if (!candidateUrl) {
+              skippedCount++;
+              continue;
+            }
 
-          this.parseAndDownloadPlaylistAlfa(
-            primerTrackUrl,
-            restoDePistas,
-            safeResolve,
-            options
-          );
+            console.log(`🔥 [Playlist Module] Lanzando prioridad Alfa [${idx + 1}/${cancionesDetectadas.length}]: ${candidateUrl}`);
+            const res = await new Promise((resolveAlfa) => {
+              this.iniciarExtraccionTradicional(candidateUrl, false, resolveAlfa, {
+                ...options,
+                abortExisting: false,
+              });
+            });
+
+            if (res?.success && res?.track) {
+              alfaResult = res;
+              alfaIndex = idx;
+              break;
+            }
+
+            skippedCount++;
+            if (res?.errorCode === "DRM_PROTECTED") drmCount++;
+          }
+
+          if (!alfaResult) {
+            return safeResolve({
+              success: false,
+              error:
+                drmCount > 0
+                  ? "All tracks in this playlist are DRM-protected or unavailable."
+                  : "No playable tracks found in this playlist.",
+              errorCode: drmCount > 0 ? "DRM_PROTECTED" : "PLAYLIST_EMPTY",
+            });
+          }
+
+          safeResolve({
+            success: true,
+            track: alfaResult.track,
+            isPlaylist: true,
+            totalTracks: cancionesDetectadas.length,
+          });
+
+          const restoDePistas = cancionesDetectadas.slice(alfaIndex + 1);
+          const hasRichYoutubeBatch =
+            isYoutubePlaylist &&
+            restoDePistas.length > 0 &&
+            restoDePistas.every((entry) => entry?.id && entry?.title);
+
+          if (hasRichYoutubeBatch) {
+            setTimeout(() => {
+              if (this.playlistLoadingCancelled || this.playlistGenerationId !== generationId) return;
+              const batchTracks = restoDePistas.map((entry) => this._buildFlatTrackData(entry, targetUrl));
+              if (!options?.silent && global.mainWindow && !global.mainWindow.webContents.isDestroyed()) {
+                console.log(`⚡ [Playlist Module] Enviando lote rápido de ${batchTracks.length} tracks de YouTube a la cola.`);
+                global.mainWindow.webContents.send("music:queue-batch", batchTracks);
+                if (skippedCount > 0) {
+                  global.mainWindow.webContents.send("music:playlist-notice", {
+                    skippedCount,
+                    drmCount,
+                    totalTracks: cancionesDetectadas.length + skippedCount,
+                  });
+                }
+              }
+            }, 300);
+          } else if (restoDePistas.length > 0) {
+            this._preloadPlaylistRemainder(restoDePistas, targetUrl, generationId, options, {
+              skippedCount,
+              drmCount,
+              totalTracks: cancionesDetectadas.length,
+            });
+          } else if (
+            skippedCount > 0 &&
+            !options?.silent &&
+            global.mainWindow &&
+            !global.mainWindow.webContents.isDestroyed()
+          ) {
+            global.mainWindow.webContents.send("music:playlist-notice", {
+              skippedCount,
+              drmCount,
+              totalTracks: cancionesDetectadas.length,
+            });
+          }
         } catch (e) {
           console.error("💥 [Playlist Module Error] Falló el árbol de parsing:", e.message);
-          return this.iniciarExtraccionTradicional(targetUrl, false, safeResolve, options);
+          return this.iniciarExtraccionTradicional(targetUrl, false, safeResolve, {
+            ...options,
+            abortExisting: false,
+          });
         }
       }
     );
   }
 
-  parseAndDownloadPlaylistAlfa(primerTrackUrl, restoDePistas, safeResolve, options = {}) {
-    if (!options?.silent) {
-      this.abortAllMusicDownloads();
-    }
-    this.playlistLoadingCancelled = false;
+  async _preloadPlaylistRemainder(restoDePistas, playlistUrl, generationId, options = {}, stats = {}) {
+    let skippedCount = stats.skippedCount || 0;
+    let drmCount = stats.drmCount || 0;
+    const totalTracks = stats.totalTracks || restoDePistas.length + 1;
 
-    const metaArgs = [
-      "--dump-json",
-      "--simulate",
-      "--no-warnings",
-      "--user-agent",
-      "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
-      "--",
-      primerTrackUrl,
-    ];
+    console.log(`[Pre-cargador] Encolando metadatos secuenciales para ${restoDePistas.length} tracks...`);
+    await new Promise((r) => setTimeout(r, 350));
 
-    execFile(
-      this.ytdlpBinaryPath,
-      metaArgs,
-      { timeout: 7000 },
-      (metaError, metaStdout) => {
-        this.parseAndDownload(
-          metaStdout || null,
-          primerTrackUrl,
-          true,
-          null,
-          safeResolve,
-          restoDePistas,
-          options
-        );
+    for (let i = 0; i < restoDePistas.length; i++) {
+      if (this.playlistLoadingCancelled || this.playlistGenerationId !== generationId) {
+        console.log("[Pre-cargador] Bucle interrumpido por Kill Switch o nueva sesión.");
+        return;
       }
-    );
+
+      const subTrackUrl = this._resolvePlaylistEntryUrl(restoDePistas[i], playlistUrl);
+      if (!subTrackUrl) {
+        skippedCount++;
+        continue;
+      }
+
+      console.log(
+        `[Pre-cargador] Procesando track de cola [${i + 2}/${totalTracks}] (metadataOnly=true): ${subTrackUrl}`
+      );
+
+      const subRes = await new Promise((resolveSub) => {
+        this.iniciarExtraccionTradicional(subTrackUrl, true, resolveSub, {
+          ...options,
+          abortExisting: false,
+          metadataOnly: true,
+        });
+      });
+
+      if (this.playlistLoadingCancelled || this.playlistGenerationId !== generationId) {
+        console.log("[Pre-cargador] Cancelando precarga tras finalizar paso.");
+        return;
+      }
+
+      if (!subRes?.success) {
+        skippedCount++;
+        if (subRes?.errorCode === "DRM_PROTECTED") drmCount++;
+      }
+
+      await new Promise((r) => setTimeout(r, 180));
+    }
+
+    if (
+      skippedCount > 0 &&
+      !options?.silent &&
+      global.mainWindow &&
+      !global.mainWindow.webContents.isDestroyed()
+    ) {
+      global.mainWindow.webContents.send("music:playlist-notice", {
+        skippedCount,
+        drmCount,
+        totalTracks,
+      });
+    }
   }
 
   iniciarExtraccionTradicional(urlDeTurno, esCancionDeCola, safeResolve, options = {}) {
-    if (!esCancionDeCola && !options?.silent) {
+    if (!esCancionDeCola && !options?.silent && options?.abortExisting !== false) {
       if (this.currentExtractingUrl !== urlDeTurno) {
         this.abortAllMusicDownloads();
         this.currentExtractingUrl = urlDeTurno;
@@ -554,43 +935,42 @@ class YtdlpService {
     }
 
     if (esCancionDeCola && this.playlistLoadingCancelled) {
-      return;
+      return safeResolve({ success: false, error: "Cancelled", errorCode: "CANCELLED" });
     }
 
     const metaArgs = [
       "--dump-json",
       "--simulate",
+      "--no-playlist",
       "--no-warnings",
       "--user-agent",
-      "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, Gecko) Chrome/120.0.0.0 Safari/537.36",
+      "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
     ];
 
-    if (urlDeTurno.includes("youtube.com") || urlDeTurno.includes("youtu.be")) {
-      metaArgs.push("--extractor-args", "youtube:player_client=android");
-    }
-
+    this._appendYoutubeArgs(metaArgs, urlDeTurno);
     metaArgs.push("--", urlDeTurno);
 
     execFile(
       this.ytdlpBinaryPath,
       metaArgs,
-      { timeout: 7000 },
-      (metaError, metaStdout) => {
+      { timeout: 15000, maxBuffer: 10 * 1024 * 1024 },
+      (metaError, metaStdout, metaStderr) => {
         if (metaError) {
-          if (urlDeTurno.includes("youtube.com") || urlDeTurno.includes("youtu.be")) {
-            console.log("🔐 [Extractor Module] Bot detectado. Activando puente elástico de cookies...");
+          const stderrText = metaStderr || metaError.message || "";
+          const firstErr = this._extractFirstErrorLine(stderrText);
+          const classified = this._classifyYtdlpError(stderrText, urlDeTurno);
+          console.warn(`⚠️ [Extractor Module] Fallo extrayendo metadatos (${classified.errorCode}): ${firstErr || metaError.message}`);
+
+          if (this._isYoutubeUrl(urlDeTurno) && classified.isBotOrAuth) {
+            console.log("🔐 [Extractor Module] Bot/Auth detectado en YouTube. Activando puente elástico de cookies...");
             return this.tryMetadataWithCookies(urlDeTurno, esCancionDeCola, safeResolve, options);
-          } else {
-            return this.parseAndDownload(
-              metaStdout || null,
-              urlDeTurno,
-              !esCancionDeCola,
-              null,
-              safeResolve,
-              [],
-              options
-            );
           }
+
+          return safeResolve({
+            success: false,
+            error: classified.error,
+            errorCode: classified.errorCode,
+          });
         } else if (metaStdout) {
           return this.parseAndDownload(
             metaStdout,
@@ -598,26 +978,24 @@ class YtdlpService {
             !esCancionDeCola,
             null,
             safeResolve,
-            [],
             options
           );
         } else {
-          return this.parseAndDownload(
-            null,
-            urlDeTurno,
-            !esCancionDeCola,
-            null,
-            safeResolve,
-            [],
-            options
-          );
+          return safeResolve({
+            success: false,
+            error: "Could not extract track metadata.",
+            errorCode: "EXTRACTION_FAILED",
+          });
         }
       }
     );
   }
 
   tryMetadataWithCookies(urlDeTurno, esCancionDeCola, safeResolve, options = {}) {
-    const browsers = ["chrome", "edge", "brave", "firefox", "opera", "vivaldi"];
+    const baseBrowsers = ["chrome", "edge", "brave", "firefox", "opera", "vivaldi"];
+    const browsers = this.preferredCookieBrowser
+      ? [this.preferredCookieBrowser, ...baseBrowsers.filter((b) => b !== this.preferredCookieBrowser)]
+      : baseBrowsers;
     console.log(`🔐 [Extractor Module] Inicializando barrido elástico de navegadores locales...`);
 
     const tryNextBrowser = (index) => {
@@ -625,7 +1003,8 @@ class YtdlpService {
         console.error("❌ [Extractor Module] Ningún navegador local pudo evadir el bloqueo.");
         return safeResolve({
           success: false,
-          error: "YouTube bloqueó la petición de forma absoluta.",
+          error: "YouTube requested bot verification or sign-in.",
+          errorCode: "YOUTUBE_BOT_BLOCKED",
         });
       }
 
@@ -635,37 +1014,40 @@ class YtdlpService {
       const retryArgs = [
         "--dump-json",
         "--simulate",
+        "--no-playlist",
         "--no-warnings",
         "--cookies-from-browser",
         browser,
-        "--extractor-args",
-        "youtube:player_client=android",
-        "--",
-        urlDeTurno,
       ];
+      this._appendYoutubeArgs(retryArgs, urlDeTurno);
+      retryArgs.push("--", urlDeTurno);
 
-      execFile(this.ytdlpBinaryPath, retryArgs, { timeout: 4000 }, (err, stdout) => {
-        if (!err && stdout) {
-          console.log(`🎉 [Extractor Module] ¡Éxito absoluto! Puente tendido usando cookies de: ${browser}`);
-          this.preferredCookieBrowser = browser;
-          return this.parseAndDownload(
-            stdout,
-            urlDeTurno,
-            !esCancionDeCola,
-            browser,
-            safeResolve,
-            [],
-            options
-          );
+      execFile(
+        this.ytdlpBinaryPath,
+        retryArgs,
+        { timeout: 10000, maxBuffer: 10 * 1024 * 1024 },
+        (err, stdout) => {
+          if (!err && stdout) {
+            console.log(`🎉 [Extractor Module] ¡Éxito absoluto! Puente tendido usando cookies de: ${browser}`);
+            this.preferredCookieBrowser = browser;
+            return this.parseAndDownload(
+              stdout,
+              urlDeTurno,
+              !esCancionDeCola,
+              browser,
+              safeResolve,
+              options
+            );
+          }
+          tryNextBrowser(index + 1);
         }
-        tryNextBrowser(index + 1);
-      });
+      );
     };
 
     tryNextBrowser(0);
   }
 
-  parseAndDownload(jsonText, urlFisica, esPrincipal, cookieBrowser, safeResolve, restoDePistas = [], options = {}) {
+  parseAndDownload(jsonText, urlFisica, esPrincipal, cookieBrowser, safeResolve, options = {}) {
     let title = "Room Audio";
     let author = "Stream Audio";
     let durationFormatted = "0:00";
@@ -673,18 +1055,25 @@ class YtdlpService {
     let thumbnail = "";
     let source = "Audio";
     let trackId = String(Date.now());
+    let selectedExt = "webm";
 
-    const RepublicaYoutube = urlFisica.includes("youtube.com") || urlFisica.includes("youtu.be");
+    const RepublicaYoutube = this._isYoutubeUrl(urlFisica);
+    let canonicalUrl = urlFisica;
 
     let directStreamUrl = null;
     if (jsonText) {
       try {
         const output = JSON.parse(jsonText);
-        trackId = output.id || Date.now().toString();
+        trackId = String(output.id || Date.now());
         source = output.extractor_key || output.extractor || "Audio";
         thumbnail = output.thumbnail || output.thumbnails?.[0]?.url || "";
         if (!thumbnail && RepublicaYoutube) {
           thumbnail = `https://img.youtube.com/vi/${trackId}/mqdefault.jpg`;
+        }
+        if (urlFisica.startsWith("ytsearch")) {
+          canonicalUrl = output.webpage_url || (trackId ? `https://www.youtube.com/watch?v=${trackId}` : urlFisica);
+        } else if (output.webpage_url && /^https?:\/\//i.test(output.webpage_url)) {
+          canonicalUrl = output.webpage_url;
         }
 
         const isHls = (u) => {
@@ -700,15 +1089,32 @@ class YtdlpService {
           );
         };
 
-        if (output.url && !isHls(output.url)) {
-          directStreamUrl = output.url;
-        } else if (Array.isArray(output.formats)) {
-          const bestAudioFormat =
-            output.formats.find((f) => f.acodec !== "none" && f.vcodec === "none" && f.url && !isHls(f.url)) ||
-            output.formats.find((f) => f.acodec !== "none" && f.url && !isHls(f.url));
-          if (bestAudioFormat && bestAudioFormat.url) {
-            directStreamUrl = bestAudioFormat.url;
+        let chosenFormat = null;
+        if (Array.isArray(output.formats) && output.formats.length > 0) {
+          const audioFormats = output.formats.filter(
+            (f) => f && f.acodec && f.acodec !== "none" && f.url && !isHls(f.url)
+          );
+          const audioOnlyFormats = audioFormats.filter((f) => f.vcodec === "none");
+          const pool = audioOnlyFormats.length > 0 ? audioOnlyFormats : audioFormats;
+          if (pool.length > 0) {
+            pool.sort((a, b) => {
+              const aOpus = a.acodec === "opus" ? 1 : 0;
+              const bOpus = b.acodec === "opus" ? 1 : 0;
+              if (bOpus !== aOpus) return bOpus - aOpus;
+              return (b.abr || b.tbr || 0) - (a.abr || a.tbr || 0);
+            });
+            chosenFormat = pool[0];
+            directStreamUrl = chosenFormat.url;
           }
+        } else if (output.url && !isHls(output.url)) {
+          directStreamUrl = output.url;
+        }
+
+        const rawExt = String(chosenFormat?.ext || output.ext || "webm").toLowerCase();
+        if (/^(webm|m4a|mp3|ogg|opus|mp4)$/.test(rawExt)) {
+          selectedExt = rawExt;
+        } else if (RepublicaYoutube) {
+          selectedExt = "webm";
         }
 
         title = (output.title || "Room Audio")
@@ -726,25 +1132,71 @@ class YtdlpService {
         const minutes = Math.floor(totalSeconds / 60);
         const seconds = totalSeconds % 60;
         durationFormatted = `${minutes}:${seconds < 10 ? "0" : ""}${seconds}`;
-      } catch (pErr) { }
+      } catch (pErr) {
+        console.warn("⚠️ [Core Downloader] Error parseando JSON de pista:", pErr.message);
+      }
     }
 
     if (!esPrincipal && this.playlistLoadingCancelled) {
       console.log(`[Core Downloader] Bloqueando spawn pasivo pos-aborto para: "${title}"`);
-      return;
+      return safeResolve({ success: false, error: "Cancelled", errorCode: "CANCELLED" });
     }
 
     const cacheDir = path.join(app.getPath("userData"), "music_cache");
     if (!fs.existsSync(cacheDir)) fs.mkdirSync(cacheDir, { recursive: true });
 
-    const trackFileName = `${trackId}_${Date.now()}.webm`;
+    const trackFileName = `${trackId}_${Date.now()}.${selectedExt}`;
     const localTrackPath = path.join(cacheDir, trackFileName);
+
+    const buildTrackData = (audioUrl) => ({
+      title: String(title),
+      author: String(author),
+      duration: String(durationFormatted),
+      durationSeconds: Number(totalSeconds),
+      thumbnail:
+        thumbnail ||
+        "https://images.unsplash.com/photo-1614680376593-902f74fa0d41?w=120&auto=format&fit=crop&q=60",
+      audioUrl,
+      trackId,
+      fileName: trackFileName,
+      localPath: localTrackPath,
+      source: String(source),
+      originalUrl: canonicalUrl,
+    });
+
+    const emitAndResolve = (trackData) => {
+      if (!esPrincipal && !options?.silent && global.mainWindow && !global.mainWindow.webContents.isDestroyed()) {
+        global.mainWindow.webContents.send("music:queue-bridge", trackData);
+      }
+      return safeResolve({ success: true, track: trackData });
+    };
+
+    const existingCached = this._findCachedTrackFile(cacheDir, trackId);
+    if (existingCached) {
+      console.log(`⚡ [Core Downloader] Caché en disco encontrado para "${title}": ${path.basename(existingCached)}`);
+      const formattedPath = existingCached.replace(/\\/g, "/");
+      const trackData = buildTrackData(`onicord-media://win-disk/${formattedPath}?t=${Date.now()}`);
+      trackData.fileName = path.basename(existingCached);
+      trackData.localPath = existingCached;
+      return emitAndResolve(trackData);
+    }
+
+    if (options?.metadataOnly) {
+      let metaAudioUrl = "";
+      if (directStreamUrl && !RepublicaYoutube) {
+        this.streamTargetUrls.set(trackId, directStreamUrl);
+        this.startLocalStreamServer();
+        metaAudioUrl = `http://127.0.0.1:${this.streamPort}/onicord-media-stream?v=${trackId}&t=${Date.now()}`;
+      }
+      return emitAndResolve(buildTrackData(metaAudioUrl));
+    }
 
     const formatoDeAudio = RepublicaYoutube
       ? "bestaudio[vcodec=none][acodec=opus]/bestaudio/best"
       : "bestaudio/best";
 
     const downloadArgs = [
+      "--no-playlist",
       "--no-warnings",
       "--format",
       formatoDeAudio,
@@ -755,8 +1207,8 @@ class YtdlpService {
     ];
 
     if (cookieBrowser) downloadArgs.push("--cookies-from-browser", cookieBrowser);
-    if (RepublicaYoutube) downloadArgs.push("--extractor-args", "youtube:player_client=android");
-    downloadArgs.push("--", urlFisica);
+    this._appendYoutubeArgs(downloadArgs, canonicalUrl);
+    downloadArgs.push("--", canonicalUrl);
 
     console.log(`\n[Core Downloader] Abriendo cañería para [${source}]: "${title}" (Es Principal: ${esPrincipal})`);
 
@@ -776,6 +1228,7 @@ class YtdlpService {
     }
 
     let hasTriggeredReact = false;
+    let downloadStderr = "";
 
     const triggerPlayback = (streamUrlOverride = null) => {
       if (hasTriggeredReact) return;
@@ -794,63 +1247,13 @@ class YtdlpService {
       hasTriggeredReact = true;
       console.log(`[Core Downloader] ¡Bytes listos para "${title}"! Sincronizando (Stream Instantáneo: ${Boolean(streamUrlOverride)})...`);
 
-      const trackData = {
-        title: String(title),
-        author: String(author),
-        duration: String(durationFormatted),
-        durationSeconds: Number(totalSeconds),
-        thumbnail:
-          thumbnail ||
-          "https://images.unsplash.com/photo-1614680376593-902f74fa0d41?w=120&auto=format&fit=crop&q=60",
-        audioUrl,
-        trackId,
-        fileName: trackFileName,
-        localPath: localTrackPath,
-        source: String(source),
-        originalUrl: urlFisica,
-      };
-
-      if (!options?.silent && global.mainWindow && !global.mainWindow.webContents.isDestroyed()) {
-        global.mainWindow.webContents.send("music:queue-bridge", trackData);
-      }
-
-      if (esPrincipal) {
-        safeResolve({ success: true, track: trackData });
-
-        if (restoDePistas && restoDePistas.length > 0) {
-          console.log(`[Pre-cargador] Descargas background para ${restoDePistas.length} tracks...`);
-
-          (async () => {
-            for (let i = 0; i < restoDePistas.length; i++) {
-              if (this.playlistLoadingCancelled) {
-                console.log("[Pre-cargador] Bucle interrumpido por Kill Switch.");
-                break;
-              }
-
-              const trackInfo = restoDePistas[i];
-              const subTrackId = trackInfo.id || trackInfo.id_str || String(Date.now() + i);
-
-              let subTrackUrl = trackInfo.url || trackInfo.webpage_url || trackInfo.url_str;
-              if (!subTrackUrl || subTrackUrl.startsWith("/")) {
-                subTrackUrl = `https://soundcloud.com/${trackInfo.user?.permalink || "stream"}/${trackInfo.permalink || subTrackId}`;
-              }
-
-              await new Promise((r) => setTimeout(r, 2000));
-
-              if (this.playlistLoadingCancelled) {
-                console.log("[Pre-cargador] Cancelando precarga por detención.");
-                break;
-              }
-
-              console.log(`[Pre-cargador] Descargando track de cola [${i + 2}/${restoDePistas.length + 1}]: ${subTrackUrl}`);
-              this.iniciarExtraccionTradicional(subTrackUrl, true, () => { }, options);
-            }
-          })();
-        }
-      }
+      const trackData = buildTrackData(audioUrl);
+      emitAndResolve(trackData);
     };
 
-    if (directStreamUrl) {
+    // Never proxy YouTube googlevideo URLs directly: YouTube enforces an available_at delay (~6s)
+    // and returns HTTP 403 to direct Node HTTP requests while yt-dlp honors the site sleep cleanly.
+    if (directStreamUrl && !RepublicaYoutube) {
       this.currentTargetStreamUrl = directStreamUrl;
       this.streamTargetUrls.set(trackId, directStreamUrl);
       this.startLocalStreamServer();
@@ -868,18 +1271,29 @@ class YtdlpService {
     procesoDeDescarga.stderr.on("data", (chunk) => {
       if (chunk && chunk.length) {
         global.activeDownloadBytesThisSecond += chunk.length;
+        if (downloadStderr.length < 4096) {
+          downloadStderr += chunk.toString("utf8");
+        }
       }
       triggerPlayback();
     });
 
     procesoDeDescarga.on("error", (err) => {
-      if (esPrincipal) return safeResolve({ success: false, error: err.message });
+      this.activeBackgroundDownloads.delete(procesoDeDescarga);
+      if (esPrincipal) {
+        this.activeYoutubeProcess = null;
+      }
+      return safeResolve({
+        success: false,
+        error: err.message,
+        errorCode: "EXTRACTION_FAILED",
+      });
     });
 
     procesoDeDescarga.on("close", (code) => {
       this.activeBackgroundDownloads.delete(procesoDeDescarga);
       console.log(`Proceso finalizado. Código: ${code}`);
-      if (!hasTriggeredReact) {
+      if (!hasTriggeredReact && code === 0) {
         triggerPlayback();
       }
       if (esPrincipal) {
@@ -887,13 +1301,17 @@ class YtdlpService {
       }
       if (code === 0) {
         this._pruneMusicCache(cacheDir).catch(() => {});
-      }
-      if (code !== 0) {
-        console.error(`El proceso falló con código: ${code}`);
-        return safeResolve({
-          success: false,
-          error: "El binario de descarga falló o fue cancelado.",
-        });
+      } else {
+        const firstErr = this._extractFirstErrorLine(downloadStderr);
+        const classified = this._classifyYtdlpError(downloadStderr, urlFisica);
+        console.error(`El proceso falló con código: ${code} (${classified.errorCode}) ${firstErr}`);
+        if (!hasTriggeredReact) {
+          return safeResolve({
+            success: false,
+            error: classified.error,
+            errorCode: classified.errorCode,
+          });
+        }
       }
     });
   }
@@ -904,18 +1322,12 @@ class YtdlpService {
     }
 
     const cacheDir = path.join(app.getPath("userData"), "music_cache");
-    if (fs.existsSync(cacheDir)) {
-      const files = fs.readdirSync(cacheDir);
-      const match = files.find((f) => f.startsWith(`${track.trackId}_`));
-      if (match) {
-        const absolutePath = path.join(cacheDir, match);
-        if (fs.existsSync(absolutePath) && fs.statSync(absolutePath).size > 1000) {
-          const formattedPath = absolutePath.replace(/\\/g, "/");
-          const proxyUrl = `onicord-media://win-disk/${formattedPath}`;
-          console.log(`[Localizer] Found cached music file locally: ${match}`);
-          return { success: true, audioUrl: proxyUrl };
-        }
-      }
+    const cachedPath = this._findCachedTrackFile(cacheDir, track.trackId);
+    if (cachedPath) {
+      const formattedPath = cachedPath.replace(/\\/g, "/");
+      const proxyUrl = `onicord-media://win-disk/${formattedPath}`;
+      console.log(`[Localizer] Found cached music file locally: ${path.basename(cachedPath)}`);
+      return { success: true, audioUrl: proxyUrl };
     }
 
     if (this.streamTargetUrls.has(track.trackId)) {
@@ -924,18 +1336,38 @@ class YtdlpService {
     }
 
     console.log(`[Localizer] Music file not found locally for track: ${track.title}. Downloading/resolving...`);
-    const res = await this.extractTrack(track.originalUrl, { silent: true });
+    const res = await this.extractTrack(track.originalUrl, { silent: true, abortExisting: false });
     if (res.success && res.track) {
       return { success: true, audioUrl: res.track.audioUrl };
     } else {
-      return { success: false, error: res.error || "Failed to download track" };
+      return {
+        success: false,
+        error: res.error || "Failed to download track",
+        errorCode: res.errorCode,
+      };
     }
+  }
+
+  async prefetchTrack(track) {
+    if (!track || !track.trackId || !track.originalUrl) {
+      return { success: false, error: "Invalid track data" };
+    }
+    const cacheDir = path.join(app.getPath("userData"), "music_cache");
+    const cachedPath = this._findCachedTrackFile(cacheDir, track.trackId);
+    if (cachedPath) {
+      return { success: true, cached: true };
+    }
+    const res = await this.extractTrack(track.originalUrl, {
+      silent: true,
+      abortExisting: false,
+    });
+    return { success: Boolean(res?.success), error: res?.error, errorCode: res?.errorCode };
   }
 
   async resolveAndPrepareStream(videoUrl) {
     if (!videoUrl) return { success: false, error: "No URL provided" };
     console.log(`📡 [YtdlpService] Sincronizando flujo de audio para oyente remoto: ${videoUrl}`);
-    return this.extractTrack(videoUrl, { silent: true });
+    return this.extractTrack(videoUrl, { silent: true, abortExisting: false });
   }
 }
 

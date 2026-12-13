@@ -508,7 +508,7 @@ export default function AudioTab({
               </div>
             </div>
             {isMonitoring && (
-              <p className="text-[11px] text-onicord-muted flex items-center gap-1.5 pt-0.5">
+              <p className="text-micro text-onicord-muted flex items-center gap-1.5 pt-0.5">
                 <MaterialIcon name="info" size={14} className="text-onicord-accent shrink-0" />
                 <span>
                   {t(
@@ -560,7 +560,7 @@ export default function AudioTab({
                   style={{ width: `${micLevel}%` }}
                 />
                 <div
-                  className="absolute top-0 bottom-0 w-1 bg-white shadow-md z-10 pointer-events-none"
+                  className="absolute top-0 bottom-0 w-1 bg-onicord-text shadow-md z-10 pointer-events-none"
                   style={{ left: `${audio.vadThreshold ?? 50}%` }}
                 />
                 <input

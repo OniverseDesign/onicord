@@ -1,5 +1,7 @@
 
 
+import i18n from "../i18n/config";
+
 export function parsePollInput(rawInput) {
   if (!rawInput || typeof rawInput !== "string") return null;
 
@@ -50,33 +52,33 @@ export function parsePollInput(rawInput) {
 export const ONICORD_COMMANDS = {
   "/clear": {
     name: "clear",
-    description: "Limpia los mensajes de la vista local actual.",
+    description: "Clears messages from the current local view.",
     execute: (args, { setMessages }) => {
       setMessages([]);
     },
   },
   "/help": {
     name: "help",
-    description: "Muestra la lista de comandos disponibles.",
+    description: "Shows the list of available commands.",
     execute: (args, { injectSystemMessage }) => {
       const lista = Object.entries(ONICORD_COMMANDS)
-        .map(([cmd, info]) => `• **${cmd}**: ${info.description}`)
+        .map(([cmd, info]) => `• **${cmd}**: ${i18n.t(`commands.${info.name}.desc`, info.description)}`)
         .join("\n");
-      injectSystemMessage(`🛰️ **Available Onicord Commands:**\n${lista}`);
+      injectSystemMessage(`🛰️ **${i18n.t("commands.helpHeader", "Available Onicord Commands:")}**\n${lista}`);
     },
   },
   "/ping": {
     name: "ping",
-    description: "Prueba la latencia del enjambre local.",
+    description: "Tests local swarm latency.",
     execute: (args, { injectSystemMessage, currentPing }) => {
       injectSystemMessage(
-        `🏓 **Pong!** La latencia actual es de **${currentPing || 0}ms**.`,
+        i18n.t("commands.pingResponse", "🏓 **Pong!** Current latency is **{{ms}}ms**.", { ms: currentPing || 0 }),
       );
     },
   },
   "/avatar": {
     name: "avatar",
-    description: "Cambia tu apodo express en la sala. Uso: /avatar [Nombre]",
+    description: "Changes your express nickname in room. Usage: /avatar [Name]",
     execute: (args, { updateProfile }) => {
       if (!args.length) return;
       updateProfile(args.join(" "));
@@ -84,10 +86,10 @@ export const ONICORD_COMMANDS = {
   },
   "/tts": {
     name: "tts",
-    description: "Envía un mensaje de texto que será leído en voz alta.",
+    description: "Sends a text message that will be read aloud.",
     execute: (args, { sendP2PMessage, injectSystemMessage }) => {
       if (!args.length) {
-        injectSystemMessage("⚠️ **Uso correcto:** `/tts [mensaje]`");
+        injectSystemMessage(i18n.t("commands.ttsUsage", "⚠️ **Usage:** `/tts [message]`"));
         return;
       }
       sendP2PMessage(`[TTS_MESSAGE]:${args.join(" ")}`);
@@ -95,7 +97,7 @@ export const ONICORD_COMMANDS = {
   },
   "/bzz": {
     name: "bzz",
-    description: "Envía un zumbido de Messenger.",
+    description: "Sends a Messenger nudge to the room.",
     execute: (args, { sendP2PMessage, injectSystemMessage }) => {
       const target = args[0] ? args[0].trim() : "@everyone";
       if (target.toLowerCase() === "@everyone") {
@@ -103,7 +105,7 @@ export const ONICORD_COMMANDS = {
       } else if (target.startsWith("@")) {
         sendP2PMessage(`[NUDGE_MESSAGE]:USER:${target.substring(1)}`);
       } else {
-        injectSystemMessage("⚠️ **Uso:** `/bzz @everyone` o `/bzz @usuario`.");
+        injectSystemMessage(i18n.t("commands.bzzUsage", "⚠️ **Usage:** `/bzz @everyone` or `/bzz @user`."));
       }
     },
   },
@@ -112,31 +114,33 @@ export const ONICORD_COMMANDS = {
   "/play": {
     name: "play",
     description:
-      "Limpia la cola e inicia una canción de inmediato. Uso: /play [Link]",
+      "Clears queue and plays a song immediately. Usage: /play [Link or search]",
     execute: (args) => {
-      if (args[0])
+      const query = args.join(" ").trim();
+      if (query)
         window.dispatchEvent(
           new CustomEvent("onicord:broadcast-music", {
-            detail: `PLAY_NOW:${args[0]}`,
+            detail: `PLAY_NOW:${query}`,
           }),
         );
     },
   },
   "/add": {
     name: "add",
-    description: "Encola una canción en la playlist. Uso: /add [Link]",
+    description: "Queues a song to playlist. Usage: /add [Link or search]",
     execute: (args) => {
-      if (args[0])
+      const query = args.join(" ").trim();
+      if (query)
         window.dispatchEvent(
           new CustomEvent("onicord:broadcast-music", {
-            detail: `QUEUE_ADD:${args[0]}`,
+            detail: `QUEUE_ADD:${query}`,
           }),
         );
     },
   },
   "/stop": {
     name: "stop",
-    description: "Detiene la música por completo.",
+    description: "Stops music completely.",
     execute: () => {
       window.dispatchEvent(
         new CustomEvent("onicord:broadcast-music", { detail: `STOP_ALL` }),
@@ -145,7 +149,7 @@ export const ONICORD_COMMANDS = {
   },
   "/pause": {
     name: "pause",
-    description: "Pausa la música en toda la sala.",
+    description: "Pauses music across the room.",
     execute: () => {
       window.dispatchEvent(
         new CustomEvent("onicord:broadcast-music", { detail: `PAUSE` }),
@@ -154,7 +158,7 @@ export const ONICORD_COMMANDS = {
   },
   "/resume": {
     name: "resume",
-    description: "Reanuda la canción pausada.",
+    description: "Resumes paused song.",
     execute: () => {
       window.dispatchEvent(
         new CustomEvent("onicord:broadcast-music", { detail: `RESUME` }),
@@ -163,7 +167,7 @@ export const ONICORD_COMMANDS = {
   },
   "/skip": {
     name: "skip",
-    description: "Salta a la siguiente canción.",
+    description: "Skips to next song.",
     execute: () => {
       window.dispatchEvent(
         new CustomEvent("onicord:broadcast-music", { detail: `SKIP` }),

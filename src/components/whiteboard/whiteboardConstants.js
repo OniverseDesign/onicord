@@ -21,18 +21,18 @@ export const WB_PEN_COLORS = [
 ];
 
 export const WB_SHAPES = [
-  { kind: "rect", label: "Rectángulo", icon: "crop_square" },
-  { kind: "circle", label: "Círculo", icon: "circle" },
-  { kind: "diamond", label: "Rombo", icon: "diamond" },
-  { kind: "triangle", label: "Triángulo", icon: "change_history" },
-  { kind: "pill", label: "Cápsula", icon: "rounded_corner" },
-  { kind: "cylinder", label: "Base de datos", icon: "database" },
+  { kind: "rect", label: "Rectangle", icon: "crop_square" },
+  { kind: "circle", label: "Circle", icon: "circle" },
+  { kind: "diamond", label: "Diamond", icon: "diamond" },
+  { kind: "triangle", label: "Triangle", icon: "change_history" },
+  { kind: "pill", label: "Pill", icon: "rounded_corner" },
+  { kind: "cylinder", label: "Database", icon: "database" },
 ];
 
 export const WB_CONNECTORS = [
-  { kind: "arrow", label: "Flecha recta", icon: "north_east" },
-  { kind: "line", label: "Línea recta", icon: "horizontal_rule" },
-  { kind: "elbow", label: "Conector curvo", icon: "turn_right" },
+  { kind: "arrow", label: "Straight arrow", icon: "north_east" },
+  { kind: "line", label: "Straight line", icon: "horizontal_rule" },
+  { kind: "elbow", label: "Elbow connector", icon: "turn_right" },
 ];
 
 export const WB_STAMPS = ["👍", "❤️", "🔥", "🎉", "⭐", "👀"];
@@ -40,7 +40,7 @@ export const WB_STAMPS = ["👍", "❤️", "🔥", "🎉", "⭐", "👀"];
 export const WB_TEXT_SIZES = [
   {
     id: "xs",
-    label: "Muy chico",
+    label: "Extra small",
     short: "XS",
     fontSize: 12,
     lineHeight: 16,
@@ -49,7 +49,7 @@ export const WB_TEXT_SIZES = [
   },
   {
     id: "sm",
-    label: "Chico",
+    label: "Small",
     short: "S",
     fontSize: 14,
     lineHeight: 20,
@@ -58,7 +58,7 @@ export const WB_TEXT_SIZES = [
   },
   {
     id: "base",
-    label: "Mediano",
+    label: "Medium",
     short: "M",
     fontSize: 15,
     lineHeight: 22,
@@ -67,7 +67,7 @@ export const WB_TEXT_SIZES = [
   },
   {
     id: "lg",
-    label: "Grande",
+    label: "Large",
     short: "L",
     fontSize: 18,
     lineHeight: 24,
@@ -76,7 +76,7 @@ export const WB_TEXT_SIZES = [
   },
   {
     id: "2xl",
-    label: "Extra grande",
+    label: "Extra large",
     short: "XL",
     fontSize: 24,
     lineHeight: 30,
@@ -85,7 +85,7 @@ export const WB_TEXT_SIZES = [
   },
   {
     id: "3xl",
-    label: "Enorme",
+    label: "Huge",
     short: "2XL",
     fontSize: 30,
     lineHeight: 36,

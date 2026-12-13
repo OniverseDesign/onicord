@@ -183,7 +183,7 @@ export default function GamesActivityTab({
 
                 {activeGame?.smallCover && (
                   <div className="absolute -bottom-1 -right-1 w-4 h-4 rounded-full overflow-hidden border border-onicord-base bg-onicord-surface shadow-sm flex items-center justify-center">
-                    <img src={activeGame.smallCover} alt="Sub-icon" className="w-full h-full object-cover" />
+                    <img src={activeGame.smallCover} alt="" className="w-full h-full object-cover" />
                   </div>
                 )}
               </div>

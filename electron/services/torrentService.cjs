@@ -179,7 +179,7 @@ class TorrentServiceFacade {
           });
         }
         if (!res.writableEnded) {
-          res.end(`Error en proxy torrent: ${err.message}`);
+          res.end(`Torrent proxy error: ${err.message}`);
         }
       });
 

@@ -39,7 +39,7 @@ export function highlightText(text, query) {
 
   return parts.map((part, i) =>
     matchSet.has(part.toLowerCase()) ? (
-      <mark key={i} className="bg-onicord-warning/35 text-white rounded px-0.5 font-bold">
+      <mark key={i} className="bg-onicord-warning/35 text-onicord-text rounded px-0.5 font-bold">
         {part}
       </mark>
     ) : (
@@ -381,7 +381,7 @@ export function parseInlineStyles(
         );
       case "bold":
         return (
-          <strong key={i} className="font-extrabold text-white select-text">
+          <strong key={i} className="font-extrabold text-onicord-text select-text">
             {parseInlineStyles(token.content, allUsers, searchQuery, roles, options)}
           </strong>
         );

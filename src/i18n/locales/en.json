@@ -370,7 +370,8 @@
       "repeatMode": "Repeat mode",
       "statusPlaying": "PLAY",
       "statusPaused": "PAUSED",
-      "statusIdle": "IDLE"
+      "statusIdle": "IDLE",
+      "statusLoading": "LOADING"
     },
     "gaming": {
       "title": "Activity",
@@ -982,6 +983,7 @@
     "memberJoinedText": "{{name}} has joined the server."
   },
   "chat": {
+    "p2pWebhook": "P2P Webhook",
     "newMember": "New Member",
     "welcomeBadge": "Welcome",
     "defaultWelcomeMessage": "Welcome {user} to {server}! 🎉",
@@ -1162,6 +1164,8 @@
     "threadShort": "Thread"
   },
   "voice": {
+    "audioTrackLang": "Audio {{lang}}",
+    "audioTrackIndex": "Audio Track {{index}}",
     "screenOf": "{{name}}'s Screen",
     "viewChat": "View Chat",
     "pipMode": "Floating Window",
@@ -2011,10 +2015,10 @@
       "desc": "Sends a Messenger nudge to the room."
     },
     "play": {
-      "desc": "Clears queue and plays a song immediately. Usage: /play [Link]"
+      "desc": "Clears queue and plays a song immediately. Usage: /play [Link or search]"
     },
     "add": {
-      "desc": "Queues a song to playlist. Usage: /add [Link]"
+      "desc": "Queues a song to playlist. Usage: /add [Link or search]"
     },
     "stop": {
       "desc": "Stops music completely."
@@ -2027,7 +2031,11 @@
     },
     "skip": {
       "desc": "Skips to next song."
-    }
+    },
+    "helpHeader": "Available Onicord Commands:",
+    "pingResponse": "🏓 **Pong!** Current latency is **{{ms}}ms**.",
+    "ttsUsage": "⚠️ **Usage:** `/tts [message]`",
+    "bzzUsage": "⚠️ **Usage:** `/bzz @everyone` or `/bzz @user`."
   },
   "keybindings": {
     "description": "Configure key combinations to execute quick actions across the app.",
@@ -2388,7 +2396,20 @@
     "playingInServer": "Music in room",
     "joinPromptText": "Do you want to join the music playback in the server?",
     "stopForAll": "Stop music for everyone",
-    "leaveListening": "Leave listening"
+    "leaveListening": "Leave listening",
+    "loadingTrack": "Loading track...",
+    "errors": {
+      "title": "Music Player",
+      "joinVoiceFirst": "Join a voice channel to play music.",
+      "drmProtected": "This track is DRM-protected (e.g., SoundCloud Go+) and cannot be played.",
+      "unavailable": "This track is private, removed, or unavailable.",
+      "geoBlocked": "This track is blocked in your region.",
+      "youtubeBlocked": "YouTube requested verification and blocked playback.",
+      "timeout": "Track extraction timed out. Please try again.",
+      "generic": "Could not load this track.",
+      "playlistSkipped": "{{count}} unavailable track(s) in the playlist were skipped.",
+      "playlistSkippedDrm": "{{count}} track(s) in the playlist were skipped (DRM-protected or unavailable)."
+    }
   },
   "changelog": {
     "title": "Release Notes",
@@ -2428,6 +2449,29 @@
     "emptyText": "Empty text",
     "dragToRotate": "Drag to rotate (Shift: 45° steps)",
     "dragToRound": "Drag to round corners",
-    "dragToConnect": "Drag to connect"
+    "dragToConnect": "Drag to connect",
+    "shapesHeading": "Shapes",
+    "connectorsHeading": "Connectors",
+    "shapes": {
+      "rect": "Rectangle",
+      "circle": "Circle",
+      "diamond": "Diamond",
+      "triangle": "Triangle",
+      "pill": "Pill",
+      "cylinder": "Database"
+    },
+    "connectors": {
+      "arrow": "Straight arrow",
+      "line": "Straight line",
+      "elbow": "Elbow connector"
+    },
+    "textSizes": {
+      "xs": "Extra small",
+      "sm": "Small",
+      "base": "Medium",
+      "lg": "Large",
+      "2xl": "Extra large",
+      "3xl": "Huge"
+    }
   }
 }

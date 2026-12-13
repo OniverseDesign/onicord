@@ -110,7 +110,7 @@ const PdfPageItem = memo(function PdfPageItem({
 
   if (pageError) {
     return (
-      <div className="flex items-center justify-center bg-black/40 text-xs text-onicord-danger p-4 rounded-lg min-h-[300px] w-full">
+      <div className="flex items-center justify-center bg-onicord-scrim text-xs text-onicord-danger p-4 rounded-lg min-h-[300px] w-full">
         Error al renderizar página {pageNum}
       </div>
     );

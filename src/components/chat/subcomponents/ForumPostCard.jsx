@@ -442,7 +442,7 @@ const ForumPostCard = memo(
               className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border text-xs font-semibold transition-all cursor-pointer active:scale-95 ${
                 threadRepliesCount > 0
                   ? "bg-onicord-accent/15 text-onicord-accent border-onicord-accent/30 hover:bg-onicord-accent/25"
-                  : "bg-onicord-base/60 hover:bg-onicord-hover border-onicord-border hover:border-onicord-border-strong text-onicord-muted hover:text-white"
+                  : "bg-onicord-base/60 hover:bg-onicord-hover border-onicord-border hover:border-onicord-border-strong text-onicord-muted hover:text-onicord-text"
               }`}
               title={t("chat.replyInThread", "Responder en hilo")}
             >

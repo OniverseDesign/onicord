@@ -165,7 +165,7 @@ export default function ActivityInviteCard({
                 <button
                   type="button"
                   onClick={handleCopyCode}
-                  className="p-0.5 rounded hover:bg-onicord-hover text-onicord-muted hover:text-white transition-all cursor-pointer flex items-center justify-center"
+                  className="p-0.5 rounded hover:bg-onicord-hover text-onicord-muted hover:text-onicord-text transition-all cursor-pointer flex items-center justify-center"
                   title={copied ? t("activityInvite.copied", "Copiado") : t("activityInvite.copyCode", "Copiar código")}
                 >
                   <MaterialIcon

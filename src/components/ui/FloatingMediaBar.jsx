@@ -265,7 +265,7 @@ FloatingMediaBar.Volume = function FloatingVolume({
         value={isMuted ? 0 : volume}
         onChange={(e) => onVolumeChange && onVolumeChange(Number(e.target.value))}
         className={cn(
-          "w-16 h-1.5 bg-black/40 rounded-full appearance-none cursor-pointer accent-onicord-accent",
+          "w-16 h-1.5 bg-onicord-scrim rounded-full appearance-none cursor-pointer accent-onicord-accent",
           sliderClassName
         )}
         style={sliderStyle}
@@ -300,7 +300,7 @@ FloatingMediaBar.Timeline = function FloatingTimeline({
         onChange={(e) => onSeekChange && onSeekChange(Number(e.target.value))}
         onMouseUp={(e) => onSeekEnd && onSeekEnd(Number(e.target.value))}
         onTouchEnd={(e) => onSeekEnd && onSeekEnd(Number(e.target.value))}
-        className="w-20 @[480px]:w-36 h-1.5 bg-black/40 rounded-full appearance-none cursor-pointer accent-onicord-accent hover:h-2 transition-all"
+        className="w-20 @[480px]:w-36 h-1.5 bg-onicord-scrim rounded-full appearance-none cursor-pointer accent-onicord-accent hover:h-2 transition-all"
       />
       <span className="text-xs font-mono text-onicord-subtext tabular-nums shrink-0 select-none">
         {format(currentTime)} / {format(duration)}

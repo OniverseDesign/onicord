@@ -422,7 +422,7 @@ export default function DiscoverView({
               <button
                 type="button"
                 onClick={() => setSearchQuery("")}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-onicord-muted hover:text-white transition cursor-pointer p-0.5"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-onicord-muted hover:text-onicord-text transition cursor-pointer p-0.5"
               >
                 <MaterialIcon name="close" size={14} />
               </button>
@@ -548,7 +548,7 @@ export default function DiscoverView({
 
       {/* 3. Knocking Request Modal (Access request dialog) */}
       {knockingServer && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 onicord-animate-fade-in">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-onicord-scrim-heavy backdrop-blur-sm p-4 onicord-animate-fade-in">
           <div className="w-full max-w-md rounded-onicord-outer-p4 bg-onicord-surface border border-onicord-island shadow-2xl overflow-hidden onicord-animate-modal-in">
             <div className="p-6">
               <div className="flex items-center gap-3">

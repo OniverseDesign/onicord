@@ -7,12 +7,10 @@ import ContextMenu from "../ui/ContextMenu";
 const DeleteServerModal = lazy(() => import("../modals/DeleteServerModal"));
 import ConfirmDialogModal from "../modals/ConfirmDialogModal";
 const ServerSettingsModal = lazy(() => import("../modals/ServerSettingsModal"));
-const HomeDashboard = lazy(() => import("../dashboard/HomeDashboard"));
 const HomeDashboardV2 = lazy(() => import("../dashboard-v2/HomeDashboardV2"));
 const AppSettingsModal = lazy(() => import("../modals/AppSettingsModal"));
 const DiscoverView = lazy(() => import("../discover/DiscoverView"));
 import MaterialIcon from "../icons/MaterialIcon";
-import { CONFIG_ISLAS, STORAGE_KEY, getCombinedConfigs } from "../dashboard/dashboardConfig";
 import { useUnreadTracker } from "../../hooks/useUnreadTracker";
 import { useAfkTracker } from "../../hooks/useAfkTracker";
 import { notificationManager } from "../../lib/notificationManager";
@@ -44,32 +42,12 @@ export default function HomeView({
   const [appSettingsInitialServerScope, setAppSettingsInitialServerScope] = useState(null);
   const [activeChannelId, setActiveChannelId] = useState(null);
   const [evictionModal, setEvictionModal] = useState(null);
-  const [devDashboardVersion, setDevDashboardVersion] = useState(() => {
-    if (!import.meta.env.DEV) return "v2";
-    try {
-      return localStorage.getItem("onicord_dev_dashboard_version") || "v2";
-    } catch {
-      return "v2";
-    }
-  });
+  const [bentoResetKey, setBentoResetKey] = useState(0);
 
   useEffect(() => {
-    if (!import.meta.env.DEV) return;
-    const handleSwitch = (e) => {
-      const next = e?.detail?.version || localStorage.getItem("onicord_dev_dashboard_version") || "v2";
-      setDevDashboardVersion(next);
-    };
-    const handleStorage = (e) => {
-      if (e.key === "onicord_dev_dashboard_version") {
-        setDevDashboardVersion(e.newValue || "v2");
-      }
-    };
-    window.addEventListener("onicord:dev-dashboard-changed", handleSwitch);
-    window.addEventListener("storage", handleStorage);
-    return () => {
-      window.removeEventListener("onicord:dev-dashboard-changed", handleSwitch);
-      window.removeEventListener("storage", handleStorage);
-    };
+    const handleBentoReset = () => setBentoResetKey((k) => k + 1);
+    window.addEventListener("onicord:bento-v2-reset", handleBentoReset);
+    return () => window.removeEventListener("onicord:bento-v2-reset", handleBentoReset);
   }, []);
 
   const handleOpenAppSettings = useCallback((section = "general", context = null) => {
@@ -422,81 +400,6 @@ export default function HomeView({
   const { getServerUnreadCount, getChannelUnreadCount, markChannelAsRead, markServerAsRead } =
     useUnreadTracker(activeServer?.roomCode, activeChannelId, profile, servers);
 
-  const [islas, setIslas] = useState(() => {
-    const baseGeometrias = getCombinedConfigs().reduce((acc, curr) => {
-      acc[curr.id] = { ...curr.defaultGeo };
-      return acc;
-    }, {});
-
-    const celdasSeTocan = (g1, g2) => {
-      return (
-        g1.x < g2.x + g2.w &&
-        g1.x + g1.w > g2.x &&
-        g1.y < g2.y + g2.h &&
-        g1.y + g1.h > g2.y
-      );
-    };
-
-    const reubicarEnEspacioVacio = (targetGeo, elLayout) => {
-      for (let y = 1; y <= 6; y++) {
-        for (let x = 1; x <= 12; x++) {
-          if (x + targetGeo.w - 1 <= 12 && y + targetGeo.h - 1 <= 6) {
-            const espacioOcupado = Object.values(elLayout).some(
-              (o) =>
-                x < o.x + o.w &&
-                x + o.w > o.x &&
-                y < o.y + o.h &&
-                y + o.h > o.y,
-            );
-            if (!espacioOcupado)
-              return { x, y, w: targetGeo.w, h: targetGeo.h };
-          }
-        }
-      }
-      return {
-        x: 1,
-        y: 1,
-        w: Math.min(2, targetGeo.w),
-        h: Math.min(2, targetGeo.h),
-      };
-    };
-
-    const saved = localStorage.getItem(STORAGE_KEY);
-    if (saved) {
-      try {
-        const parsedSaved = JSON.parse(saved);
-        let layoutSaneado = {};
-
-        Object.keys(parsedSaved).forEach((key) => {
-          const meta = getCombinedConfigs().find((m) => m.id === key) || (key.includes(":") ? { id: key, defaultGeo: { x: 1, y: 1, w: 2, h: 2 } } : null);
-          if (!meta) return;
-
-          let geoPropuesta = {
-            x: Math.round(parsedSaved[key].x),
-            y: Math.round(parsedSaved[key].y),
-            w: Math.round(parsedSaved[key].w),
-            h: Math.round(parsedSaved[key].h),
-          };
-
-          const choca = Object.keys(layoutSaneado).some((yaAceptadoKey) =>
-            celdasSeTocan(geoPropuesta, layoutSaneado[yaAceptadoKey]),
-          );
-
-          if (choca)
-            geoPropuesta = reubicarEnEspacioVacio(geoPropuesta, layoutSaneado);
-
-          layoutSaneado[key] = geoPropuesta;
-        });
-
-        return layoutSaneado;
-      } catch (e) {
-        console.error("[Onicord] Error procesando JSON del Bento:", e);
-      }
-    }
-
-    return baseGeometrias;
-  });
-
   const [currentConnectedServerId, setCurrentConnectedServerId] = useState(
     activeServer ? activeServer.id : null,
   );
@@ -838,31 +741,17 @@ export default function HomeView({
           }`}
         >
           <Suspense fallback={null}>
-            {!(import.meta.env.DEV && devDashboardVersion === "v1") ? (
-              <HomeDashboardV2
-                isActive={isHomeActive}
-                profile={profile}
-                servers={servers}
-                peers={onlinePeers}
-                currentConnectedServerId={currentConnectedServerId}
-                onAddServer={() => setShowAddModal(true)}
-                musicState={sharedMusicState}
-                activeGame={activeGame}
-              />
-            ) : (
-              <HomeDashboard
-                isActive={isHomeActive}
-                profile={profile}
-                servers={servers}
-                peers={onlinePeers}
-                currentConnectedServerId={currentConnectedServerId}
-                onAddServer={() => setShowAddModal(true)}
-                islas={islas}
-                setIslas={setIslas}
-                musicState={sharedMusicState}
-                activeGame={activeGame}
-              />
-            )}
+            <HomeDashboardV2
+              key={bentoResetKey}
+              isActive={isHomeActive}
+              profile={profile}
+              servers={servers}
+              peers={onlinePeers}
+              currentConnectedServerId={currentConnectedServerId}
+              onAddServer={() => setShowAddModal(true)}
+              musicState={sharedMusicState}
+              activeGame={activeGame}
+            />
           </Suspense>
         </div>
 
@@ -891,8 +780,6 @@ export default function HomeView({
         <Suspense fallback={null}>
           <AppSettingsModal
             profile={profile}
-            currentLayout={islas}
-            onUpdateLayout={setIslas}
             onSaved={onProfileChange}
             onClose={() => setIsAppSettingsOpen(false)}
             servers={servers}

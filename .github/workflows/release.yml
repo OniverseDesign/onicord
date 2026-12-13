@@ -9,8 +9,27 @@ permissions:
   contents: write
 
 jobs:
+  validate:
+    name: Test & Localization Checks
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Run Unit Tests
+        run: npm test
+
+      - name: Check i18n Localization & Parity
+        run: npm run check:i18n
+
   build:
     name: Build & Publish (${{ matrix.os }})
+    needs: validate
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false

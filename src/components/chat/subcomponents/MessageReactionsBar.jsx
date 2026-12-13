@@ -86,7 +86,7 @@ export default function MessageReactionsBar({
               className={`onicord-reaction-badge inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-xs font-semibold border transition-all duration-fast cursor-pointer active:scale-95 hover:scale-105 ${
                 hasMyReaction
                   ? "bg-onicord-accent/20 text-onicord-accent border-onicord-accent/40"
-                  : "bg-onicord-tint/5 text-onicord-subtext border-onicord-border-strong hover:bg-onicord-hover hover:text-white"
+                  : "bg-onicord-tint/5 text-onicord-subtext border-onicord-border-strong hover:bg-onicord-hover hover:text-onicord-text"
               }`}
             >
               {customEmoji ? (
@@ -121,7 +121,7 @@ export default function MessageReactionsBar({
               setPickerTargetRect(e.currentTarget.getBoundingClientRect());
             }
           }}
-          className="inline-flex items-center justify-center w-7 h-[26px] rounded-xl bg-onicord-tint/5 border border-onicord-border-strong hover:bg-onicord-hover hover:border-onicord-border-strong text-onicord-muted hover:text-white transition-all duration-fast cursor-pointer active:scale-95"
+          className="inline-flex items-center justify-center w-7 h-[26px] rounded-xl bg-onicord-tint/5 border border-onicord-border-strong hover:bg-onicord-hover hover:border-onicord-border-strong text-onicord-muted hover:text-onicord-text transition-all duration-fast cursor-pointer active:scale-95"
         >
           <MaterialIcon name="add_reaction" size={15} />
         </button>

@@ -70,7 +70,7 @@ export function ChannelButton({
           active
             ? "h-5 opacity-100"
             : hasUnread
-              ? "h-2 opacity-100 bg-white group-hover:h-3.5"
+              ? "h-2 opacity-100 bg-onicord-text group-hover:h-3.5"
               : "h-0 opacity-0 group-hover:h-3.5 group-hover:opacity-100"
         }`}
       />
@@ -97,7 +97,7 @@ export function ChannelButton({
 
         {/* Unread badge */}
         {hasUnread && !active && (
-          <div className="bg-onicord-danger text-white text-2xs font-bold px-1.5 h-4 rounded-full flex items-center justify-center animate-scale-up">
+          <div className="bg-onicord-danger text-onicord-on-danger text-2xs font-bold px-1.5 h-4 rounded-full flex items-center justify-center animate-scale-up">
             {unreadCount > 99 ? "99+" : unreadCount}
           </div>
         )}
@@ -488,7 +488,7 @@ export default function ChannelsSidebar({
                         isAvatar
                       />
                     ) : (
-                      <div className="w-full h-full flex items-center justify-center bg-onicord-surface text-white font-bold text-base">
+                      <div className="w-full h-full flex items-center justify-center bg-onicord-surface text-onicord-text font-bold text-base">
                         {(server?.name || "??").slice(0, 2).toUpperCase()}
                       </div>
                     )}

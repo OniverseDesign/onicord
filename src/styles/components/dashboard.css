@@ -39,7 +39,7 @@
   }
 
   .onicord-rail-btn {
-    @apply flex h-12 w-12 items-center justify-center border border-onicord-island rounded-[24px] bg-onicord-surface transition-all duration-normal hover:rounded-[16px] hover:text-white cursor-pointer;
+    @apply flex h-12 w-12 items-center justify-center border border-onicord-island rounded-[24px] bg-onicord-surface transition-all duration-normal hover:rounded-[16px] hover:text-onicord-on-accent cursor-pointer;
   }
   .onicord-rail-btn-accent {
     @apply border-onicord-overlay text-onicord-accent hover:bg-onicord-accent;

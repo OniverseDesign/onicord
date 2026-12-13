@@ -356,7 +356,7 @@ class TorrentWorkerHost {
 
         let label = title;
         if (!label) {
-          label = lang ? `Audio (${lang.toUpperCase()})` : `Pista de Audio ${currentAudioIdx + 1}`;
+          label = lang ? `Audio (${lang.toUpperCase()})` : `Audio Track ${currentAudioIdx + 1}`;
         }
 
         audioTracks.push({
@@ -841,7 +841,7 @@ class TorrentWorkerHost {
           "Access-Control-Allow-Origin": "*",
         });
       }
-      res.end(`Error en motor torrent: ${err.message}`);
+      res.end(`Torrent engine error: ${err.message}`);
     }
   }
 

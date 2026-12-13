@@ -145,7 +145,7 @@ export default function RichPresenceCard({
             >
               <img
                 src={smallCover}
-                alt="Sub-icon"
+                alt=""
                 className="w-full h-full object-cover"
               />
             </div>

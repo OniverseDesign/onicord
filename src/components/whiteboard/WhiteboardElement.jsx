@@ -239,7 +239,7 @@ function WhiteboardImage({ el, autoDownload = true }) {
   }, [el.fileId, el.roomCode, el.fileName, el.fileSize, autoDownload]);
 
   return (
-    <div className="w-full h-full rounded-xl overflow-hidden bg-onicord-surface/60 border border-white/10 flex items-center justify-center relative">
+    <div className="w-full h-full rounded-xl overflow-hidden bg-onicord-surface/60 border border-onicord-border flex items-center justify-center relative">
       {src ? (
         <img
           src={src}
@@ -684,7 +684,7 @@ export default function WhiteboardElement({
                     onResizeStart(e, el, dir);
                   }}
                   className={cn(
-                    "absolute w-3 h-3 rounded-full bg-white border-2 border-sky-500 z-40",
+                    "absolute w-3 h-3 rounded-full bg-onicord-on-scrim border-2 border-onicord-info z-40",
                     posClass
                   )}
                 />
@@ -711,7 +711,7 @@ export default function WhiteboardElement({
               top: `${Math.min(el.h / 2 - 6, 8 + (el.style?.borderRadius ?? 0) * 0.55)}px`,
             }}
             title={t("whiteboard.dragToRound", "Arrastrar para redondear esquinas")}
-            className="absolute w-2.5 h-2.5 rounded-full bg-white border-2 border-sky-500 z-40 cursor-nwse-resize hover:scale-125 transition-transform"
+            className="absolute w-2.5 h-2.5 rounded-full bg-onicord-on-scrim border-2 border-onicord-info z-40 cursor-nwse-resize hover:scale-125 transition-transform"
           />
         )}
 

@@ -1,5 +1,6 @@
 const path = require("path");
 const { IdleWorkerPool } = require("../workers/workerRunner.cjs");
+const { tMain } = require("./i18nMain.cjs");
 
 const parserPool = new IdleWorkerPool("contentParserWorker.cjs", { idleTimeoutMs: 60_000 });
 
@@ -356,17 +357,17 @@ class OpenGraphService {
       try {
         urlObj = new URL(targetUrl);
       } catch {
-        return { success: false, error: "URL inválida" };
+        return { success: false, error: tMain("og.invalidUrl") };
       }
 
       if (urlObj.protocol !== "https:" && urlObj.protocol !== "http:") {
-        return { success: false, error: "Protocolo no permitido" };
+        return { success: false, error: tMain("og.protocolNotAllowed") };
       }
 
       const hostname = urlObj.hostname.toLowerCase();
       if (this.isPrivateOrBlockedHost(hostname)) {
         console.warn("⚠️ OpenGraph fetch bloqueado hacia host local o privado:", targetUrl);
-        return { success: false, error: "Hosts locales no permitidos" };
+        return { success: false, error: tMain("og.localHostsBlocked") };
       }
 
       const cached = this.ogCacheMap.get(targetUrl);
@@ -485,7 +486,7 @@ class OpenGraphService {
           const oeUrl = `https://www.youtube.com/oembed?url=${encodeURIComponent(`https://www.youtube.com/watch?v=${ytId}`)}&format=json`;
           const ytResp = await fetch(oeUrl, { signal: ytController.signal }).finally(() => clearTimeout(ytTimer));
 
-          let ytTitle = "Video de YouTube";
+          let ytTitle = tMain("og.youtubeVideo");
           let ytAuthor = null;
           let ytThumb = `https://i.ytimg.com/vi/${ytId}/hqdefault.jpg`;
 
@@ -537,7 +538,7 @@ class OpenGraphService {
             const embedUrl = embedMatch ? `https://open.spotify.com/embed/${embedMatch[1]}/${embedMatch[2]}` : null;
             const payloadResult = {
               title: this.decodeHtmlEntities(spotData.title || "Spotify"),
-              description: "Escuchar en Spotify",
+              description: tMain("og.listenOnSpotify"),
               image: spotData.thumbnail_url || null,
               video: null,
               audio: null,
@@ -574,7 +575,7 @@ class OpenGraphService {
             const isVert = gData.width && gData.height && gData.width / gData.height < 0.8;
             const payloadResult = {
               title: this.decodeHtmlEntities(gData.title || "GIPHY"),
-              description: "GIF de GIPHY",
+              description: tMain("og.giphyGif"),
               image: gData.url || null,
               video: null,
               audio: null,
@@ -663,7 +664,7 @@ class OpenGraphService {
                 ttTitle = this.decodeHtmlEntities(oembedData.title);
               }
               if (!ttDesc && typeof oembedData.author_name === "string" && oembedData.author_name.trim()) {
-                ttDesc = `@${this.decodeHtmlEntities(oembedData.author_name)} en TikTok`;
+                ttDesc = tMain("og.userOnTikTok", { user: this.decodeHtmlEntities(oembedData.author_name) });
               }
               if (!ttImage && typeof oembedData.thumbnail_url === "string" && oembedData.thumbnail_url.trim()) {
                 ttImage = oembedData.thumbnail_url;
@@ -683,7 +684,7 @@ class OpenGraphService {
               const finalObj = new URL(pageResult?.finalUrl || targetUrl);
               handle = finalObj.pathname.match(/\/@([^/]+)/)?.[1] || null;
             } catch {}
-            ttDesc = handle ? `@${handle} en TikTok` : "Ver en TikTok";
+            ttDesc = handle ? tMain("og.userOnTikTok", { user: handle }) : tMain("og.viewOnTikTok");
           }
 
           if (ttImage) {
@@ -692,7 +693,7 @@ class OpenGraphService {
 
           if (ttImage || embedUrl || ttTitle) {
             const payloadResult = {
-              title: ttTitle || "Video de TikTok",
+              title: ttTitle || tMain("og.tiktokVideo"),
               description: ttDesc,
               image: ttImage || null,
               video: null,
@@ -734,7 +735,7 @@ class OpenGraphService {
               if (rTitle && rTitle !== "Reddit" && rTitle !== "vxReddit") {
                 const payloadResult = {
                   title: rTitle,
-                  description: rDesc && rDesc !== "[deleted]" ? rDesc : "Ver publicación en Reddit",
+                  description: rDesc && rDesc !== "[deleted]" ? rDesc : tMain("og.viewOnReddit"),
                   image: rImg,
                   video: rVid,
                   audio: null,
@@ -766,8 +767,8 @@ class OpenGraphService {
             if (rResp.ok) {
               const rData = await rResp.json();
               const payloadResult = {
-                title: this.decodeHtmlEntities(rData.title || "Publicación de Reddit"),
-                description: rData.author_name ? `Publicado por u/${rData.author_name}` : "Reddit",
+                title: this.decodeHtmlEntities(rData.title || tMain("og.redditPost")),
+                description: rData.author_name ? tMain("og.postedByReddit", { author: rData.author_name }) : "Reddit",
                 image: rData.thumbnail_url || null,
                 video: null,
                 audio: null,
@@ -798,12 +799,12 @@ class OpenGraphService {
               let finalTitle = cTitle;
               if (!finalTitle || finalTitle === "Reddit" || finalTitle === urlObj.hostname) {
                 const subMatch = urlObj.pathname.match(/\/r\/([a-zA-Z0-9_]+)/i);
-                finalTitle = subMatch ? `r/${subMatch[1]}` : "Comunidad de Reddit";
+                finalTitle = subMatch ? `r/${subMatch[1]}` : tMain("og.redditCommunity");
               }
 
               const payloadResult = {
                 title: this.decodeHtmlEntities(finalTitle),
-                description: this.decodeHtmlEntities(cDesc || "Comunidad en Reddit • Haz clic para explorar."),
+                description: this.decodeHtmlEntities(cDesc || tMain("og.redditCommunityDesc")),
                 image: cImg || "https://www.redditstatic.com/shreddit/assets/favicon/192x192.png",
                 video: null,
                 audio: null,
@@ -869,7 +870,7 @@ class OpenGraphService {
               if (slug && isNaN(slug)) {
                 title = slug.replace(/-+/g, " ").replace(/\b\w/g, (l) => l.toUpperCase());
               } else {
-                title = "Pin de Pinterest";
+                title = tMain("og.pinterestPin");
               }
             }
 
@@ -877,7 +878,7 @@ class OpenGraphService {
 
             const payloadResult = {
               title: this.decodeHtmlEntities(title),
-              description: pinDesc && !pinDesc.toLowerCase().includes("pinterest") ? pinDesc : "Explorar en Pinterest",
+              description: pinDesc && !pinDesc.toLowerCase().includes("pinterest") ? pinDesc : tMain("og.exploreOnPinterest"),
               image: bestImg,
               video: null,
               audio: null,
@@ -951,7 +952,7 @@ class OpenGraphService {
       if (!fetchResult.ok || !fetchResult.html || isMlBlocked) {
         // Fallback for Mercado Libre if anti-bot blocked
         if (isMercadoLibre) {
-          let mlTitle = "Publicación en Mercado Libre";
+          let mlTitle = tMain("og.mercadoLibrePost");
           const matchB = urlObj.pathname.match(/\/([a-zA-Z0-9_-]+)\/p\/([A-Z0-9]+)/i);
           if (matchB) {
             mlTitle = matchB[1].replace(/-+/g, " ").replace(/\b\w/g, (l) => l.toUpperCase()).trim();

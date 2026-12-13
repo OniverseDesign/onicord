@@ -172,7 +172,7 @@ export default function ServerInviteCard({ roomCode, fullUrl, ip, port }) {
               className="w-full h-full object-cover"
             />
           ) : (
-            <div className="w-full h-full bg-gradient-to-br from-onicord-accent/40 via-onicord-surface to-onicord-dark flex items-center justify-center font-bold text-xl text-white">
+            <div className="w-full h-full bg-gradient-to-br from-onicord-accent/40 via-onicord-surface to-onicord-dark flex items-center justify-center font-bold text-xl text-onicord-on-accent">
               {initial}
             </div>
           )}

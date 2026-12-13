@@ -2,6 +2,7 @@ const fs = require("fs");
 const path = require("path");
 const { app } = require("electron");
 const { IdleWorkerPool } = require("../workers/workerRunner.cjs");
+const { tMain } = require("./i18nMain.cjs");
 
 const feedParserPool = new IdleWorkerPool("contentParserWorker.cjs", { idleTimeoutMs: 60_000 });
 
@@ -200,13 +201,13 @@ class FeedPollerService {
     try {
       const parsed = new URL(url.trim());
       if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
-        return { success: false, error: "Protocolo de URL no permitido (solo HTTP/HTTPS)" };
+        return { success: false, error: tMain("feed.protocolNotAllowed") };
       }
       if (openGraphService.isPrivateOrBlockedHost(parsed.hostname)) {
-        return { success: false, error: "Destino de red privada o loopback bloqueado" };
+        return { success: false, error: tMain("feed.privateHostBlocked") };
       }
     } catch {
-      return { success: false, error: "Formato de targetUrl inválido" };
+      return { success: false, error: tMain("feed.invalidUrlFormat") };
     }
 
     this._lastPolled.set(webhook.id, Date.now());
@@ -305,7 +306,7 @@ class FeedPollerService {
 
     // Construct rich Discord/Onicord OpenGraph style embed
     const embed = {
-      title: item.title ? item.title.slice(0, 200) : "Nueva publicación",
+      title: item.title ? item.title.slice(0, 200) : tMain("feed.newPost"),
       description: item.description ? item.description.slice(0, 450) + (item.description.length > 450 ? "..." : "") : "",
       url: item.link || webhook.targetUrl,
       color: 0xC89B3C, // LoL Hextech Gold / Ambient Accent

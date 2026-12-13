@@ -403,7 +403,7 @@ export default function ThemeManagerTab({ profile }) {
 
                 {/* Message 2 (Second author: Alex) */}
                 <div className="flex items-start gap-3 pt-1">
-                  <div className="w-10 h-10 rounded-full shrink-0 bg-[#8c74bd] text-white shadow-sm flex items-center justify-center font-bold text-base">
+                  <div className="w-10 h-10 rounded-full shrink-0 bg-[#8c74bd] text-onicord-on-scrim shadow-sm flex items-center justify-center font-bold text-base">
                     A
                   </div>
 

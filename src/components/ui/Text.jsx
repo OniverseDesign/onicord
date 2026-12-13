@@ -21,7 +21,7 @@ const COLOR_CLASSES = {
   accent: "text-onicord-accent",
   danger: "text-onicord-danger",
   success: "text-onicord-success",
-  white: "text-white",
+  white: "text-onicord-on-scrim",
   dark: "text-onicord-dark",
 };
 

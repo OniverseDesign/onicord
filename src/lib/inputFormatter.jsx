@@ -534,7 +534,7 @@ export function renderHTMLForInput(text, allUsers) {
       .map((token) => {
         switch (token.type) {
           case "code":
-            return `<span class="bg-black/35 border border-onicord-border-strong rounded px-1 text-sm text-onicord-accent font-semibold mx-0.5"><span class="opacity-30">\`</span>${escapeHTML(token.content)}<span class="opacity-30">\`</span></span>`;
+            return `<span class="bg-onicord-scrim-soft border border-onicord-border-strong rounded px-1 text-sm text-onicord-accent font-semibold mx-0.5"><span class="opacity-30">\`</span>${escapeHTML(token.content)}<span class="opacity-30">\`</span></span>`;
           case "custom_emoji": {
             const local = getCustomEmojiById(token.id);
             const src = local?.localPath ? getMediaUrl(local.localPath) : null;
@@ -544,9 +544,9 @@ export function renderHTMLForInput(text, allUsers) {
             return `<span contenteditable="false" data-emoji-token="${escapeAttr(token.raw)}" class="inline-flex items-center px-1 py-0.5 mx-0.5 rounded bg-onicord-accent/15 border border-onicord-accent/30 text-onicord-accent font-mono text-xs align-baseline select-none">:${escapeHTML(token.shortcode)}:</span>`;
           }
           case "bold_italic":
-            return `<span class="font-bold italic text-white underline decoration-onicord-accent/40 decoration-1 underline-offset-2"><span class="opacity-30">***</span>${escapeHTML(token.content)}<span class="opacity-30">***</span></span>`;
+            return `<span class="font-bold italic text-onicord-text underline decoration-onicord-accent/40 decoration-1 underline-offset-2"><span class="opacity-30">***</span>${escapeHTML(token.content)}<span class="opacity-30">***</span></span>`;
           case "bold":
-            return `<span class="font-bold text-white underline decoration-onicord-accent/40 decoration-1 underline-offset-2"><span class="opacity-30">**</span>${renderTokens([{ type: "text", content: token.content }])}<span class="opacity-30">**</span></span>`;
+            return `<span class="font-bold text-onicord-text underline decoration-onicord-accent/40 decoration-1 underline-offset-2"><span class="opacity-30">**</span>${renderTokens([{ type: "text", content: token.content }])}<span class="opacity-30">**</span></span>`;
           case "italic":
             return `<span class="italic text-onicord-accent"><span class="opacity-30">*</span>${escapeHTML(token.content)}<span class="opacity-30">*</span></span>`;
           case "strike":

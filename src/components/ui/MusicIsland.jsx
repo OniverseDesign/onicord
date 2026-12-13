@@ -2,9 +2,11 @@ import { useState, useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import MaterialIcon from "../icons/MaterialIcon";
 import MusicProgressBar from "./MusicProgressBar";
+import { useMusicPlaybackStore } from "../../stores/useMusicPlaybackStore";
 
 export default function MusicIsland({ musicState }) {
   const { t } = useTranslation();
+  const isLoadingTrack = useMusicPlaybackStore((s) => s.isLoadingTrack);
   if (!musicState) return null;
 
   const {
@@ -28,7 +30,9 @@ export default function MusicIsland({ musicState }) {
     skipTrack,
     stopTrack,
     playTrackNow,
+    playFromQueue,
     enqueueTrack,
+    seekTo,
     toggleRepeat: contextToggleRepeat,
     setRepeatMode,
   } = musicState;
@@ -92,7 +96,14 @@ export default function MusicIsland({ musicState }) {
     }
   };
 
-  const handlePlayTrack = (track) => {
+  const handlePlayTrack = (track, index) => {
+    if (activeTab === "queue") {
+      if (canManageMusic) {
+        playFromQueue?.(index, track);
+      }
+      return;
+    }
+
     const url =
       track.originalUrl ||
       (track.source?.toLowerCase().includes("soundcloud")
@@ -204,11 +215,15 @@ export default function MusicIsland({ musicState }) {
                     {displayTrack?.title}
                   </h2>
                   <p className="text-xs text-onicord-accent font-medium truncate mt-0.5 opacity-90">
-                    {displayTrack?.author}
+                    {isLoadingTrack ? t("music.loadingTrack", "Cargando pista...") : displayTrack?.author}
                   </p>
                 </div>
 
-                <MusicProgressBar durationLabel={displayTrack?.duration || "0:00"} />
+                <MusicProgressBar
+                  durationLabel={displayTrack?.duration || "0:00"}
+                  onSeek={seekTo}
+                  canSeek={canManageMusic}
+                />
               </div>
         </div>
 
@@ -374,7 +389,7 @@ export default function MusicIsland({ musicState }) {
                     setDraggedIdx(null);
                   }}
                   onDragEnd={() => setDraggedIdx(null)}
-                  onClick={() => handlePlayTrack(track)}
+                  onClick={() => handlePlayTrack(track, i)}
                   className={`flex items-center justify-between group px-1 rounded-lg hover:bg-onicord-tint/[0.02] py-1 transition-colors relative cursor-pointer select-none ${draggedIdx === i ? "opacity-30 border border-dashed border-onicord-accent" : ""}`}
                 >
                   <div className="flex items-center gap-3 min-w-0 flex-1">

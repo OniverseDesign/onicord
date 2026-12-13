@@ -53,7 +53,7 @@ export function UserAvatar({
           isAvatar={true}
         />
       ) : (
-        <span className="flex h-full w-full items-center justify-center font-semibold text-white">
+        <span className="flex h-full w-full items-center justify-center font-semibold text-onicord-on-accent">
           {initial}
         </span>
       )}
@@ -233,9 +233,9 @@ export default function UserListItem({
           className="absolute inset-0 rounded-[inherit] overflow-hidden pointer-events-none z-0 opacity-80 group-hover:opacity-100 transition-opacity duration-normal"
           style={{
             maskImage:
-              "linear-gradient(to left, rgba(0,0,0,0.88) 0%, rgba(0,0,0,0.55) 24%, rgba(0,0,0,0.16) 44%, rgba(0,0,0,0) 60%)",
+              "linear-gradient(to left, rgb(0 0 0 / 0.88) 0%, rgb(0 0 0 / 0.55) 24%, rgb(0 0 0 / 0.16) 44%, rgb(0 0 0 / 0) 60%)",
             WebkitMaskImage:
-              "linear-gradient(to left, rgba(0,0,0,0.88) 0%, rgba(0,0,0,0.55) 24%, rgba(0,0,0,0.16) 44%, rgba(0,0,0,0) 60%)",
+              "linear-gradient(to left, rgb(0 0 0 / 0.88) 0%, rgb(0 0 0 / 0.55) 24%, rgb(0 0 0 / 0.16) 44%, rgb(0 0 0 / 0) 60%)",
           }}
         >
           <SmartAnimatedImage

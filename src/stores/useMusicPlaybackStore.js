@@ -16,6 +16,12 @@ export const useMusicPlaybackStore = create((set) => ({
   currentTimeFormatted: "0:00",
   durationSec: 0,
   progressPercent: 0,
+  isLoadingTrack: false,
+
+  setLoadingTrack: (loading) => {
+    const next = Boolean(loading);
+    set((state) => (state.isLoadingTrack === next ? state : { isLoadingTrack: next }));
+  },
 
   setPlaybackProgress: (currentSec, durationSec) => {
     const safeCur = Number.isFinite(currentSec) && currentSec >= 0 ? currentSec : 0;

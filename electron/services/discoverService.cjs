@@ -4,6 +4,7 @@ const path = require("path");
 const crypto = require("crypto");
 const { StringDecoder } = require("string_decoder");
 const serverService = require("./serverService.cjs");
+const { tMain } = require("./i18nMain.cjs");
 
 // =========================================================================
 // SECURITY LIMITS & CONSTANTS
@@ -606,7 +607,7 @@ class DiscoverService {
   async unannounceServer(roomCode, options = {}) {
     const code = sanitizeString(roomCode || "", LIMITS.roomCode).toUpperCase();
     if (!code || !/^[A-Z0-9_\-]+$/.test(code)) {
-      return { success: false, error: "Código inválido" };
+      return { success: false, error: tMain("discover.invalidCode") };
     }
 
     const existing = this.discoveredServers.get(code) || null;
@@ -1039,17 +1040,17 @@ class DiscoverService {
   }
 
   async sendKnockRequest(payload) {
-    if (!payload?.roomCode) return { success: false, error: "Falta roomCode" };
+    if (!payload?.roomCode) return { success: false, error: tMain("discover.missingRoomCode") };
 
     const targetCode = sanitizeString(payload.roomCode, LIMITS.roomCode).toUpperCase();
-    if (!targetCode) return { success: false, error: "Código inválido" };
+    if (!targetCode) return { success: false, error: tMain("discover.invalidCode") };
 
     const sanitizedPayload = {
       type: "KNOCK_REQUEST",
       roomCode: targetCode,
       applicant: {
         id: sanitizeString(payload.applicant?.id, 64),
-        nickname: sanitizeString(payload.applicant?.nickname || payload.applicant?.username, LIMITS.applicantName, "Usuario P2P"),
+        nickname: sanitizeString(payload.applicant?.nickname || payload.applicant?.username, LIMITS.applicantName, tMain("discover.defaultApplicant")),
         avatar: sanitizeImage(payload.applicant?.avatar),
       },
       message: sanitizeString(payload.message, LIMITS.knockMessage, null),
@@ -1057,7 +1058,7 @@ class DiscoverService {
     };
 
     if (!sanitizedPayload.applicant.id) {
-      return { success: false, error: "Identidad de usuario inválida" };
+      return { success: false, error: tMain("discover.invalidUserIdentity") };
     }
 
     this._prunePendingOutgoingKnocks();
@@ -1106,8 +1107,8 @@ class DiscoverService {
       console.error("[DiscoverService] Error auto-joining approved server:", joinErr.message);
     }
     global.mainWindow?.webContents.send("plugins:show-toast", {
-      title: "¡Solicitud Aprobada!",
-      message: `Tu solicitud para unirte a "${serverName}" ha sido aprobada.`,
+      title: tMain("discover.knockApprovedTitle"),
+      message: tMain("discover.knockApprovedMsg", { server: serverName }),
       type: "success",
     });
     global.mainWindow?.webContents.send("discover:knock-status-changed", {
@@ -1147,15 +1148,15 @@ class DiscoverService {
 
   async handleIncomingKnock(payload) {
     const targetCode = sanitizeString(payload.roomCode || "", LIMITS.roomCode).toUpperCase();
-    if (!targetCode) return { success: false, error: "Código inválido" };
+    if (!targetCode) return { success: false, error: tMain("discover.invalidCode") };
 
     const applicantId = sanitizeString(payload.applicant?.id, 64);
-    if (!applicantId) return { success: false, error: "ID inválido" };
+    if (!applicantId) return { success: false, error: tMain("discover.invalidId") };
 
     try {
       const store = serverService.getServerStore();
       const server = await store.getServerByRoomCode(targetCode);
-      if (!server) return { success: false, error: "Servidor no encontrado" };
+      if (!server) return { success: false, error: tMain("discover.serverNotFound") };
 
       // Verify that the local user is the server owner or has admin / manage_server permissions
       const profileService = require("./profileService.cjs");
@@ -1201,7 +1202,7 @@ class DiscoverService {
       }
 
       if (!isOwner && !hasAdminOrManagePerm) {
-        return { success: false, ignored: true, error: "Sin permisos de administrador" };
+        return { success: false, ignored: true, error: tMain("discover.noAdminPerms") };
       }
 
       // Rate-limiting check: Prevent flooding from same applicant
@@ -1209,7 +1210,7 @@ class DiscoverService {
       const lastKnock = this.knockRateLimits.get(applicantId) || 0;
       if (now - lastKnock < KNOCK_RATE_LIMIT_MS) {
         console.warn(`[DiscoverService] Rate-limit activo: knock bloqueado para ${applicantId}`);
-        return { success: false, error: "Espera un momento antes de volver a solicitar." };
+        return { success: false, error: tMain("discover.rateLimited") };
       }
       this.knockRateLimits.set(applicantId, now);
 
@@ -1224,17 +1225,17 @@ class DiscoverService {
       // Queue Cap Check: Prevent disk exhaustion DoS
       if (existingRequests.length >= MAX_PENDING_REQUESTS_PER_SERVER) {
         console.warn(`[DiscoverService] Servidor ${targetCode} tiene la cola de solicitudes llena (${MAX_PENDING_REQUESTS_PER_SERVER}).`);
-        return { success: false, error: "La lista de solicitudes de este servidor está llena." };
+        return { success: false, error: tMain("discover.queueFull") };
       }
 
       const alreadyPending = existingRequests.some((r) => r.applicant?.id === applicantId);
       if (alreadyPending) {
-        return { success: true, message: "Solicitud ya pendiente." };
+        return { success: true, message: tMain("discover.alreadyPending") };
       }
 
       const sanitizedApplicant = {
         id: applicantId,
-        nickname: sanitizeString(payload.applicant?.nickname || payload.applicant?.username, LIMITS.applicantName, "Usuario P2P"),
+        nickname: sanitizeString(payload.applicant?.nickname || payload.applicant?.username, LIMITS.applicantName, tMain("discover.defaultApplicant")),
         avatar: sanitizeImage(payload.applicant?.avatar),
       };
 
@@ -1286,12 +1287,12 @@ class DiscoverService {
   async approveKnock(roomCode, applicant) {
     const targetCode = sanitizeString(roomCode, LIMITS.roomCode).toUpperCase();
     const applicantId = sanitizeString(applicant?.id, 64);
-    if (!targetCode || !applicantId) return { success: false, error: "Datos inválidos" };
+    if (!targetCode || !applicantId) return { success: false, error: tMain("discover.invalidData") };
 
     try {
       const store = serverService.getServerStore();
       const server = await store.getServerByRoomCode(targetCode);
-      if (!server) return { success: false, error: "Servidor no encontrado" };
+      if (!server) return { success: false, error: tMain("discover.serverNotFound") };
 
       const conf = server.discoverConfig || {};
       const currentPending = Array.isArray(conf.pendingRequests) ? conf.pendingRequests : [];
@@ -1301,7 +1302,7 @@ class DiscoverService {
       const savedMembers = { ...(server.savedMembers || {}) };
       savedMembers[applicantId] = {
         id: applicantId,
-        nickname: sanitizeString(applicant.nickname || applicant.username, LIMITS.applicantName, "Miembro"),
+        nickname: sanitizeString(applicant.nickname || applicant.username, LIMITS.applicantName, tMain("discover.memberFallback")),
         avatar: sanitizeImage(applicant.avatar),
         joinedAt: Date.now(),
       };
@@ -1339,12 +1340,12 @@ class DiscoverService {
   async rejectKnock(roomCode, applicant) {
     const targetCode = sanitizeString(roomCode, LIMITS.roomCode).toUpperCase();
     const applicantId = sanitizeString(applicant?.id, 64);
-    if (!targetCode || !applicantId) return { success: false, error: "Datos inválidos" };
+    if (!targetCode || !applicantId) return { success: false, error: tMain("discover.invalidData") };
 
     try {
       const store = serverService.getServerStore();
       const server = await store.getServerByRoomCode(targetCode);
-      if (!server) return { success: false, error: "Servidor no encontrado" };
+      if (!server) return { success: false, error: tMain("discover.serverNotFound") };
 
       const conf = server.discoverConfig || {};
       const currentPending = Array.isArray(conf.pendingRequests) ? conf.pendingRequests : [];

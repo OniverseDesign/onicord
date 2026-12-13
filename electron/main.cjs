@@ -13,6 +13,7 @@ const {
 } = require("electron");
 const path = require("path");
 const fs = require("fs");
+const { Readable } = require("stream");
 const { pathToFileURL } = require("url");
 const diagService = require("./services/diagService.cjs");
 
@@ -105,6 +106,8 @@ const {
   setMainWindow: setGameScannerMainWindow,
 } = require("./gameScanner.cjs");
 const profileService = require("./services/profileService.cjs");
+const { tMain } = require("./services/i18nMain.cjs");
+const { parseByteRange } = require("./services/mediaRangeParser.cjs");
 const binManagerService = require("./services/binManagerService.cjs");
 const ytdlpService = require("./services/ytdlpService.cjs");
 const updateService = require("./services/updateService.cjs");
@@ -335,7 +338,7 @@ function enterHeadlessNodeMode() {
     torrentService.destroyAll?.();
   } catch (_) {}
   if (tray) {
-    tray.setToolTip("Onicord (Modo Nodo)");
+    tray.setToolTip(tMain("tray.nodeModeTooltip"));
     updateTrayMenu();
   }
 }
@@ -436,19 +439,21 @@ function buildTrayContextMenu() {
   const isVisible = hasWindow && win.isVisible();
   const isHeadless = Boolean(global.isHeadlessMode);
   const currentStatus = profileService.activeProfile?.status || "online";
-  const statusLabel = TRAY_STATUS_LABELS[currentStatus] || "Conectado";
+  const statusLabel = tMain(`tray.status.${currentStatus}`);
   const localVoice = global.roomManager?.voiceService?.localVoice;
   const inVoice = Boolean(localVoice?.channelId);
 
   const template = [
     {
-      label: isHeadless ? `Onicord (Modo Nodo) — ${statusLabel}` : `Onicord — ${statusLabel}`,
+      label: isHeadless
+        ? tMain("tray.headerNode", { status: statusLabel })
+        : tMain("tray.headerNormal", { status: statusLabel }),
       enabled: false,
     },
     { type: "separator" },
     isVisible
       ? {
-          label: "Ocultar en bandeja",
+          label: tMain("tray.hideToTray"),
           click: () => {
             if (global.mainWindow && !global.mainWindow.isDestroyed()) {
               global.mainWindow.hide();
@@ -457,11 +462,11 @@ function buildTrayContextMenu() {
           },
         }
       : {
-          label: "Mostrar Onicord",
+          label: tMain("tray.showApp"),
           click: () => restoreOrCreateWindow(),
         },
     {
-      label: isHeadless ? "Modo Nodo activo" : "Entrar en Modo Nodo",
+      label: isHeadless ? tMain("tray.nodeActive") : tMain("tray.enterNodeMode"),
       enabled: !isHeadless,
       click: () => {
         if (global.isHeadlessMode) return;
@@ -478,7 +483,7 @@ function buildTrayContextMenu() {
     template.push(
       { type: "separator" },
       {
-        label: "Silenciar micrófono",
+        label: tMain("tray.muteMic"),
         type: "checkbox",
         checked: Boolean(localVoice.muted),
         click: () => {
@@ -487,7 +492,7 @@ function buildTrayContextMenu() {
         },
       },
       {
-        label: "Ensordecer audio",
+        label: tMain("tray.deafenAudio"),
         type: "checkbox",
         checked: Boolean(localVoice.deafened),
         click: () => {
@@ -496,7 +501,7 @@ function buildTrayContextMenu() {
         },
       },
       {
-        label: "Desconectar de voz",
+        label: tMain("tray.leaveVoice"),
         click: () => {
           const sent = sendActionToRenderer("voice:leave-channel");
           if (!sent) {
@@ -511,28 +516,28 @@ function buildTrayContextMenu() {
   template.push(
     { type: "separator" },
     {
-      label: "Estado",
+      label: tMain("tray.statusMenu"),
       submenu: [
         {
-          label: "Conectado",
+          label: tMain("tray.status.online"),
           type: "radio",
           checked: currentStatus === "online",
           click: () => setUserStatusFromTray("online"),
         },
         {
-          label: "Ausente",
+          label: tMain("tray.status.idle"),
           type: "radio",
           checked: currentStatus === "idle",
           click: () => setUserStatusFromTray("idle"),
         },
         {
-          label: "No molestar",
+          label: tMain("tray.status.dnd"),
           type: "radio",
           checked: currentStatus === "dnd",
           click: () => setUserStatusFromTray("dnd"),
         },
         {
-          label: "Invisible",
+          label: tMain("tray.status.invisible"),
           type: "radio",
           checked: currentStatus === "invisible",
           click: () => setUserStatusFromTray("invisible"),
@@ -541,55 +546,55 @@ function buildTrayContextMenu() {
     },
     { type: "separator" },
     {
-      label: "Abrir Ajustes",
+      label: tMain("tray.openSettings"),
       click: () => {
         restoreOrCreateWindow();
         sendActionToRenderer("onicord:mcp-trigger-action", { action: "open_settings" });
       },
     },
     {
-      label: "Buscar actualizaciones",
+      label: tMain("tray.checkUpdates"),
       click: async () => {
         try {
           if (!updateService?.checkForUpdates) return;
           const res = await updateService.checkForUpdates();
           if (res?.status === "ok" && res?.updateInfo?.version) {
             showTrayNotification(
-              "Actualización disponible",
-              `Onicord v${res.updateInfo.version} está lista para descargar.`,
+              tMain("tray.updateAvailableTitle"),
+              tMain("tray.updateAvailableBody", { version: res.updateInfo.version }),
             );
           } else if (res?.status === "not-available") {
             showTrayNotification(
-              "Onicord está actualizado",
-              `Ya tienes la última versión (v${res.version || app.getVersion()}).`,
+              tMain("tray.upToDateTitle"),
+              tMain("tray.upToDateBody", { version: res.version || app.getVersion() }),
             );
           } else if (res?.status === "dev-mode") {
             showTrayNotification(
-              "Modo desarrollo",
-              res.message || "Las actualizaciones automáticas están deshabilitadas en desarrollo.",
+              tMain("tray.devModeTitle"),
+              res.message || tMain("tray.devModeBody"),
             );
           } else if (res?.status === "error") {
             showTrayNotification(
-              "Error al buscar actualizaciones",
-              res.error || "No se pudo comprobar si hay actualizaciones.",
+              tMain("tray.updateErrorTitle"),
+              res.error || tMain("tray.updateErrorBody"),
             );
           }
         } catch (err) {
           showTrayNotification(
-            "Error al buscar actualizaciones",
-            err?.message || "No se pudo comprobar si hay actualizaciones.",
+            tMain("tray.updateErrorTitle"),
+            err?.message || tMain("tray.updateErrorBody"),
           );
         }
       },
     },
     {
-      label: "Abrir carpeta de datos",
+      label: tMain("tray.openDataDir"),
       click: () => {
         shell.openPath(app.getPath("userData")).catch(() => {});
       },
     },
     {
-      label: "Reiniciar Onicord",
+      label: tMain("tray.relaunch"),
       click: () => {
         global.isQuitting = true;
         global.isHeadlessMode = false;
@@ -599,7 +604,7 @@ function buildTrayContextMenu() {
     },
     { type: "separator" },
     {
-      label: "Salir",
+      label: tMain("tray.quit"),
       click: () => {
         global.isQuitting = true;
         global.isHeadlessMode = false;
@@ -640,7 +645,7 @@ function createTray() {
     } catch (_) {}
   }
 
-  tray.setToolTip(global.isHeadlessMode ? "Onicord (Modo Nodo)" : "Onicord");
+  tray.setToolTip(global.isHeadlessMode ? tMain("tray.nodeModeTooltip") : "Onicord");
   updateTrayMenu();
 
   const restoreWindow = () => restoreOrCreateWindow();
@@ -763,6 +768,7 @@ function registerMediaProtocol() {
         ".svg",
         ".mp4",
         ".webm",
+        ".m4a",
         ".ogg",
         ".mp3",
         ".wav",
@@ -779,7 +785,7 @@ function registerMediaProtocol() {
 
       if (!extensionesSeguras.includes(ext)) {
         console.warn(
-          `🚨 Bloqueado intento de cargar extensión no permitida: ${ext}`,
+          `[Security] Blocked attempt to load disallowed extension: ${ext}`,
         );
         return new Response("Forbidden", { status: 403 });
       }
@@ -799,6 +805,7 @@ function registerMediaProtocol() {
         ".ico": "image/x-icon",
         ".mp4": "video/mp4",
         ".webm": "video/webm",
+        ".m4a": "audio/mp4",
         ".mp3": "audio/mpeg",
         ".wav": "audio/wav",
         ".ogg": "audio/ogg",
@@ -810,20 +817,51 @@ function registerMediaProtocol() {
         diagService.log("info", "Console", `[OniDiag][PDF] Protocol request for PDF: ${absolutePath}`);
       }
 
-      const fileResp = await net.fetch(pathToFileURL(absolutePath).toString(), {
-        headers: request.headers,
-      });
-      const headers = new Headers(fileResp.headers);
+      const stat = fs.statSync(absolutePath);
+      const fileSize = stat.size;
+      const headers = new Headers();
       headers.set("Access-Control-Allow-Origin", "*");
       headers.set("Cross-Origin-Resource-Policy", "cross-origin");
+      headers.set("Accept-Ranges", "bytes");
       const mimeType = mimeTypes[ext];
       if (mimeType) {
         headers.set("Content-Type", mimeType);
       }
 
-      return new Response(fileResp.body, {
-        status: fileResp.status,
-        statusText: fileResp.statusText,
+      const rangeResult = parseByteRange(request.headers.get("range"), fileSize);
+      if (rangeResult) {
+        if (!rangeResult.ok) {
+          return new Response(null, {
+            status: rangeResult.status,
+            headers: { "Content-Range": rangeResult.contentRange },
+          });
+        }
+
+        const { start, end, chunkLength, contentRange } = rangeResult;
+        headers.set("Content-Range", contentRange);
+        headers.set("Content-Length", String(chunkLength));
+
+        if (request.method === "HEAD") {
+          return new Response(null, { status: 206, headers });
+        }
+
+        const stream = fs.createReadStream(absolutePath, { start, end });
+        request.signal?.addEventListener?.("abort", () => stream.destroy(), { once: true });
+        return new Response(Readable.toWeb(stream), {
+          status: 206,
+          headers,
+        });
+      }
+
+      headers.set("Content-Length", String(fileSize));
+      if (request.method === "HEAD") {
+        return new Response(null, { status: 200, headers });
+      }
+
+      const stream = fs.createReadStream(absolutePath);
+      request.signal?.addEventListener?.("abort", () => stream.destroy(), { once: true });
+      return new Response(Readable.toWeb(stream), {
+        status: 200,
         headers,
       });
     } catch (error) {

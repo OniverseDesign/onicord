@@ -143,7 +143,7 @@ export default function MembersSidebar({
           >
             <MaterialIcon name="chat" size={16} />
             {unreadCount > 0 && (
-              <span className="absolute -top-1 -right-1 bg-onicord-danger text-white text-2xs font-bold px-1 rounded-full min-w-[12px] h-3.5 flex items-center justify-center animate-scale-up shadow-sm">
+              <span className="absolute -top-1 -right-1 bg-onicord-danger text-onicord-on-danger text-2xs font-bold px-1 rounded-full min-w-[12px] h-3.5 flex items-center justify-center animate-scale-up shadow-sm">
                 {unreadCount}
               </span>
             )}
