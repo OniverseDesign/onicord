@@ -1,0 +1,356 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Terms of Use, Content Guidelines &amp; Moderation — Onicord</title>
+  <meta name="description" content="Official Terms of Use, Public Content Guidelines, and Moderation/Reporting Policy for Onicord by Oniverse.">
+  <meta name="theme-color" content="#cba6f7">
+  <link rel="icon" type="image/png" href="./icon.png?v=2">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --onicord-mauve: #cba6f7;
+      --onicord-mauve-hover: #d8b8ff;
+      --onicord-bg-mantle: #11111b;
+      --onicord-bg-surface: #181825;
+      --onicord-bg-base: #1e1e2e;
+      --onicord-text: #cdd6f4;
+      --onicord-subtext: #bac2de;
+      --onicord-muted: #7f849c;
+      --onicord-sapphire: #74c7ec;
+      --border-subtle: rgba(255, 255, 255, 0.06);
+      --border-card: rgba(255, 255, 255, 0.09);
+      --radius-inner: 16px;
+      --font: "Roboto", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: var(--font);
+      background-color: var(--onicord-bg-mantle);
+      background-image: radial-gradient(ellipse at 50% -10%, rgba(203, 166, 247, 0.14) 0%, transparent 55%);
+      color: var(--onicord-text);
+      line-height: 1.7;
+      min-height: 100vh;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    header {
+      border-bottom: 1px solid var(--border-subtle);
+      background: rgba(17, 17, 27, 0.9);
+      backdrop-filter: blur(12px);
+      position: sticky;
+      top: 0;
+      z-index: 20;
+    }
+
+    .nav-container {
+      max-width: 920px;
+      margin: 0 auto;
+      padding: 0.95rem 1.5rem;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 1rem;
+    }
+
+    .brand {
+      color: #ffffff;
+      font-weight: 700;
+      font-size: 1.125rem;
+      text-decoration: none;
+      letter-spacing: -0.01em;
+    }
+
+    .nav-links {
+      display: flex;
+      gap: 1.25rem;
+      flex-wrap: wrap;
+    }
+
+    .nav-links a {
+      color: var(--onicord-subtext);
+      text-decoration: none;
+      font-size: 0.9rem;
+      font-weight: 500;
+    }
+
+    .nav-links a:hover,
+    .nav-links a.active {
+      color: var(--onicord-mauve);
+    }
+
+    main {
+      max-width: 920px;
+      margin: 0 auto;
+      padding: 2.5rem 1.5rem 4rem;
+    }
+
+    .doc-card {
+      background: var(--onicord-bg-surface);
+      border: 1px solid var(--border-card);
+      border-radius: var(--radius-inner);
+      padding: 2.25rem;
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+    }
+
+    .meta {
+      color: var(--onicord-muted);
+      font-size: 0.9rem;
+      margin-bottom: 1.75rem;
+      padding-bottom: 1.25rem;
+      border-bottom: 1px solid var(--border-subtle);
+    }
+
+    h1 {
+      font-size: 2rem;
+      color: #ffffff;
+      margin-bottom: 0.5rem;
+    }
+
+    h2 {
+      font-size: 1.25rem;
+      color: var(--onicord-mauve);
+      margin-top: 2rem;
+      margin-bottom: 0.75rem;
+    }
+
+    h3 {
+      font-size: 1.05rem;
+      color: var(--onicord-text);
+      margin-top: 1.25rem;
+      margin-bottom: 0.5rem;
+    }
+
+    p {
+      color: var(--onicord-subtext);
+      margin-bottom: 0.9rem;
+    }
+
+    ul, ol {
+      margin: 0.5rem 0 1rem 1.35rem;
+      color: var(--onicord-subtext);
+    }
+
+    li {
+      margin-bottom: 0.55rem;
+    }
+
+    strong {
+      color: var(--onicord-text);
+    }
+
+    code {
+      background: var(--onicord-bg-base);
+      border: 1px solid var(--border-subtle);
+      padding: 0.12rem 0.38rem;
+      border-radius: 6px;
+      font-size: 0.875em;
+      color: var(--onicord-sapphire);
+    }
+
+    a {
+      color: var(--onicord-mauve);
+    }
+
+    a:hover {
+      color: var(--onicord-mauve-hover);
+    }
+
+    footer {
+      max-width: 920px;
+      margin: 0 auto;
+      padding: 0 1.5rem 2.5rem;
+      color: var(--onicord-muted);
+      font-size: 0.875rem;
+      display: flex;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 0.75rem;
+    }
+
+    @media (max-width: 640px) {
+      .doc-card { padding: 1.4rem; }
+      h1 { font-size: 1.6rem; }
+    }
+  </style>
+</head>
+
+<body>
+  <header>
+    <div class="nav-container">
+      <a href="./index.html" class="brand">Onicord</a>
+      <nav class="nav-links">
+        <a href="./index.html">Home</a>
+        <a href="./privacy.html">Privacy Policy</a>
+        <a href="./terms.html" class="active">Terms &amp; Moderation</a>
+        <a href="https://github.com/OniverseDesign/onicord" target="_blank" rel="noopener">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main>
+    <article class="doc-card">
+      <h1>Terms of Use, Content Guidelines &amp; Moderation Policy</h1>
+      <div class="meta">
+        <strong>Effective Date:</strong> December 13, 2026 ·
+        <strong>Product:</strong> Onicord (<code>Oniverse.Onicord</code>) ·
+        <strong>Publisher:</strong> Oniverse (<code>oniverse.dsg@gmail.com</code>)
+      </div>
+
+      <p>
+        By installing or using Onicord, you agree to these Terms of Use and Content Guidelines. Because Onicord enables
+        users to exchange peer-visible chat messages, files, stickers, custom emojis, voice/video streams, and
+        community addons, this policy also documents the reporting, moderation, removal, and disablement mechanisms built
+        into the platform and its ecosystem.
+      </p>
+
+      <h2>1. Software License and Terms of Use</h2>
+      <ul>
+        <li>
+          <strong>Open-Source License:</strong> Onicord is free, open-source software licensed under the
+          <strong>GNU Affero General Public License v3.0 (<code>AGPL-3.0-only</code>)</strong>.
+        </li>
+        <li>
+          <strong>As-Is Software:</strong> Onicord is provided "AS IS", without warranties of any kind. Users are
+          solely responsible for complying with applicable local, national, and international laws.
+        </li>
+        <li>
+          <strong>Third-Party Integrations:</strong> Optional external endpoints (custom STUN/TURN relays, Watch Party
+          URLs, torrents/magnets, webhooks, RSS feeds, and third-party <code>.onipkg</code> packs) are used at your
+          own discretion under their respective terms.
+        </li>
+      </ul>
+
+      <h2>2. Public Content Guidelines</h2>
+      <p>
+        Users exchanging peer-visible chat, files, media streams, stickers, custom emojis, or public community listings
+        must <strong>not</strong> distribute or engage in:
+      </p>
+      <ol>
+        <li>
+          <strong>Illegal Content or Exploitation:</strong> Child Sexual Abuse Material (CSAM), non-consensual sexual
+          content, human trafficking, promotion of terrorism, or any content illegal under applicable law.
+        </li>
+        <li>
+          <strong>Harassment, Threats, and Abuse:</strong> Credible threats of violence, malicious doxxing (exposing
+          private personal or IP information), stalking, or targeted harassment.
+        </li>
+        <li>
+          <strong>Malware and Security Abuse:</strong> Distributing malware, spyware, ransomware, phishing links, or
+          exploiting vulnerabilities against other peers.
+        </li>
+        <li>
+          <strong>Intellectual Property Infringement:</strong> Unauthorized distribution of copyrighted material or
+          trademarks without permission from the rights holder.
+        </li>
+        <li>
+          <strong>Spam and Network Disruption:</strong> Automated flooding, Denial-of-Service (DoS) abuse, or
+          deceptive impersonation of users or communities.
+        </li>
+      </ol>
+
+      <h2>3. Decentralized Community Responsibility</h2>
+      <p>
+        Onicord is serverless: Oniverse does <strong>not</strong> host user rooms, operate central chat servers, or hold
+        administrative keys to private P2P rooms. <strong>Room Owners, Creators, and designated Administrators</strong>
+        are responsible for moderating their communities, enforcing these guidelines, and managing access to their
+        rooms.
+      </p>
+
+      <h2>4. Moderation, Removal, and Disablement Mechanisms</h2>
+
+      <h3>A. Room &amp; Channel Governance (Owner / Creator / Admin)</h3>
+      <ul>
+        <li>
+          <strong>Hierarchical Roles &amp; Permissions:</strong> Room Owners and Creators can define roles and granular
+          permissions (<code>admin</code>, <code>manage_channels</code>, <code>send_messages</code>,
+          <code>view_advanced_settings</code>, and per-channel <code>allowedRoles</code> for private channels).
+        </li>
+        <li>
+          <strong>Cryptographic Governance Signatures:</strong> Room metadata, channel updates, role assignments, and
+          evictions (<code>evict</code>) carry Ed25519 signatures verified by compliant peers.
+        </li>
+        <li>
+          <strong>Content Removal &amp; Ephemeral Safeguards:</strong> Moderators and message authors can delete
+          messages and channels, enable ephemeral self-destructing message timers, and mark channels as
+          <strong>NSFW (+18)</strong> with age-gating safeguards.
+        </li>
+      </ul>
+
+      <h3>B. Member Enforcement &amp; Access Revocation</h3>
+      <ul>
+        <li>
+          <strong>Kick and Ban with Automatic Key Rotation:</strong> Moderators can kick or permanently ban abusive
+          peers. Banning a user automatically rotates the room's cryptographic encryption epoch
+          (<code>keyRing</code> / <code>[E2EE2:e&lt;N&gt;]:</code>), revoking the banned user's ability to decrypt
+          future messages, files, or state updates.
+        </li>
+        <li>
+          <strong>Admission &amp; Invite Controls:</strong> Rooms support <strong>Knock to Join</strong> approval flows
+          and single active Ed25519-signed time-limited invites (<code>CODE#I:&lt;inviteSecret&gt;</code>) that can be
+          revoked immediately.
+        </li>
+        <li>
+          <strong>Voice Moderation &amp; Rate Limiting:</strong> Moderators can mute, deafen, or move users across
+          voice/AFK channels, while token-bucket P2P rate limits protect peers from packet flooding.
+        </li>
+      </ul>
+
+      <h3>C. Individual User Controls (Block, Mute, Leave &amp; Disable)</h3>
+      <ul>
+        <li>
+          <strong>Local Blocking &amp; Muting:</strong> Any user can block or mute abusive peers locally, hiding their
+          messages and disabling their incoming audio/video streams.
+        </li>
+        <li>
+          <strong>Disablement &amp; Removal:</strong> Users can leave any room, disable Public Discover participation,
+          disable or remove <code>.onipkg</code> plugins/packs, and delete local databases and caches at any time.
+        </li>
+      </ul>
+
+      <h2>5. Reporting Violations and Ecosystem Takedowns</h2>
+      <ul>
+        <li>
+          <strong>In-Room Abuse:</strong> Report abusive users or content directly to the Room Owner or Administrators
+          to trigger message deletion, invite revocation, or ban + key rotation. You can also block the peer locally
+          and leave the room immediately.
+        </li>
+        <li>
+          <strong>Official Oniverse Repositories (Addons, Stickers, Emojis, Client):</strong> To report malicious
+          <code>.onipkg</code> packages, abusive sticker/emoji packs, copyright claims, or other violations in official
+          <code>OniverseDesign</code> repositories, email
+          <a href="mailto:oniverse.dsg@gmail.com">oniverse.dsg@gmail.com</a> with <code>[ABUSE REPORT]</code> in the
+          subject line or open an issue at
+          <a href="https://github.com/OniverseDesign/onicord/issues" target="_blank" rel="noopener">github.com/OniverseDesign/onicord/issues</a>.
+          Verified violations will be promptly removed and disabled.
+        </li>
+        <li>
+          <strong>Security Vulnerabilities:</strong> Do not disclose vulnerabilities publicly. Submit a report via
+          GitHub Private Vulnerability Reporting on the Security tab of
+          <a href="https://github.com/OniverseDesign/onicord/security" target="_blank" rel="noopener">OniverseDesign/onicord</a>
+          or email <a href="mailto:oniverse.dsg@gmail.com">oniverse.dsg@gmail.com</a> with
+          <code>[SECURITY] Vulnerability Report - Onicord</code>.
+        </li>
+      </ul>
+
+      <h2>6. Contact</h2>
+      <p>
+        Publisher: Oniverse · Email: <a href="mailto:oniverse.dsg@gmail.com">oniverse.dsg@gmail.com</a> ·
+        <a href="./privacy.html">Privacy Policy</a>
+      </p>
+    </article>
+  </main>
+
+  <footer>
+    <span>Onicord — Open-Source Software by Oniverse (AGPL-3.0)</span>
+    <span><a href="./index.html">Back to Onicord Home</a> · <a href="./privacy.html">Privacy Policy</a></span>
+  </footer>
+</body>
+
+</html>

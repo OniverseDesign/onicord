@@ -46,7 +46,9 @@
     <a href="docs/guides/architecture.md">Architecture</a> ·
     <a href="docs/guides/features.md">Full Feature Guide</a> ·
     <a href="docs/guides/mcp-server.md">MCP Server</a> ·
-    <a href="docs/guides/development.md">Development</a>
+    <a href="docs/guides/development.md">Development</a> ·
+    <a href="PRIVACY.md">Privacy Policy</a> ·
+    <a href="TERMS.md">Terms &amp; Moderation</a>
   </h4>
 
   <br/>
@@ -103,6 +105,8 @@ For detailed technical references, explore the guides in [`docs/guides/`](docs/g
 | **[Features Guide](docs/guides/features.md)** | Discover, Watch Party, Torrent Cinema, Forums, Ephemeral Chat, Webhooks, Backups & Plugins |
 | **[MCP Server (`onicord-mcp`)](docs/guides/mcp-server.md)** | Multi-instance bridge setup, JSON config, and all 10 AI diagnostic/control tools |
 | **[Development & Packaging](docs/guides/development.md)** | Prerequisites, local setup, i18n/theme audit scripts, tech stack, and `electron-builder` targets |
+| **[Privacy Policy](PRIVACY.md)** | Local persistence, P2P IP exposure & Always Relay, encryption, retention, and consent ([Web](https://oniversedesign.github.io/onicord/privacy.html)) |
+| **[Terms & Moderation](TERMS.md)** | Terms of use, public content guidelines, and reporting/moderation/removal mechanisms ([Web](https://oniversedesign.github.io/onicord/terms.html)) |
 
 ---
 

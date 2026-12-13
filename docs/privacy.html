@@ -1,0 +1,355 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Privacy Policy — Onicord</title>
+  <meta name="description" content="Official Privacy Policy for Onicord, the decentralized serverless P2P communication application by Oniverse.">
+  <meta name="theme-color" content="#cba6f7">
+  <link rel="icon" type="image/png" href="./icon.png?v=2">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --onicord-mauve: #cba6f7;
+      --onicord-mauve-hover: #d8b8ff;
+      --onicord-bg-mantle: #11111b;
+      --onicord-bg-surface: #181825;
+      --onicord-bg-base: #1e1e2e;
+      --onicord-text: #cdd6f4;
+      --onicord-subtext: #bac2de;
+      --onicord-muted: #7f849c;
+      --onicord-sapphire: #74c7ec;
+      --border-subtle: rgba(255, 255, 255, 0.06);
+      --border-card: rgba(255, 255, 255, 0.09);
+      --radius-inner: 16px;
+      --font: "Roboto", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: var(--font);
+      background-color: var(--onicord-bg-mantle);
+      background-image: radial-gradient(ellipse at 50% -10%, rgba(203, 166, 247, 0.14) 0%, transparent 55%);
+      color: var(--onicord-text);
+      line-height: 1.7;
+      min-height: 100vh;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    header {
+      border-bottom: 1px solid var(--border-subtle);
+      background: rgba(17, 17, 27, 0.9);
+      backdrop-filter: blur(12px);
+      position: sticky;
+      top: 0;
+      z-index: 20;
+    }
+
+    .nav-container {
+      max-width: 920px;
+      margin: 0 auto;
+      padding: 0.95rem 1.5rem;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 1rem;
+    }
+
+    .brand {
+      color: #ffffff;
+      font-weight: 700;
+      font-size: 1.125rem;
+      text-decoration: none;
+      letter-spacing: -0.01em;
+    }
+
+    .nav-links {
+      display: flex;
+      gap: 1.25rem;
+      flex-wrap: wrap;
+    }
+
+    .nav-links a {
+      color: var(--onicord-subtext);
+      text-decoration: none;
+      font-size: 0.9rem;
+      font-weight: 500;
+    }
+
+    .nav-links a:hover,
+    .nav-links a.active {
+      color: var(--onicord-mauve);
+    }
+
+    main {
+      max-width: 920px;
+      margin: 0 auto;
+      padding: 2.5rem 1.5rem 4rem;
+    }
+
+    .doc-card {
+      background: var(--onicord-bg-surface);
+      border: 1px solid var(--border-card);
+      border-radius: var(--radius-inner);
+      padding: 2.25rem;
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+    }
+
+    .meta {
+      color: var(--onicord-muted);
+      font-size: 0.9rem;
+      margin-bottom: 1.75rem;
+      padding-bottom: 1.25rem;
+      border-bottom: 1px solid var(--border-subtle);
+    }
+
+    h1 {
+      font-size: 2rem;
+      color: #ffffff;
+      margin-bottom: 0.5rem;
+    }
+
+    h2 {
+      font-size: 1.25rem;
+      color: var(--onicord-mauve);
+      margin-top: 2rem;
+      margin-bottom: 0.75rem;
+    }
+
+    p {
+      color: var(--onicord-subtext);
+      margin-bottom: 0.9rem;
+    }
+
+    ul {
+      margin: 0.5rem 0 1rem 1.35rem;
+      color: var(--onicord-subtext);
+    }
+
+    li {
+      margin-bottom: 0.55rem;
+    }
+
+    strong {
+      color: var(--onicord-text);
+    }
+
+    code {
+      background: var(--onicord-bg-base);
+      border: 1px solid var(--border-subtle);
+      padding: 0.12rem 0.38rem;
+      border-radius: 6px;
+      font-size: 0.875em;
+      color: var(--onicord-sapphire);
+    }
+
+    a {
+      color: var(--onicord-mauve);
+    }
+
+    a:hover {
+      color: var(--onicord-mauve-hover);
+    }
+
+    footer {
+      max-width: 920px;
+      margin: 0 auto;
+      padding: 0 1.5rem 2.5rem;
+      color: var(--onicord-muted);
+      font-size: 0.875rem;
+      display: flex;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 0.75rem;
+    }
+
+    @media (max-width: 640px) {
+      .doc-card { padding: 1.4rem; }
+      h1 { font-size: 1.6rem; }
+    }
+  </style>
+</head>
+
+<body>
+  <header>
+    <div class="nav-container">
+      <a href="./index.html" class="brand">Onicord</a>
+      <nav class="nav-links">
+        <a href="./index.html">Home</a>
+        <a href="./privacy.html" class="active">Privacy Policy</a>
+        <a href="./terms.html">Terms &amp; Moderation</a>
+        <a href="https://github.com/OniverseDesign/onicord" target="_blank" rel="noopener">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main>
+    <article class="doc-card">
+      <h1>Onicord Privacy Policy</h1>
+      <div class="meta">
+        <strong>Effective Date:</strong> December 13, 2026 ·
+        <strong>Product:</strong> Onicord (<code>Oniverse.Onicord</code>) ·
+        <strong>Publisher:</strong> Oniverse (<code>oniverse.dsg@gmail.com</code>)
+      </div>
+
+      <p>
+        Onicord is a decentralized, serverless peer-to-peer (P2P) communication platform. Unlike centralized messaging
+        services, Oniverse does not operate central user-account servers, message databases, or cloud media relays.
+        Because Onicord connects your device directly to other participants, this Privacy Policy explains what data is
+        stored locally on your device, what network information is shared with peers, and how retention, deletion, and
+        consent work.
+      </p>
+
+      <h2>1. No Central Data Collection by Oniverse</h2>
+      <p>
+        Oniverse does <strong>not</strong> require account registration, email addresses, or phone numbers, and does
+        <strong>not</strong> collect, store, or sell personal communications, telemetry, analytics, crash logs, or
+        user profiles on Oniverse-controlled servers.
+      </p>
+
+      <h2>2. Local Data Persistence on Your Device</h2>
+      <p>
+        To operate without central servers, Onicord stores application state locally on your device inside your user
+        data directory:
+      </p>
+      <ul>
+        <li>
+          <strong>Cryptographic Identity (<code>app_config.db</code>):</strong> A persistent 32-byte Ed25519 key pair
+          (used to authenticate P2P Noise XX connections, sign governance actions, derive X25519 DM keys, and generate
+          your Key Fingerprint and 60-digit Safety Number), along with Trust On First Use (TOFU) pinned keys for peers
+          you interact with.
+        </li>
+        <li>
+          <strong>Messages, Rooms, and Profiles (SQLite WAL):</strong> Room metadata, channels, forum threads, roles,
+          bans/kicks, server profiles, Direct Messages, and chat history are persisted locally in SQLite databases.
+        </li>
+        <li>
+          <strong>Media and Attachments (Content-Addressed Storage):</strong> Shared images, files, stickers, avatars,
+          and server banners are stored locally in SHA-256 content-addressed storage (<code>CAS</code>).
+        </li>
+        <li>
+          <strong>Preferences and Queues:</strong> Audio/video settings, UI preferences, plugin settings, STUN/TURN
+          configuration, and unread queues (including <code>headlessUnreadQueue</code> in Headless Node Mode).
+        </li>
+        <li>
+          <strong>Encrypted Backups:</strong> User-initiated vault backups (<code>.onibackup</code>) and addon/pack
+          archives (<code>.onipkg</code>) generated via SQLite atomic backups.
+        </li>
+      </ul>
+
+      <h2>3. Peer Discovery, Network Transmission, and IP Address Disclosure</h2>
+      <p>
+        Because Onicord is serverless, communicating with other users involves direct peer-to-peer networking:
+      </p>
+      <ul>
+        <li>
+          <strong>IP Address Visibility to Peers:</strong> By default, direct P2P data streams (Hyperswarm DHT
+          hole-punching and authenticated Noise TCP links) and WebRTC voice/video/screen-share connections expose your
+          public IP address (and, on a verified local network socket when Always Relay is off, local LAN IP hints) to the
+          peers connected in the same room or call.
+        </li>
+        <li>
+          <strong>Always Relay (TURN-Only) IP Privacy Option:</strong> To hide your IP address during WebRTC voice and
+          video calls, you can configure custom STUN/TURN servers in <strong>Settings</strong> and enable
+          <strong>Always Relay (<code>alwaysRelayVoice</code>)</strong>. This enforces
+          <code>iceTransportPolicy: 'relay'</code> and suppresses local LAN IP advertisements so WebRTC media routes
+          strictly through your chosen TURN relay (with slightly higher latency and reliance on that relay operator).
+        </li>
+        <li>
+          <strong>End-to-End &amp; Transport Encryption:</strong> Hyperswarm SecretStreams and Direct TCP sockets
+          perform Noise XX handshakes bound to each peer's Ed25519 identity key. Rooms use rotating per-epoch
+          <code>[E2EE2]:</code> keys (HKDF-SHA256 + AES-256-GCM) separate from the 256-bit DHT routing topic.
+          Direct Messages (<code>[E2EE-DM]:</code>) use pairwise X25519 ECDH + HKDF-SHA256 + AES-256-GCM. Shared
+          private rooms are verified using nonced HMAC-SHA256 challenges without broadcasting plaintext room lists.
+        </li>
+        <li>
+          <strong>Public Discover Swarm:</strong> If you choose to browse or list a community in Public Discover, that
+          activity uses an isolated ephemeral DHT swarm (<code>__ONICORD_GLOBAL_DISCOVER_V1__</code>) separated from
+          private rooms. Only public room listing metadata you explicitly publish is shared on that swarm.
+        </li>
+      </ul>
+
+      <h2>4. Optional Relays and Third-Party Services / Processors</h2>
+      <p>
+        While Oniverse operates no central backend, certain optional or infrastructure features interact with external
+        endpoints:
+      </p>
+      <ul>
+        <li>
+          <strong>DHT Bootstrap Nodes:</strong> Peer discovery uses the public Holepunch / Hyperswarm DHT network,
+          which observes peer IP addresses and hashed 256-bit discovery topics (never plaintext room names or secrets)
+          needed for NAT traversal.
+        </li>
+        <li>
+          <strong>User-Configured STUN/TURN Relays:</strong> Custom STUN or TURN servers you configure will observe your
+          IP address and, for TURN, relay encrypted WebRTC media packets under that provider's own privacy policy.
+        </li>
+        <li>
+          <strong>Optional External Media &amp; Integrations:</strong> Watch Party URLs, embedded <code>yt-dlp</code>
+          Jukebox playback, P2P torrent/magnet cinema, custom webhooks, RSS feeds, and community
+          <code>.onipkg</code> packs connect directly from your device to those external URLs, trackers, or peers.
+        </li>
+        <li>
+          <strong>Application Updates:</strong> Checking for or downloading application updates connects to GitHub
+          Releases (<code>github.com/OniverseDesign/onicord</code>).
+        </li>
+      </ul>
+
+      <h2>5. Data Retention and Deletion</h2>
+      <ul>
+        <li>
+          <strong>Self-Destructing Messages:</strong> Ephemeral messages and channels expire automatically according to
+          their configured time-to-live (TTL).
+        </li>
+        <li>
+          <strong>Local Deletion:</strong> You can delete messages, leave rooms, clear cached attachments, revoke
+          invites, or delete your entire Onicord profile/database directory (<code>%APPDATA%\onicord</code> on Windows,
+          <code>~/.config/onicord</code> on Linux, <code>~/Library/Application Support/onicord</code> on macOS) at any
+          time.
+        </li>
+        <li>
+          <strong>Decentralized Limitation:</strong> Messages or files already synchronized directly to other peers'
+          devices reside on those peers' local storage. Removing data locally or issuing a delete/ban event removes it
+          from your device and instructs compliant peers to remove it, but Oniverse cannot forcibly erase data stored
+          offline or independently retained by third-party peers.
+        </li>
+      </ul>
+
+      <h2>6. Consent, Permissions, and Safety Verification</h2>
+      <ul>
+        <li>
+          <strong>Voluntary Use &amp; OS Permissions:</strong> Onicord only accesses your microphone, camera, screen
+          capture, or local firewall when you grant OS permission and initiate a call, stream, or P2P session.
+        </li>
+        <li>
+          <strong>Remote Diagnostic Consent:</strong> If a peer sends a diagnostic telemetry request
+          (<code>diag-request</code>), Onicord displays an interactive consent modal requiring your explicit approval
+          before any diagnostic information is shared.
+        </li>
+        <li>
+          <strong>Safety Verification:</strong> You can verify any peer's Key Fingerprint and 60-digit Safety Number and
+          receive immediate TOFU alerts if a peer's cryptographic key changes.
+        </li>
+      </ul>
+
+      <h2>7. Contact</h2>
+      <p>
+        For privacy inquiries or security reports, contact
+        <a href="mailto:oniverse.dsg@gmail.com">oniverse.dsg@gmail.com</a> or open an issue at
+        <a href="https://github.com/OniverseDesign/onicord/issues" target="_blank" rel="noopener">github.com/OniverseDesign/onicord/issues</a>.
+        See also our <a href="./terms.html">Terms of Use, Content Guidelines &amp; Moderation Policy</a>.
+      </p>
+    </article>
+  </main>
+
+  <footer>
+    <span>Onicord — Open-Source Software by Oniverse (AGPL-3.0)</span>
+    <span><a href="./index.html">Back to Onicord Home</a> · <a href="./terms.html">Terms &amp; Moderation</a></span>
+  </footer>
+</body>
+
+</html>
