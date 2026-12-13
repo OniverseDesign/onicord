@@ -11,7 +11,6 @@ Thumbs.db
 .env.*
 !.env.example
 *.enc
-check-i18n.js
 other_projects/
 CHANGELOG_DISCOVERIES.md
 
