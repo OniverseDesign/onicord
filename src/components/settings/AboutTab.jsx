@@ -325,6 +325,8 @@ export default function AboutTab() {
       os: diagInfo?.osName || navigator.platform,
       cpu: diagInfo?.cpuModel ? `${diagInfo.cpuModel} (${diagInfo.cpuCores} cores)` : `${diagInfo?.cpuCores || 1} cores`,
       ram: diagInfo?.totalRamGB ? `${diagInfo.processRamMB || "0 MB"} / ${diagInfo.totalRamGB}` : undefined,
+      processCount: diagInfo?.processCount,
+      gpu: diagInfo?.gpuPercent,
       userAgent: navigator.userAgent,
       language: navigator.language,
       timestamp: new Date().toISOString(),

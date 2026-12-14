@@ -60,6 +60,22 @@ class ChatService {
     return this.roomCodes.has(code) || this.roomCode === code;
   }
 
+  _isPeerAuthorizedForRoom(fromPeerId, roomCode) {
+    if (!fromPeerId || !roomCode) return false;
+    const normalized = String(roomCode).trim().toUpperCase();
+    const rooms = this.p2p?.peerRooms?.get(fromPeerId);
+    return Boolean(rooms && rooms.has(normalized));
+  }
+
+  _decryptTextForChannel(roomCode, channelId, text) {
+    const code = this._resolveRoomCode(roomCode);
+    if (!code || !text || typeof text !== "string") return text;
+    if (global.roomManager?.decryptChannelText) {
+      return global.roomManager.decryptChannelText(code, channelId || "general", text);
+    }
+    return this._decryptForRoom(code, text);
+  }
+
   _getRoomSecret(roomCode) {
     const code = this._resolveRoomCode(roomCode);
     if (!code) return null;
@@ -104,6 +120,7 @@ class ChatService {
   async applyRemoteMeta(meta, fromPeerId, roomCode) {
     const code = this._resolveRoomCode(roomCode);
     if (!code || !this.roomMetaStore || !this._isActiveRoom(code)) return false;
+    if (fromPeerId && !this._isPeerAuthorizedForRoom(fromPeerId, code)) return false;
     let senderUserId = null;
     if (fromPeerId) {
       const peer = this.p2p.peers.get(fromPeerId);
@@ -270,7 +287,7 @@ class ChatService {
             cloned.timestamp = Math.min(cloned.timestamp, now);
           }
           if (!cloned.isEphemeral) {
-            const eph = this._extractEphemeralMeta(cloned.text, code, cloned.timestamp || now);
+            const eph = this._extractEphemeralMeta(cloned.text, code, cloned.timestamp || now, cloned.channelId || "general");
             if (eph.isEphemeral) {
               cloned.isEphemeral = true;
               cloned.expiresAt = eph.expiresAt;
@@ -308,13 +325,14 @@ class ChatService {
       // Auto-download any missing stickers and custom emojis contained in the synced messages
       for (const msg of filteredIncoming) {
         if (!msg?.text) continue;
-        const stickerInfo = this._extractStickerInfo(msg.text, code);
+        const msgCh = msg.channelId || "general";
+        const stickerInfo = this._extractStickerInfo(msg.text, code, msgCh);
         if (stickerInfo) {
-          this.requestSticker(stickerInfo.stickerId, stickerInfo.ext, fromPeerId);
+          this.requestSticker(stickerInfo.stickerId, stickerInfo.ext, fromPeerId, code);
         }
-        const customEmojis = this._extractCustomEmojis(msg.text, code);
+        const customEmojis = this._extractCustomEmojis(msg.text, code, msgCh);
         for (const em of customEmojis) {
-          this.requestEmoji(em.emojiId, em.ext, fromPeerId, em.shortcode, em.animated);
+          this.requestEmoji(em.emojiId, em.ext, fromPeerId, em.shortcode, em.animated, code);
         }
       }
     }
@@ -349,7 +367,7 @@ class ChatService {
   async handleSyncRequest(fromPeerId, payload, roomCode) {
     const code = this._resolveRoomCode(roomCode);
     const peer = this.p2p.peers.get(fromPeerId);
-    if (!peer || !code || !this._isActiveRoom(code)) return;
+    if (!peer || !code || !this._isActiveRoom(code) || !this._isPeerAuthorizedForRoom(fromPeerId, code)) return;
     if (!peer.syncBusyRooms) peer.syncBusyRooms = new Set();
     if (peer.syncBusyRooms.has(code)) return;
     peer.syncBusyRooms.add(code);
@@ -397,8 +415,8 @@ class ChatService {
 
         for (let i = 0; i < batches.length; i++) {
           const isLastBatch = i === batches.length - 1;
-          // Yield to event loop so ping/pong keepalives are never blocked by bulk sync
-          await new Promise((resolve) => setTimeout(resolve, 50));
+          // Yield to event loop so ping/pong keepalives and sync rate limit buckets are never starved
+          await new Promise((resolve) => setTimeout(resolve, 95));
           this.p2p._sendToPeer(fromPeerId, "sync-res", {
             messages: batches[i],
             roomCode: code,
@@ -431,7 +449,7 @@ class ChatService {
 
   async handleSyncResponse(fromPeerId, payload, roomCode) {
     const code = this._resolveRoomCode(roomCode || payload?.roomCode);
-    if (!code || !this._isActiveRoom(code)) return;
+    if (!code || !this._isActiveRoom(code) || !this._isPeerAuthorizedForRoom(fromPeerId, code)) return;
     const peer = this.p2p.peers.get(fromPeerId);
     const now = Date.now();
 
@@ -444,20 +462,34 @@ class ChatService {
     if (!peer) return;
 
     const { messagesAdded, filesAdded } = await this.mergeSyncPayload(
-      { messages: payload?.messages, files: payload?.files },
+      { messages: payload?.messages, files: payload?.files, prunedFileIds: payload?.prunedFileIds },
       fromPeerId,
       code
     );
-    
-    if (!payload?.hasMore) {
+
+    if (!peer._syncBatchTotals) peer._syncBatchTotals = new Map();
+    const prevTotals = peer._syncBatchTotals.get(code) || { messagesAdded: 0, filesAdded: 0 };
+    const nextTotals = {
+      messagesAdded: prevTotals.messagesAdded + messagesAdded,
+      filesAdded: prevTotals.filesAdded + filesAdded,
+    };
+
+    if (payload?.hasMore) {
+      peer._syncBatchTotals.set(code, nextTotals);
+    } else {
+      peer._syncBatchTotals.delete(code);
       peer.lastSyncAt = now;
-      if (!peer.initialSyncComplete || messagesAdded > 0 || filesAdded > 0) {
+      if (!peer.initialSyncCompleteRooms) peer.initialSyncCompleteRooms = new Set();
+      const isInitialForRoom = !peer.initialSyncCompleteRooms.has(code);
+      if (isInitialForRoom || nextTotals.messagesAdded > 0 || nextTotals.filesAdded > 0) {
+        peer.initialSyncCompleteRooms.add(code);
         peer.initialSyncComplete = true;
         this.callbacks.onSyncComplete?.({
           peerId: fromPeerId,
           nickname: peer?.nickname,
-          messagesAdded,
-          filesAdded,
+          roomCode: code,
+          messagesAdded: nextTotals.messagesAdded,
+          filesAdded: nextTotals.filesAdded,
         });
       }
     }
@@ -489,14 +521,17 @@ class ChatService {
     return this.p2p.profile?.id || this.p2p._resolveLocalPeerId() || "anonymous";
   }
 
-  _extractEphemeralMeta(text, roomCode, fallbackTimestamp = Date.now()) {
+  _extractEphemeralMeta(text, roomCode, fallbackTimestamp = Date.now(), channelId = "general") {
     if (!text || typeof text !== "string") {
       return { isEphemeral: false, expiresAt: null };
     }
     let plain = text.trim();
-    if ((plain.startsWith("[E2EE]:") || plain.startsWith("[E2EE2]:")) && roomCode) {
+    if (
+      (plain.startsWith("[E2EE]:") || plain.startsWith("[E2EE2") || plain.startsWith("[E2EE-DM]:")) &&
+      roomCode
+    ) {
       try {
-        plain = this._decryptForRoom(roomCode, plain);
+        plain = this._decryptTextForChannel(roomCode, channelId, plain);
       } catch {}
     }
     if (typeof plain !== "string" || !plain.trim().startsWith("{")) {
@@ -670,7 +705,8 @@ class ChatService {
 
     if (isDmChannel(channelId)) {
       if (this.fileIndexStore?.tagFilesWithChannel) {
-        const atts = extractFileAttachmentsFromText(trimmed);
+        const plainForTags = this._decryptTextForChannel(code, channelId, trimmed);
+        const atts = extractFileAttachmentsFromText(plainForTags);
         if (atts.length > 0) {
           await this.fileIndexStore
             .tagFilesWithChannel(code, atts.map((a) => a.id), channelId)
@@ -782,7 +818,30 @@ class ChatService {
       await this.fileIndexStore.removeByMessageId(code, id).catch(() => {});
     }
     this.callbacks.onChatMessageDeleted?.(id);
-    this.p2p._broadcast("chat-delete", { channelId: ch, id, roomCode: code }, code);
+    if (isDmChannel(ch)) {
+      const raw = ch.slice(3);
+      const myUserId = this.p2p.profile?.id;
+      let recipientUserId = null;
+      if (myUserId && raw.includes(myUserId)) {
+        if (raw.startsWith(myUserId + "_")) recipientUserId = raw.slice(myUserId.length + 1);
+        else if (raw.endsWith("_" + myUserId)) recipientUserId = raw.slice(0, raw.length - myUserId.length - 1);
+      }
+      if (!recipientUserId) {
+        const parts = ch.split("_");
+        recipientUserId = parts[1] === myUserId ? parts[2] : parts[1];
+      }
+      for (const [pId, peerObj] of this.p2p.peers.entries()) {
+        if (
+          (peerObj.userId === recipientUserId || pId === recipientUserId || peerObj.id === recipientUserId) &&
+          this._isPeerAuthorizedForRoom(pId, code)
+        ) {
+          this.p2p._sendToPeer(pId, "chat-delete", { channelId: ch, id, roomCode: code });
+          break;
+        }
+      }
+    } else {
+      this.p2p._broadcast("chat-delete", { channelId: ch, id, roomCode: code }, code);
+    }
     return res || { ok: true, deleted: 1 };
   }
 
@@ -792,7 +851,7 @@ class ChatService {
     const id = String(payload.id).trim();
     if (!id) return;
     const code = this._resolveRoomCode(payload.roomCode);
-    if (!code) return;
+    if (!code || !this._isActiveRoom(code) || !this._isPeerAuthorizedForRoom(fromPeerId, code)) return;
 
     const peer = this.p2p?.peers?.get(fromPeerId);
     const senderUserId = peer?.userId || null;
@@ -894,7 +953,12 @@ class ChatService {
   }
 
   async handleIncomingChat(payload, fromPeerId) {
-    if (!payload?.id || !payload?.text || !this._isActiveRoom(payload.roomCode))
+    if (
+      !payload?.id ||
+      !payload?.text ||
+      !this._isActiveRoom(payload.roomCode) ||
+      !this._isPeerAuthorizedForRoom(fromPeerId, payload.roomCode)
+    )
       return;
 
     const channelId = payload.channelId || "general";
@@ -922,7 +986,7 @@ class ChatService {
     const rawTs = payload.timestamp || now;
     const eph = payload.isEphemeral
       ? { isEphemeral: true, expiresAt: Number(payload.expiresAt) || rawTs + 60000 }
-      : this._extractEphemeralMeta(payload.text, payload.roomCode, rawTs);
+      : this._extractEphemeralMeta(payload.text, payload.roomCode, rawTs, channelId);
 
     if (eph.isEphemeral) {
       if (Math.abs(rawTs - now) > 5000) {
@@ -965,7 +1029,8 @@ class ChatService {
       return;
     }
 
-    if (this.chatStore?._recentMessageIds?.has(message.id)) return;
+    const safeRoom = String(payload.roomCode || "").trim().toUpperCase().replace(/[^A-F0-9]/g, "");
+    if (this.chatStore?._recentMessageIds?.has(`${safeRoom}:${channelId}:${message.id}`)) return;
     await this.persistAndEmit(message, payload.roomCode);
     if (message.isEphemeral) {
       this._scheduleEphemeralExpiry(message, payload.roomCode);
@@ -996,23 +1061,23 @@ class ChatService {
       } catch {}
     }
 
-    const stickerInfo = this._extractStickerInfo(message.text, payload.roomCode);
+    const stickerInfo = this._extractStickerInfo(message.text, payload.roomCode, channelId);
     if (stickerInfo) {
-      this.requestSticker(stickerInfo.stickerId, stickerInfo.ext, fromPeerId);
+      this.requestSticker(stickerInfo.stickerId, stickerInfo.ext, fromPeerId, payload.roomCode);
     }
 
-    const customEmojis = this._extractCustomEmojis(message.text, payload.roomCode);
+    const customEmojis = this._extractCustomEmojis(message.text, payload.roomCode, channelId);
     for (const em of customEmojis) {
-      this.requestEmoji(em.emojiId, em.ext, fromPeerId, em.shortcode, em.animated);
+      this.requestEmoji(em.emojiId, em.ext, fromPeerId, em.shortcode, em.animated, payload.roomCode);
     }
   }
 
-  _extractCustomEmojis(text, roomCode) {
+  _extractCustomEmojis(text, roomCode, channelId = "general") {
     if (!text || typeof text !== "string") return [];
     let plain = text.trim();
-    if (plain.startsWith("[E2EE]:") || plain.startsWith("[E2EE2]:")) {
+    if (plain.startsWith("[E2EE]:") || plain.startsWith("[E2EE2") || plain.startsWith("[E2EE-DM]:")) {
       try {
-        const dec = this._decryptForRoom(roomCode, plain);
+        const dec = this._decryptTextForChannel(roomCode, channelId, plain);
         if (dec) plain = dec.trim();
       } catch (_) {}
     }
@@ -1037,12 +1102,12 @@ class ChatService {
     return list;
   }
 
-  _extractStickerInfo(text, roomCode) {
+  _extractStickerInfo(text, roomCode, channelId = "general") {
     if (!text || typeof text !== "string") return null;
     let plain = text.trim();
-    if (plain.startsWith("[E2EE]:") || plain.startsWith("[E2EE2]:")) {
+    if (plain.startsWith("[E2EE]:") || plain.startsWith("[E2EE2") || plain.startsWith("[E2EE-DM]:")) {
       try {
-        const dec = this._decryptForRoom(roomCode, plain);
+        const dec = this._decryptTextForChannel(roomCode, channelId, plain);
         if (dec) plain = dec.trim();
       } catch (e) {}
     }
@@ -1080,7 +1145,7 @@ class ChatService {
     return null;
   }
 
-  requestSticker(stickerId, ext = "webp", preferredPeerId = null) {
+  requestSticker(stickerId, ext = "webp", preferredPeerId = null, roomCode = null) {
     if (!stickerId) return;
     const cleanId = String(stickerId).replace(/\.(png|jpg|jpeg|gif|webp)$/i, "").trim();
     if (!/^[a-zA-Z0-9_-]{1,64}$/.test(cleanId)) return;
@@ -1112,7 +1177,10 @@ class ChatService {
       this.p2p._sendToPeer(preferredPeerId, "sticker-request", payload);
     }
     // Also broadcast so any peer in the room holding the sticker can reply
-    this.p2p._broadcast("sticker-request", payload, this.roomCode);
+    const targetRoom = roomCode || this.roomCode;
+    if (targetRoom) {
+      this.p2p._broadcast("sticker-request", payload, targetRoom);
+    }
   }
 
   handleStickerRequest(peerId, payload) {
@@ -1197,7 +1265,8 @@ class ChatService {
     ext = "webp",
     preferredPeerId = null,
     shortcode = null,
-    animated = false
+    animated = false,
+    roomCode = null
   ) {
     if (!emojiId) return;
     const cleanId = String(emojiId)
@@ -1227,7 +1296,10 @@ class ChatService {
     if (preferredPeerId) {
       this.p2p._sendToPeer(preferredPeerId, "emoji-request", payload);
     }
-    this.p2p._broadcast("emoji-request", payload, this.roomCode);
+    const targetRoom = roomCode || this.roomCode;
+    if (targetRoom) {
+      this.p2p._broadcast("emoji-request", payload, targetRoom);
+    }
   }
 
   handleEmojiRequest(peerId, payload) {

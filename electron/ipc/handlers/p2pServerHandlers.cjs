@@ -102,6 +102,50 @@ function createRoomManager() {
         // Invalidate moderation cache & sync invite DHT listener
         const normalizedCode = String(roomCode || "").trim().toUpperCase();
         if (global.roomManager) {
+          // Recover v2 roomSecret from synced signed metadata when a lagging v1 member missed the initial room-secret-migrate packet
+          const mig = meta?.roomSecretMigration;
+          const ownerPub =
+            typeof meta?.ownerPublicKey === "string"
+              ? meta.ownerPublicKey.trim().toLowerCase()
+              : null;
+          if (
+            mig &&
+            ownerPub &&
+            !global.roomManager.getRoomSecret(normalizedCode) &&
+            cryptoService.isValidRoomSecret(mig.roomSecret)
+          ) {
+            const cleanSecret = mig.roomSecret.trim();
+            const migSigner =
+              typeof mig.signedByPublicKey === "string"
+                ? mig.signedByPublicKey.trim().toLowerCase()
+                : ownerPub;
+            const migValid =
+              migSigner === ownerPub &&
+              cryptoService.verifyPayload(
+                {
+                  roomCode: normalizedCode,
+                  roomSecret: cleanSecret,
+                  migratedAt: Number(mig.migratedAt),
+                },
+                mig.signature,
+                ownerPub
+              );
+            if (migValid) {
+              await serverStore.setRoomSecret(normalizedCode, cleanSecret).catch(() => {});
+              global.roomManager._roomSecrets?.set(normalizedCode, cleanSecret);
+              const isPublicDiscover = Boolean(
+                server?.discoverConfig?.enabled || meta?.discoverConfig?.enabled
+              );
+              global.roomManager.p2pService
+                ?.joinRoom(normalizedCode, {
+                  roomSecret: cleanSecret,
+                  keepLegacyTopic: Boolean(mig.legacyMigrated || isPublicDiscover),
+                  setActive: false,
+                })
+                .catch(() => {});
+            }
+          }
+
           global.roomManager._syncRoomInviteListener?.(normalizedCode, meta);
           const roomEntry = global.roomManager.rooms?.get(normalizedCode);
           if (roomEntry) {
@@ -350,7 +394,7 @@ function registerP2PServerHandlers() {
     // If main RoomManager is active, ask connected peers over the existing P2P/Discovery mesh instead of spawning a second Hyperswarm instance
     if (global.roomManager?.p2pService) {
       global.roomManager.p2pService._broadcast("invite-preview-req", { roomCode: normalized });
-      if (isLocalMember || global.roomManager.p2pService.peers.size > 0 || discovered) {
+      if (isLocalMember || activePeersInRoom.length > 0 || discovered) {
         return initialDetails;
       }
     }

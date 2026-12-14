@@ -1,4 +1,3 @@
-const net = require("net");
 const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
@@ -69,6 +68,15 @@ class FileService {
     return false;
   }
 
+  async _findFileInRoom(roomCode, fileId) {
+    if (!this.fileIndexStore || !roomCode || !fileId) return null;
+    if (typeof this.fileIndexStore.getById === "function") {
+      return await this.fileIndexStore.getById(roomCode, fileId);
+    }
+    const records = await this.fileIndexStore.load(roomCode);
+    return records.find((f) => f.id === fileId) || null;
+  }
+
   async _resolveLocalFilePath(fileId, requestingPeerId = null) {
     if (!fileId) return null;
     const cleanFileId = String(fileId).trim();
@@ -96,8 +104,7 @@ class FileService {
       const requestingUserId = requestingPeer?.userId || requestingPeer?.id || requestingPeerId;
       for (const room of allowedRooms) {
         try {
-          const records = await this.fileIndexStore.load(room);
-          const fileMeta = records.find((f) => f.id === cleanFileId);
+          const fileMeta = await this._findFileInRoom(room, cleanFileId);
           if (fileMeta && !canUserAccessFile(fileMeta, requestingUserId)) {
             continue;
           }
@@ -113,8 +120,7 @@ class FileService {
       // Local lookup: check active room -> joined rooms -> downloads table
       try {
         if (this.roomCode && this.fileIndexStore) {
-          const records = await this.fileIndexStore.load(this.roomCode);
-          const fileMeta = records.find((f) => f.id === cleanFileId);
+          const fileMeta = await this._findFileInRoom(this.roomCode, cleanFileId);
           if (fileMeta?.realPath && fs.existsSync(fileMeta.realPath)) {
             candidatePath = fileMeta.realPath;
             ownerRoomCode = this.roomCode;
@@ -126,8 +132,7 @@ class FileService {
         for (const room of this.p2p.joinedRooms) {
           if (room === this.roomCode) continue;
           try {
-            const records = await this.fileIndexStore.load(room);
-            const fileMeta = records.find((f) => f.id === cleanFileId);
+            const fileMeta = await this._findFileInRoom(room, cleanFileId);
             if (fileMeta?.realPath && fs.existsSync(fileMeta.realPath)) {
               candidatePath = fileMeta.realPath;
               ownerRoomCode = room;
@@ -170,73 +175,17 @@ class FileService {
   }
 
   initFileServer() {
-    if (this.fileServer !== null || this.fileServerPort > 0) {
-      console.log(
-        `[Onishare SECURE] Reusing existing P2P server on port: ${this.fileServerPort}`
-      );
-      return;
-    }
-
-    this.fileServer = net.createServer((socket) => {
-      let fileId = null;
-      let readStream = null;
-      socket.setTimeout(15000);
-
-      socket.on("data", async (data) => {
-        if (!fileId) {
-          fileId = data.toString("utf8").trim().slice(0, 128);
-          if (!/^[0-9a-fA-F-]{36}$/.test(fileId)) {
-            socket.write("ERROR: INVALID_ID\n");
-            socket.end();
-            return;
-          }
-          try {
-            if (!this.roomCode || !this.fileIndexStore) {
-              socket.write("ERROR: NO_ROOM_OR_STORE\n");
-              socket.end();
-              return;
-            }
-
-            const realPath = await this._resolveLocalFilePath(fileId);
-            if (!realPath) {
-              socket.write("ERROR: FILE_NOT_FOUND\n");
-              socket.end();
-              return;
-            }
-
-            readStream = fs.createReadStream(realPath, {
-              highWaterMark: 64 * 1024,
-            });
-            readStream.pipe(socket);
-          } catch (err) {
-            socket.write(`ERROR: ${err.message}\n`);
-            socket.end();
-          }
-        }
-      });
-
-      socket.on("timeout", () => {
-        try {
-          socket.end();
-          socket.destroy();
-        } catch {}
-        if (readStream) readStream.destroy();
-      });
-
-      socket.on("error", () => {
-        if (readStream) readStream.destroy();
-      });
-    });
-
-    this.fileServer.listen(0, "127.0.0.1", () => {
-      this.fileServerPort = this.fileServer.address().port;
-      console.log(
-        `[ARES SERVER] P2P file server ready on port: ${this.fileServerPort}`
-      );
-    });
+    // Legacy local TCP server retired: all Ares transfers run directly over Hyperswarm streams/blocks.
+    this.fileServer = null;
+    this.fileServerPort = 0;
   }
 
-  _recordDownload(fileId, targetPath) {
+  _recordDownload(fileId, targetPath, roomCode = null) {
+    const effectiveRoom = roomCode || this.roomCode || null;
+    if (effectiveRoom && this.fileIndexStore && typeof this.fileIndexStore.setLocalPath === "function") {
+      this.fileIndexStore.setLocalPath(effectiveRoom, fileId, targetPath).catch(() => {});
+    }
+    if (!this.userDataPath) return;
     try {
       const { DbManager } = require("../storage/dbManager.cjs");
       const appConfigDb = DbManager.getInstance(this.userDataPath).getGlobalDb("app_config");
@@ -255,7 +204,7 @@ class FileService {
           path.basename(String(targetPath)),
           String(targetPath),
           size,
-          this.roomCode || null,
+          effectiveRoom,
           Date.now()
         );
       console.log(`[ARES REGISTRY P2P] Indexado en app_config.db con éxito: ${fileId} -> ${targetPath}`);
@@ -269,6 +218,10 @@ class FileService {
     if (dl.discoveryTimer) {
       clearTimeout(dl.discoveryTimer);
       dl.discoveryTimer = null;
+    }
+    if (dl.inactivityTimer) {
+      clearTimeout(dl.inactivityTimer);
+      dl.inactivityTimer = null;
     }
     if (dl.inflight) {
       for (const info of dl.inflight.values()) {
@@ -300,7 +253,10 @@ class FileService {
   }
 
   async requestFileDownload(fileId, targetPath, fileName, fileSize, options = {}) {
-    if (!this.roomCode) return;
+    const targetRoom = options?.roomCode
+      ? String(options.roomCode).trim().toUpperCase()
+      : (this.roomCode ? String(this.roomCode).trim().toUpperCase() : null);
+    if (!targetRoom) return;
 
     if (this._activeDownloads.has(fileId)) {
       console.log(`[ARES NETWORK] Descarga ya en curso para fileId: ${fileId}. Omitiendo solicitud duplicada.`);
@@ -323,7 +279,7 @@ class FileService {
           fs.copyFileSync(localRealPath, finalPath);
         }
 
-        this._recordDownload(fileId, finalPath);
+        this._recordDownload(fileId, finalPath, targetRoom);
 
         global.mainWindow?.webContents.send("file:progress", {
           fileId,
@@ -348,10 +304,9 @@ class FileService {
       typeof options?.sha256 === "string" && /^[0-9a-f]{64}$/i.test(options.sha256.trim())
         ? options.sha256.trim().toLowerCase()
         : null;
-    if (!expectedSha256 && this.fileIndexStore && this.roomCode) {
+    if (!expectedSha256 && this.fileIndexStore && targetRoom) {
       try {
-        const records = await this.fileIndexStore.load(this.roomCode);
-        const rec = records.find((f) => f.id === fileId);
+        const rec = await this._findFileInRoom(targetRoom, fileId);
         if (rec?.sha256 && /^[0-9a-f]{64}$/i.test(rec.sha256.trim())) {
           expectedSha256 = rec.sha256.trim().toLowerCase();
         }
@@ -365,6 +320,7 @@ class FileService {
       : [];
 
     const dl = {
+      roomCode: targetRoom,
       writeStream: null,
       targetPath,
       partPath: `${targetPath}.part`,
@@ -386,6 +342,7 @@ class FileService {
       lastProgressEmit: 0,
       finishing: false,
       discoveryTimer: null,
+      inactivityTimer: null,
     };
 
     dl.discoveryTimer = setTimeout(() => {
@@ -403,7 +360,7 @@ class FileService {
     this.p2p._broadcast(
       "file-request-port",
       { fileId, supportsBlocks: true, blockSize: BLOCK_SIZE },
-      this.roomCode
+      targetRoom
     );
   }
 
@@ -435,11 +392,11 @@ class FileService {
   }
 
   async _verifyAndSealDownload(fileId, dl) {
+    const effectiveRoom = dl.roomCode || this.roomCode || null;
     let expectedSha = dl.expectedSha256 || null;
-    if (!expectedSha && this.fileIndexStore && this.roomCode) {
+    if (!expectedSha && this.fileIndexStore && effectiveRoom) {
       try {
-        const records = await this.fileIndexStore.load(this.roomCode);
-        const rec = records.find((f) => f.id === fileId);
+        const rec = await this._findFileInRoom(effectiveRoom, fileId);
         if (rec?.sha256 && /^[0-9a-f]{64}$/i.test(rec.sha256.trim())) {
           expectedSha = rec.sha256.trim().toLowerCase();
         }
@@ -477,7 +434,7 @@ class FileService {
       `[ARES SUCCESS] Swarm file assembled and SEALED successfully at: ${dl.targetPath}`
     );
 
-    this._recordDownload(fileId, dl.targetPath);
+    this._recordDownload(fileId, dl.targetPath, effectiveRoom);
 
     const legacyNoHash = !expectedSha;
     global.mainWindow?.webContents.send("file:progress", {
@@ -633,7 +590,15 @@ class FileService {
             if (!dl.completedBlocks.has(blockIndex) && !dl.pendingBlocks.includes(blockIndex)) {
               dl.pendingBlocks.unshift(blockIndex);
             }
-            this._scheduleBlocks(fileId);
+            if (dl.seeders.size === 0 && dl.inflight.size === 0) {
+              this._cleanupDownloadState(fileId, dl, true);
+              global.mainWindow?.webContents.send("file:progress", {
+                fileId,
+                error: "Tiempo de espera agotado descargando el archivo.",
+              });
+            } else {
+              this._scheduleBlocks(fileId);
+            }
           }
         }, 15000);
 
@@ -771,6 +736,27 @@ class FileService {
         const buffer = Buffer.from(payload.binaryData || "", "base64");
         const writeOffset =
           typeof payload.offset === "number" ? payload.offset : blockIndex * BLOCK_SIZE;
+        const expectedLength = Math.min(BLOCK_SIZE, Math.max(0, dl.totalSize - writeOffset));
+
+        if (dl.totalSize > 0 && buffer.length !== expectedLength) {
+          console.warn(
+            `[ARES BLOCK SIZE MISMATCH] ${payload.fileId} block=${blockIndex}: expected=${expectedLength}, got=${buffer.length} from ${peerId}`
+          );
+          dl.seeders.delete(peerId);
+          if (!dl.completedBlocks.has(blockIndex) && !dl.pendingBlocks.includes(blockIndex)) {
+            dl.pendingBlocks.unshift(blockIndex);
+          }
+          if (dl.seeders.size === 0 && dl.inflight.size === 0) {
+            await this._cleanupDownloadState(payload.fileId, dl, true);
+            global.mainWindow?.webContents.send("file:progress", {
+              fileId: payload.fileId,
+              error: "Bloque corrupto o incompleto recibido del proveedor.",
+            });
+          } else {
+            this._scheduleBlocks(payload.fileId);
+          }
+          return;
+        }
 
         await dl.fileHandle.write(buffer, 0, buffer.length, writeOffset);
 
@@ -855,6 +841,23 @@ class FileService {
         }
       }
 
+      if (dl.inactivityTimer) {
+        clearTimeout(dl.inactivityTimer);
+        dl.inactivityTimer = null;
+      }
+      if (!payload.done) {
+        dl.inactivityTimer = setTimeout(() => {
+          const current = this._activeDownloads.get(payload.fileId);
+          if (current === dl && !dl.finishing) {
+            this._cleanupDownloadState(payload.fileId, dl, true);
+            global.mainWindow?.webContents.send("file:progress", {
+              fileId: payload.fileId,
+              error: "La transferencia quedó inactiva demasiado tiempo.",
+            });
+          }
+        }, 20000);
+      }
+
       if (payload.done) {
         dl.finishing = true;
         dl.writeStream.end(async () => {
@@ -915,12 +918,13 @@ class FileService {
       }
     }
 
-    const normalizedRoom = this.roomCode ? String(this.roomCode).trim().toUpperCase() : null;
+    const normalizedRoom =
+      dl.roomCode || (this.roomCode ? String(this.roomCode).trim().toUpperCase() : null);
     const roomPeerIds = [];
     for (const [pId, pObj] of (this.p2p?.peers?.entries() || [])) {
       if (!pObj || pObj.isPreview || !pObj.socket || pObj.socket.destroyed) continue;
       const rooms = this.p2p?.peerRooms?.get(pId);
-      if (!normalizedRoom || !rooms || rooms.size === 0 || rooms.has(normalizedRoom)) {
+      if (!normalizedRoom || (rooms && rooms.has(normalizedRoom))) {
         roomPeerIds.push(pId);
       }
     }
@@ -1008,6 +1012,12 @@ class FileService {
         "[FileService] Servidor Ares cerrado y puerto liberado con éxito."
       );
     }
+    for (const [uploadKey, readStream] of this._activeUploads.entries()) {
+      try {
+        readStream?.destroy?.();
+      } catch {}
+      this._activeUploads.delete(uploadKey);
+    }
     for (const [, entry] of this._readHandles.entries()) {
       if (entry.timer) clearTimeout(entry.timer);
       try {
@@ -1024,6 +1034,11 @@ class FileService {
       this._cleanupDownloadState(fileId, dl, false);
     }
     this._activeDownloads.clear();
+    for (const readStream of this._activeUploads.values()) {
+      try {
+        readStream?.destroy?.();
+      } catch {}
+    }
     this._activeUploads.clear();
   }
 }

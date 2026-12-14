@@ -4,6 +4,7 @@ const b4a = require("b4a");
 const crypto = require("crypto");
 const os = require("os");
 const { StringDecoder } = require("string_decoder");
+const telemetryService = require("../services/telemetryService.cjs");
 
 const VIRTUAL_IFACE_PATTERN =
   /(vethernet|wsl|docker|virtualbox|vbox|vmware|vmnet|hyper-v|tailscale|zerotier|hamachi|radmin|loopback|utun|tun\d|tap\d|wg\d|bridge|br-|virbr|cni|flannel|kube)/i;
@@ -173,6 +174,7 @@ function safeWriteSocket(socket, dataStr) {
         socket.write(chunk);
       }
     }
+    telemetryService.recordNetworkBytes(buf.length);
   } catch (err) {
     console.error("[P2P Socket] safeWriteSocket error:", err.message);
   }
@@ -205,7 +207,7 @@ const P2P_CAPABILITIES = [
 ];
 
 const RATE_LIMIT_CONFIGS = {
-  sync: { capacity: 25, refillPerSec: 10 },
+  sync: { capacity: 150, refillPerSec: 40 },
   chat: { capacity: 40, refillPerSec: 20 },
   file: { capacity: 400, refillPerSec: 250 },
   draw: { capacity: 120, refillPerSec: 60 },
@@ -232,8 +234,9 @@ const RATE_TYPE_CATEGORY = {
 };
 
 class P2PService {
-  constructor({ userDataPath, onPeerJoined, onPeerLeft, onMessage, onPeerTransportChanged } = {}) {
+  constructor({ userDataPath, ephemeral = false, onPeerJoined, onPeerLeft, onMessage, onPeerTransportChanged } = {}) {
     this.userDataPath = userDataPath || null;
+    this.ephemeral = Boolean(ephemeral);
     this.swarm = null;
     this.peers = new Map();
     this._buffers = new Map();
@@ -255,11 +258,12 @@ class P2PService {
     this.directServerPort = null;
     this.directClientConnecting = false;
     this._directRetryCount = 0;
+    this._directRetryTimer = null;
   }
 
   _getOrCreateNodeSeed() {
     try {
-      if (!this.userDataPath) return null;
+      if (this.ephemeral || !this.userDataPath) return null;
       const { DbManager } = require("../storage/dbManager.cjs");
       const db = DbManager.getInstance(this.userDataPath).getGlobalDb("app_config");
       const row = db.prepare("SELECT value_json FROM app_settings WHERE key = ?").get("p2p_node_seed");
@@ -311,8 +315,8 @@ class P2PService {
 
   async ensureSwarm() {
     if (!this.swarm) {
-      const swarmOpts = { maxPeers: 64 };
-      const seed = this._getOrCreateNodeSeed();
+      const swarmOpts = { maxPeers: this.ephemeral ? 16 : 64 };
+      const seed = this.ephemeral ? null : this._getOrCreateNodeSeed();
       if (seed) {
         swarmOpts.seed = seed;
       }
@@ -333,28 +337,44 @@ class P2PService {
         ? options.roomSecret.trim()
         : null;
     const keepLegacyTopic = options?.keepLegacyTopic !== false;
+    const announceAsServer = options?.server !== undefined ? Boolean(options.server) : !this.ephemeral;
+    const setActive = options?.setActive !== false;
 
-    this.roomCode = normalized;
+    if (setActive) {
+      this.roomCode = normalized;
+    }
     this.joinedRooms.add(normalized);
 
     let entry = this.roomDiscoveries.get(normalized);
     if (entry && !entry.v2Topic && !entry.legacyTopic) {
       // Upgrade older discovery entry shape if needed
-      entry = { legacyDiscovery: entry, v2Discovery: null, legacyTopic: topicFromRoomCode(normalized), v2Topic: null };
+      entry = { legacyDiscovery: entry, v2Discovery: null, legacyTopic: topicFromRoomCode(normalized), v2Topic: null, v2Secret: null };
     } else if (!entry) {
-      entry = { legacyDiscovery: null, v2Discovery: null, legacyTopic: null, v2Topic: null };
+      entry = { legacyDiscovery: null, v2Discovery: null, legacyTopic: null, v2Topic: null, v2Secret: null };
+    }
+
+    if (roomSecret && entry.v2Discovery && entry.v2Secret !== roomSecret) {
+      if (this.swarm && entry.v2Topic && typeof this.swarm.leave === "function") {
+        try {
+          await this.swarm.leave(entry.v2Topic);
+        } catch {}
+      }
+      entry.v2Discovery = null;
+      entry.v2Topic = null;
+      entry.v2Secret = null;
     }
 
     if (roomSecret && !entry.v2Discovery) {
       const v2Topic = cryptoService.topicFromRoomSecret(normalized, roomSecret);
       entry.v2Topic = v2Topic;
-      entry.v2Discovery = this.swarm.join(v2Topic, { server: true, client: true });
+      entry.v2Secret = roomSecret;
+      entry.v2Discovery = this.swarm.join(v2Topic, { server: announceAsServer, client: true });
     }
 
     if (keepLegacyTopic && !entry.legacyDiscovery) {
       const legacyTopic = topicFromRoomCode(normalized);
       entry.legacyTopic = legacyTopic;
-      entry.legacyDiscovery = this.swarm.join(legacyTopic, { server: true, client: true });
+      entry.legacyDiscovery = this.swarm.join(legacyTopic, { server: announceAsServer, client: true });
     }
 
     this.roomDiscoveries.set(normalized, entry);
@@ -431,7 +451,17 @@ class P2PService {
     if (this.roomCode === normalized) {
       this.roomCode = this.joinedRooms.size > 0 ? [...this.joinedRooms][0] : null;
     }
+
+    const orphanedPeers = [];
+    for (const [peerId, rooms] of this.peerRooms.entries()) {
+      if (rooms && rooms.delete(normalized) && rooms.size === 0) {
+        orphanedPeers.push(peerId);
+      }
+    }
     this._broadcastJoinedRooms();
+    for (const peerId of orphanedPeers) {
+      this._removePeer(peerId);
+    }
 
     const entry = this.roomDiscoveries.get(normalized);
     if (entry) {
@@ -660,7 +690,12 @@ class P2PService {
       capabilities: P2P_CAPABILITIES,
     }));
 
-    socket.on("data", (data) => this._onSocketData(peerId, data, socket));
+    socket.on("data", (data) => {
+      if (data && data.length) {
+        telemetryService.recordNetworkBytes(data.length);
+      }
+      this._onSocketData(peerId, data, socket);
+    });
     socket.on("error", (err) => {
       if (String(err?.message || "").includes("Duplicate connection")) return;
       console.error(`[P2P Socket Error] ${peerId}:`, err.message);
@@ -1030,10 +1065,31 @@ class P2PService {
   }
 
   setDirectConfig(config) {
+    const nextConfig = {
+      enabled: Boolean(config?.enabled),
+      ip: String(config?.ip || "").trim(),
+      port: parseInt(config?.port, 10) || 7777,
+      isHost: Boolean(config?.isHost),
+    };
+    const prev = this.directConfig;
+    if (
+      prev &&
+      Boolean(prev.enabled) === nextConfig.enabled &&
+      String(prev.ip || "").trim() === nextConfig.ip &&
+      (parseInt(prev.port, 10) || 7777) === nextConfig.port &&
+      Boolean(prev.isHost) === nextConfig.isHost
+    ) {
+      return;
+    }
+
+    if (this._directRetryTimer) {
+      clearTimeout(this._directRetryTimer);
+      this._directRetryTimer = null;
+    }
     // Reset connection lock and retry counter so future calls can try again if config changes
     this.directClientConnecting = false;
     this._directRetryCount = 0;
-    this.directConfig = config;
+    this.directConfig = nextConfig;
     this._updateDirectServer();
     this._tryDirectClientConnection();
   }
@@ -1236,7 +1292,16 @@ class P2PService {
         this._directRetryCount = retryCount;
         const delay = Math.min(15000, retryCount * 3000);
         console.log(`[P2P Direct TCP] Reintentando en ${delay}ms (intento ${retryCount}/5)...`);
-        setTimeout(() => this._tryDirectClientConnection(), delay);
+        if (this._directRetryTimer) {
+          clearTimeout(this._directRetryTimer);
+        }
+        this._directRetryTimer = setTimeout(() => {
+          this._directRetryTimer = null;
+          this._tryDirectClientConnection();
+        }, delay);
+        if (typeof this._directRetryTimer.unref === "function") {
+          this._directRetryTimer.unref();
+        }
       } else {
         this._directRetryCount = 0;
         console.warn("[P2P Direct TCP] Máximo de reintentos alcanzado. Conexión directa no disponible.");
@@ -1272,7 +1337,44 @@ class P2PService {
     });
   }
 
+  async suspend() {
+    if (this._directRetryTimer) {
+      clearTimeout(this._directRetryTimer);
+      this._directRetryTimer = null;
+    }
+    if (this.swarm && typeof this.swarm.suspend === "function") {
+      try {
+        await this.swarm.suspend();
+      } catch (err) {
+        console.warn("[P2P] Error suspending swarm:", err.message);
+      }
+    }
+  }
+
+  async resume() {
+    const now = Date.now();
+    for (const peer of this.peers.values()) {
+      peer.lastPingAck = now;
+    }
+    if (this.profile) {
+      const hideLocalIPs = this._isAlwaysRelayEnabled();
+      this.profile.localIPs = hideLocalIPs ? [] : getLocalIPs();
+    }
+    if (this.swarm && typeof this.swarm.resume === "function") {
+      try {
+        await this.swarm.resume();
+      } catch (err) {
+        console.warn("[P2P] Error resuming swarm:", err.message);
+      }
+    }
+    this._tryDirectClientConnection();
+  }
+
   async destroy() {
+    if (this._directRetryTimer) {
+      clearTimeout(this._directRetryTimer);
+      this._directRetryTimer = null;
+    }
     this.disconnectAllPeers();
     if (this.directServer) {
       try {
@@ -1291,6 +1393,7 @@ module.exports = {
   P2PService,
   encodeMessage,
   decodeMessages,
+  topicFromRoomCode,
   getLocalIPs,
   isSameSubnet,
   isPrivateIP,

@@ -114,14 +114,7 @@ export class VoiceSfuRouter {
             continue;
           }
 
-          const kindSender = senders.find(
-            (s) => s.track?.kind === incomingTrack.kind && s.track?.id !== incomingTrack.id
-          );
-          if (kindSender && incomingTrack.kind === "audio") {
-            kindSender.replaceTrack(incomingTrack);
-          } else {
-            peer.addTrack(incomingTrack, incomingStream);
-          }
+          peer.addTrack(incomingTrack, incomingStream);
         } catch (err) {
           console.warn(`[SFU Host] Error forwarding track to ${peerId}:`, err.message);
         }

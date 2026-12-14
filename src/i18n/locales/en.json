@@ -281,7 +281,7 @@
       "widgetDesc": {
         "hora": "Adaptive Swiss, LED Matrix, and Analog clock",
         "weather": "Current temperature, min/max, and hourly forecast",
-        "hardware": "CPU, RAM, Network, and Ping with rings and bars",
+        "hardware": "CPU, RAM, GPU, and Network with rings and bars",
         "music-player": "Shared player, queue, and play history",
         "gaming_stats": "Live rich presence and accumulated playtime",
         "conexion": "P2P orbital radar and peer latency",
@@ -313,6 +313,7 @@
       "live": "Live",
       "all": "ALL",
       "netShort": "NET",
+      "gpuShort": "GPU",
       "cpuShort": "CPU",
       "cpuApp": "CPU App",
       "memoryOS": "Memory OS",

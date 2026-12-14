@@ -159,6 +159,7 @@ export default function RoomView({
   );
   const isWatchPartyFloating = Boolean(watchParty?.isFloating);
   const isWatchPartyFullscreen = Boolean(watchParty?.isFullscreen);
+  const setWatchPartyFullscreen = watchParty?.setIsFullscreen;
 
   const [activeAddonStage, setActiveAddonStage] = useState(null);
   const [isStageFloating, setIsStageFloating] = useState(false);
@@ -479,6 +480,43 @@ export default function RoomView({
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [isStreamFullscreen]);
+
+  const isAnyStageFullscreen = isStreamFullscreen || isStageFullscreen || isWatchPartyFullscreen;
+  const prevAnyStageFullscreenRef = useRef(false);
+
+  useEffect(() => {
+    if (prevAnyStageFullscreenRef.current === isAnyStageFullscreen) return;
+    prevAnyStageFullscreenRef.current = isAnyStageFullscreen;
+    window.dispatchEvent(
+      new CustomEvent("onicord:stage-fullscreen-change", {
+        detail: { isFullscreen: isAnyStageFullscreen },
+      })
+    );
+  }, [isAnyStageFullscreen]);
+
+  useEffect(() => {
+    return () => {
+      if (prevAnyStageFullscreenRef.current) {
+        window.dispatchEvent(
+          new CustomEvent("onicord:stage-fullscreen-change", {
+            detail: { isFullscreen: false },
+          })
+        );
+        window.electronAPI?.setFullscreen?.(false);
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!isAnyStageFullscreen || !window.electronAPI?.onFullscreenChange) return;
+    return window.electronAPI.onFullscreenChange((isOsFullscreen) => {
+      if (!isOsFullscreen) {
+        setIsStreamFullscreen(false);
+        setIsStageFullscreen(false);
+        setWatchPartyFullscreen?.(false);
+      }
+    });
+  }, [isAnyStageFullscreen, setWatchPartyFullscreen]);
 
   useEffect(() => {
     const handleVideoUpdate = (e) => {
@@ -809,13 +847,18 @@ export default function RoomView({
 
   const voiceMembersDisplay = useMemo(() => {
     const serverChannelIds = new Set((server.channels || []).map((c) => c.id));
+    const serverRoomCode = String(server?.roomCode || server?.id || "").trim().toUpperCase();
 
     return (voice.members || [])
       .filter((m) => {
         if (m.isSelf) {
           return isCurrentServerVoice && serverChannelIds.has(m.channelId);
         }
-        return serverChannelIds.has(m.channelId);
+        if (!serverChannelIds.has(m.channelId)) return false;
+        if (m.roomCode && serverRoomCode) {
+          return String(m.roomCode).trim().toUpperCase() === serverRoomCode;
+        }
+        return true;
       })
       .map((m) => {
         if (m.isSelf) {

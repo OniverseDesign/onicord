@@ -10,6 +10,7 @@ const {
   Tray,
   Menu,
   Notification,
+  powerMonitor,
 } = require("electron");
 const path = require("path");
 const fs = require("fs");
@@ -326,7 +327,7 @@ function enterHeadlessNodeMode() {
   try {
     if (global.roomManager) {
       if (global.roomManager.voiceService?.localVoice?.channelId) {
-        global.roomManager.leaveVoice?.().catch(() => {});
+        global.roomManager.leaveVoice?.();
       }
       global.roomManager.setHeadlessMode?.(true);
     }
@@ -505,7 +506,7 @@ function buildTrayContextMenu() {
         click: () => {
           const sent = sendActionToRenderer("voice:leave-channel");
           if (!sent) {
-            global.roomManager?.leaveVoice?.().catch(() => {});
+            global.roomManager?.leaveVoice?.();
           }
           setTimeout(updateTrayMenu, 150);
         },
@@ -1314,6 +1315,26 @@ app.whenReady().then(async () => {
 
   registerIPCHandlers();
 
+  powerMonitor.on("suspend", () => {
+    try {
+      global.roomManager?.p2pService?.suspend?.();
+    } catch (_) {}
+    try {
+      const discoverService = require("./services/discoverService.cjs");
+      discoverService.discoverSwarm?.suspend?.();
+    } catch (_) {}
+  });
+
+  powerMonitor.on("resume", () => {
+    try {
+      global.roomManager?.p2pService?.resume?.();
+    } catch (_) {}
+    try {
+      const discoverService = require("./services/discoverService.cjs");
+      discoverService.discoverSwarm?.resume?.();
+    } catch (_) {}
+  });
+
   const startupUrl = process.argv.find((arg) => arg.startsWith("onicord://"));
   if (startupUrl) {
     handleDeepLink(startupUrl);
@@ -1546,8 +1567,39 @@ app.on("will-quit", () => {
   rpcServerService.stopRpcServer();
 });
 
-app.on("before-quit", () => {
+let didRunQuitCleanup = false;
+let isCleaningUpQuit = false;
+
+app.on("before-quit", (event) => {
   global.isQuitting = true;
+  if (!didRunQuitCleanup) {
+    event.preventDefault();
+    if (isCleaningUpQuit) return;
+    isCleaningUpQuit = true;
+
+    const cleanupTasks = [];
+    try {
+      if (global.roomManager && typeof global.roomManager.destroy === "function") {
+        cleanupTasks.push(global.roomManager.destroy().catch(() => {}));
+      }
+    } catch (_) {}
+    try {
+      const discoverService = require("./services/discoverService.cjs");
+      if (discoverService && typeof discoverService.stop === "function") {
+        cleanupTasks.push(discoverService.stop().catch(() => {}));
+      }
+    } catch (_) {}
+
+    Promise.race([
+      Promise.allSettled(cleanupTasks),
+      new Promise((resolve) => setTimeout(resolve, 2000)),
+    ]).finally(() => {
+      didRunQuitCleanup = true;
+      app.quit();
+    });
+    return;
+  }
+
   globalKeybindService.stop();
   webhookService.stop();
   feedPollerService.stop();
@@ -1565,8 +1617,7 @@ app.on("before-quit", () => {
     ytdlpService.stop?.();
   } catch (_) {}
   try {
-    const discoverService = require("./services/discoverService.cjs");
-    discoverService.stop?.();
+    require("./services/telemetryService.cjs").shutdown();
   } catch (_) {}
   try {
     const { DbManager } = require("./storage/dbManager.cjs");

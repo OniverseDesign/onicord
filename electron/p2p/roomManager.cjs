@@ -2,6 +2,7 @@ const crypto = require("crypto");
 const b4a = require("b4a");
 const { ChatStore } = require("./chatStore.cjs");
 const { WhiteboardStore } = require("./whiteboardStore.cjs");
+const { MusicHistoryStore } = require("./musicHistoryStore.cjs");
 const {
   RoomMetaStore,
   checkAdminPermission,
@@ -90,6 +91,7 @@ class RoomManager {
 
     this.p2pService = new P2PService({
       userDataPath: this.userDataPath,
+      ephemeral: this.isPreview,
       onPeerJoined: (peerId, socket) => this._handlePeerJoined(peerId, socket),
       onPeerLeft: (peerId) => this._handlePeerLeft(peerId),
       onMessage: (peerId, type, payload) => this._handleMessage(peerId, type, payload),
@@ -315,6 +317,7 @@ class RoomManager {
       await this.p2pService.joinRoom(normalized, {
         roomSecret,
         keepLegacyTopic: isPublicDiscover || isLegacyRoom,
+        setActive: false,
       });
     }
 
@@ -864,7 +867,8 @@ class RoomManager {
     if (!profile) return null;
     try {
       const profileService = require("../services/profileService.cjs");
-      return profileService.getEffectiveProfile(profile, this.roomCode) || profile;
+      const targetRoom = this.voiceService?.localVoice?.roomCode || this.roomCode;
+      return profileService.getEffectiveProfile(profile, targetRoom) || profile;
     } catch {
       return profile;
     }
@@ -965,15 +969,21 @@ class RoomManager {
   }
 
   sendSpeakingState(isSpeaking, volumeLevel = 0) {
-    if (!this.roomCode) return;
+    const targetRoom = this.voiceService?.localVoice?.roomCode || this.roomCode;
+    if (!targetRoom) return;
     const localId = this.p2pService._resolveLocalPeerId();
     if (!localId) return;
 
-    this.p2pService._broadcast("speaking-state", {
-      peerId: localId,
-      isSpeaking: Boolean(isSpeaking),
-      volumeLevel: Number(volumeLevel),
-    });
+    this.p2pService._broadcast(
+      "speaking-state",
+      {
+        peerId: localId,
+        isSpeaking: Boolean(isSpeaking),
+        volumeLevel: Number(volumeLevel),
+        roomCode: targetRoom,
+      },
+      targetRoom
+    );
   }
 
   sendSketchDraw(payload) {
@@ -987,6 +997,42 @@ class RoomManager {
       this._whiteboardStore = new WhiteboardStore(this.userDataPath);
     }
     return this._whiteboardStore;
+  }
+
+  _getMusicHistoryStore() {
+    if (!this._musicHistoryStore && this.userDataPath) {
+      this._musicHistoryStore = new MusicHistoryStore(this.userDataPath);
+    }
+    return this._musicHistoryStore;
+  }
+
+  broadcastMusicHistory(roomCode, items) {
+    const targetRoom = String(roomCode || this.roomCode || "").trim().toUpperCase();
+    if (!this.p2pService || !targetRoom || !Array.isArray(items) || items.length === 0) return;
+    this.p2pService._broadcast(
+      "music-history-sync",
+      {
+        roomCode: targetRoom,
+        items: items.slice(0, 100),
+        senderPeerId: this.p2pService._resolveLocalPeerId(),
+      },
+      targetRoom
+    );
+  }
+
+  syncMusicHistoryWithPeer(peerId, roomCode) {
+    const targetRoom = String(roomCode || this.roomCode || "").trim().toUpperCase();
+    if (!this.p2pService || !peerId || !targetRoom) return;
+    const store = this._getMusicHistoryStore();
+    if (!store) return;
+    const items = store.load(targetRoom, 100);
+    if (Array.isArray(items) && items.length > 0) {
+      this.p2pService._sendToPeer(peerId, "music-history-sync", {
+        roomCode: targetRoom,
+        items,
+        senderPeerId: this.p2pService._resolveLocalPeerId(),
+      });
+    }
   }
 
   persistWhiteboardPayload(payload, roomCode = null) {
@@ -1215,7 +1261,6 @@ class RoomManager {
         this.p2pService._broadcast("activity-state", this.localActivity);
       }
     }
-    this._emitState();
   }
 
   async requestFileDownload(fileId, targetPath, fileName, fileSize, options = {}) {
@@ -1270,7 +1315,11 @@ class RoomManager {
 
     diagService.log("info", "P2P", `Starting connection to room: ${normalized} (Host: ${isHost}, bg: ${isBackground})`);
 
-    this.chatService.addRoomCode(normalized);
+    if (isBackground) {
+      this.chatService.addRoomCode(normalized);
+    } else {
+      this.chatService.setRoomCode(normalized);
+    }
 
     if (!this.isPreview) {
       this.fileService.initFileServer();
@@ -1283,39 +1332,6 @@ class RoomManager {
       ? { ...(profile || {}), isPreview: true }
       : profile;
     this.p2pService.setProfile(effectiveProfileForP2P, this.fileService.fileServerPort);
-
-    if (!isBackground && !this.isPreview) {
-      let directEnabled = false;
-      let directIP = "";
-      let directPort = 7777;
-
-      try {
-        const { ServerStore } = require("./serverStore.cjs");
-        const serverStore = new ServerStore(this.userDataPath);
-        const server = await serverStore.getByRoomCode(normalized);
-        if (server) {
-          directEnabled = Boolean(server.directConnectionEnabled);
-          directIP = server.directIP || "";
-          directPort = parseInt(server.directPort, 10) || 7777;
-        } else if (this.roomMetaStore) {
-          const meta = await this.roomMetaStore.load(normalized);
-          if (meta) {
-            directEnabled = Boolean(meta.directConnectionEnabled);
-            directIP = meta.directIP || "";
-            directPort = parseInt(meta.directPort, 10) || 7777;
-          }
-        }
-      } catch (e) {
-        console.error("[RoomManager] Error reading direct connection settings:", e.message);
-      }
-
-      this.p2pService.setDirectConfig({
-        enabled: directEnabled,
-        ip: directIP,
-        port: directPort,
-        isHost: Boolean(isHost),
-      });
-    }
 
     let roomSecret = null;
     let keepLegacyTopic = true;
@@ -1345,6 +1361,29 @@ class RoomManager {
 
       if (this.roomMetaStore) {
         roomMeta = await this.roomMetaStore.load(normalized).catch(() => null);
+      }
+
+      if (!isBackground) {
+        let directEnabled = false;
+        let directIP = "";
+        let directPort = 7777;
+        try {
+          const directSource = serverRecord || roomMeta;
+          if (directSource) {
+            directEnabled = Boolean(directSource.directConnectionEnabled);
+            directIP = directSource.directIP || "";
+            directPort = parseInt(directSource.directPort, 10) || 7777;
+          }
+        } catch (e) {
+          console.error("[RoomManager] Error reading direct connection settings:", e.message);
+        }
+
+        this.p2pService.setDirectConfig({
+          enabled: directEnabled,
+          ip: directIP,
+          port: directPort,
+          isHost: Boolean(isHost),
+        });
       }
 
       // Auto-migrate legacy v1 -> v2 when the room owner connects.
@@ -1396,30 +1435,10 @@ class RoomManager {
         .catch(() => {});
     }
 
-    await this.p2pService.joinRoom(normalized, {
-      waitFlush: Boolean(options?.waitFlush),
-      roomSecret,
-      keepLegacyTopic,
-    });
-    if (!this.isPreview && roomMeta) {
-      this._syncRoomInviteListener(normalized, roomMeta);
-    }
-    if (this.p2pService.profile) {
-      this.p2pService._broadcastJoinedRooms();
-      for (const [peerId] of this.p2pService.peers.entries()) {
-        if (this.isPeerInRoom(peerId, normalized)) {
-          this.p2pService._sendProfileToPeer(peerId);
-        }
-      }
-    }
-
-    try {
-      if (this.roomMetaStore && profile?.id && !this.isPreview) {
-        let meta = await this.roomMetaStore.load(normalized);
-        const isAlreadyMember = Boolean(meta.savedMembers && meta.savedMembers[profile.id]?.joinedAt);
-
-        // If user is not the host and joins for the first time (or rejoins without previous membership),
-        // reset local metadata to version 0 to allow clean initial synchronization from the host.
+    if (this.roomMetaStore && profile?.id && !this.isPreview) {
+      try {
+        const preMeta = await this.roomMetaStore.load(normalized);
+        const isAlreadyMember = Boolean(preMeta.savedMembers && preMeta.savedMembers[profile.id]?.joinedAt);
         if (!isHost && !isAlreadyMember) {
           console.log(`[RoomManager] Primera unión detectada para ${normalized}. Inicializando metadata limpia para sync desde Host...`);
           const freshMeta = {
@@ -1441,9 +1460,35 @@ class RoomManager {
             kickedUsers: {},
             auditLog: [],
           };
-          meta = freshMeta;
           await this.roomMetaStore.save(normalized, freshMeta);
         }
+      } catch (e) {
+        console.error("[RoomManager] Error pre-inicializando metadata:", e.message);
+      }
+    }
+
+    await this.p2pService.joinRoom(normalized, {
+      waitFlush: Boolean(options?.waitFlush),
+      roomSecret,
+      keepLegacyTopic,
+      server: !this.isPreview,
+      setActive: !isBackground,
+    });
+    if (!this.isPreview && roomMeta) {
+      this._syncRoomInviteListener(normalized, roomMeta);
+    }
+    if (this.p2pService.profile) {
+      this.p2pService._broadcastJoinedRooms();
+      for (const [peerId] of this.p2pService.peers.entries()) {
+        if (this.isPeerInRoom(peerId, normalized)) {
+          this.p2pService._sendProfileToPeer(peerId);
+        }
+      }
+    }
+
+    try {
+      if (this.roomMetaStore && profile?.id && !this.isPreview) {
+        let meta = await this.roomMetaStore.load(normalized);
 
         if (!isBackground) {
           this._moderationCache = {
@@ -1562,7 +1607,7 @@ class RoomManager {
       clearInterval(this._roomPingInterval);
     }
     this._roomPingInterval = setInterval(() => {
-      if (!this.roomCode) return;
+      if (!this.roomCode && this.rooms.size === 0) return;
       const now = Date.now();
       for (const [peerId, peer] of this.p2pService.peers.entries()) {
         if (!peer.lastPingAck) {
@@ -1642,9 +1687,18 @@ class RoomManager {
 
     console.log(`[Room Core] Abandonando sala individual: ${normalized}...`);
 
-    if (this.roomCode && String(this.roomCode).trim().toUpperCase() === normalized) {
+    const voiceRoom = this.voiceService?.localVoice?.roomCode
+      ? String(this.voiceService.localVoice.roomCode).trim().toUpperCase()
+      : null;
+    if (voiceRoom === normalized) {
       this.leaveVoice();
       this.voiceService.stopPingInterval();
+    }
+
+    if (this.roomCode && String(this.roomCode).trim().toUpperCase() === normalized) {
+      if (voiceRoom !== normalized) {
+        this.voiceService.stopPingInterval();
+      }
       this.fileService.setRoomCode(null);
       this.roomCode = null;
       this.isHost = false;
@@ -1787,17 +1841,9 @@ class RoomManager {
     diagService.log("info", "P2P", `Peer joined: ${peerId}`);
     this.voiceService.handlePeerJoined(peerId, socket);
 
-    if (this.localActivity && this.localActivity.name) {
-      if (this.p2pService.profile && this.p2pService.profile.showRichPresence === false) {
-        // Do not broadcast if user disabled Rich Presence
-      } else {
-        safeWriteSocket(socket, encodeMessage("activity-state", this.localActivity));
-      }
-    }
-
-    // Do NOT emit peer profile or sync rooms here: the raw socket is not yet authenticated with a profile
-    // and we do not know which rooms the peer belongs to yet. Sync and server profiles are triggered in
-    // _handleMessage("profile") for sharedRooms once verified.
+    // Do NOT emit peer profile, activity-state, voice-state, or sync rooms here: the raw socket is not yet
+    // authenticated with a profile and we do not know which rooms the peer belongs to yet.
+    // Verified state is emitted in _onSharedRoomsActivated once room proofs match.
   }
 
   _handlePeerLeft(peerId) {
@@ -1905,12 +1951,20 @@ class RoomManager {
     if (type === "room-proofs-matched" && payload) {
       const removedRooms = Array.isArray(payload.removedRooms) ? payload.removedRooms : [];
       const activeRoomCode = this.roomCode ? String(this.roomCode).trim().toUpperCase() : null;
+      const peerVoiceRoom = peer.voiceState?.roomCode
+        ? String(peer.voiceState.roomCode).trim().toUpperCase()
+        : null;
       if (activeRoomCode && removedRooms.includes(activeRoomCode)) {
         this._callbacks.onPeerLeft?.({
           id: peer.userId || peerId,
           peerId,
           roomCode: activeRoomCode,
         });
+      }
+      if (
+        (activeRoomCode && removedRooms.includes(activeRoomCode)) ||
+        (peerVoiceRoom && removedRooms.includes(peerVoiceRoom))
+      ) {
         this.voiceService.handlePeerLeft(peerId, () => this._emitVoiceState());
       }
 
@@ -1922,12 +1976,15 @@ class RoomManager {
         for (const code of addedRooms) {
           this.roomMetaStore.load(code).then((meta) => {
             if (meta) {
-              const { webhooks: _wh, activeInvite: _ai, ...safeMeta } = meta;
-              this.p2pService._sendToPeer(peerId, "meta-update", {
-                ...safeMeta,
-                webhooks: [],
-                activeInvite: null,
+              const onlinePeers = this.getPeersForRoom ? this.getPeersForRoom(code) : [];
+              const membersCount = meta.savedMembers ? Object.keys(meta.savedMembers).length : 1;
+              this.p2pService._sendToPeer(peerId, "invite-preview-res", {
                 roomCode: code,
+                name: meta.name,
+                icon: meta.icon,
+                banner: meta.banner,
+                memberCount: Math.max(1, membersCount),
+                onlineCount: onlinePeers.length + 1,
               });
             }
           }).catch(() => {});
@@ -1960,12 +2017,15 @@ class RoomManager {
           for (const code of sharedRooms) {
             this.roomMetaStore.load(code).then((meta) => {
               if (meta) {
-                const { webhooks: _wh, activeInvite: _ai, ...safeMeta } = meta;
-                this.p2pService._sendToPeer(peerId, "meta-update", {
-                  ...safeMeta,
-                  webhooks: [],
-                  activeInvite: null,
+                const onlinePeers = this.getPeersForRoom ? this.getPeersForRoom(code) : [];
+                const membersCount = meta.savedMembers ? Object.keys(meta.savedMembers).length : 1;
+                this.p2pService._sendToPeer(peerId, "invite-preview-res", {
                   roomCode: code,
+                  name: meta.name,
+                  icon: meta.icon,
+                  banner: meta.banner,
+                  memberCount: Math.max(1, membersCount),
+                  onlineCount: onlinePeers.length + 1,
                 });
               }
             }).catch(() => {});
@@ -2012,10 +2072,28 @@ class RoomManager {
         if (isBanned) {
           console.warn(`[RoomManager Firewall] Rejecting banned user ID: ${payload.id} in room ${code}`);
           try {
-            safeWriteSocket(peer.socket, encodeMessage("evict", {
+            const evictPayload = {
               type: "banned",
               roomCode: code,
-            }));
+              targetUserId: payload.id,
+              timestamp: Date.now(),
+            };
+            const kp = this.p2pService?.getKeyPair?.() || this.p2pService?.swarm?.keyPair;
+            const localPub = this.p2pService?._resolveLocalPeerId?.();
+            if (kp?.secretKey && localPub) {
+              const cryptoService = require("../services/cryptoService.cjs");
+              evictPayload.signedByPublicKey = localPub;
+              evictPayload.signature = cryptoService.signPayload(
+                {
+                  type: evictPayload.type,
+                  roomCode: code,
+                  targetUserId: evictPayload.targetUserId,
+                  timestamp: evictPayload.timestamp,
+                },
+                kp.secretKey
+              );
+            }
+            safeWriteSocket(peer.socket, encodeMessage("evict", evictPayload));
           } catch (_) {}
           const peerRoomSet = this.p2pService.peerRooms.get(peerId);
           if (peerRoomSet) peerRoomSet.delete(code);
@@ -2049,12 +2127,23 @@ class RoomManager {
       // Re-sync room proofs/profile on shared rooms without leaking unrelated rooms in plaintext
       this.p2pService._broadcastJoinedRooms();
 
-      // If we are currently connected to voice, announce our voice state to this newly authenticated peer
+      // Emit Rich Presence activity only after shared rooms are authenticated
+      if (
+        this.localActivity &&
+        this.localActivity.name &&
+        this.p2pService.profile?.showRichPresence !== false &&
+        this.p2pService.profile?.general?.showRichPresence !== false
+      ) {
+        this.p2pService._sendToPeer(peerId, "activity-state", this.localActivity);
+      }
+
+      // If we are currently connected to voice in one of the shared rooms, announce our voice state to this newly authenticated peer
       if (this.voiceService?.localVoice?.channelId) {
         const localId = this.p2pService._resolveLocalPeerId();
-        if (localId) {
+        const rawVoiceRoom = this.voiceService.localVoice.roomCode || this.roomCode || null;
+        const targetRoom = rawVoiceRoom ? String(rawVoiceRoom).trim().toUpperCase() : null;
+        if (localId && targetRoom && allowedSharedRooms.includes(targetRoom)) {
           const effectiveProfile = this._getEffectiveVoiceProfile();
-          const targetRoom = this.voiceService.localVoice.roomCode || this.roomCode || null;
           this.p2pService._sendToPeer(peerId, "voice-state", {
             peerId: localId,
             channelId: this.voiceService.localVoice.channelId,
@@ -2070,11 +2159,17 @@ class RoomManager {
             bandwidth: this.voiceService.localVoice.bandwidth || 0,
             joinedAt: this.voiceService.localVoice.joinedAt || Date.now(),
           });
+          if (this.voiceService.currentSfuHostId) {
+            this.p2pService._sendToPeer(peerId, "sfu-host-claim", {
+              peerId: this.voiceService.currentSfuHostId,
+            });
+          }
         }
       }
 
       if (this.roomMetaStore && payload.id) {
         for (const targetCode of allowedSharedRooms) {
+          this.syncMusicHistoryWithPeer(peerId, targetCode);
           this.roomMetaStore
             .load(targetCode)
             .then(async (meta) => {

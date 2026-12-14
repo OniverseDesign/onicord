@@ -20,7 +20,7 @@ import { useVoiceStore } from "../stores/useVoiceStore";
  * @param {Object} profile - The current user profile credentials.
  * @returns {Object} The voice connection state values, member lists, and handlers.
  */
-export function useVoiceConnection(activeVoiceChannelId, profile, serverIceServers, serverId = "") {
+export function useVoiceConnection(activeVoiceChannelId, profile, serverIceServers, serverId = "", onBackendVoiceLeave = null) {
   const { t } = useTranslation();
   const [inVoice, setInVoice] = useState(false);
   const [voiceChannelId, setVoiceChannelId] = useState(null);
@@ -31,8 +31,18 @@ export function useVoiceConnection(activeVoiceChannelId, profile, serverIceServe
   const [error, setError] = useState(null);
   const [micHardwareError, setMicHardwareError] = useState(false);
   const [micErrorMessage, setMicErrorMessage] = useState(null);
+  const [sessionReadyKey, setSessionReadyKey] = useState(null);
   const managerRef = useRef(null);
+  const managerSessionKeyRef = useRef(null);
   const pendingSignalsRef = useRef([]);
+  const onBackendVoiceLeaveRef = useRef(onBackendVoiceLeave);
+  useEffect(() => {
+    onBackendVoiceLeaveRef.current = onBackendVoiceLeave;
+  }, [onBackendVoiceLeave]);
+  const activeVoiceChannelIdRef = useRef(activeVoiceChannelId);
+  useEffect(() => {
+    activeVoiceChannelIdRef.current = activeVoiceChannelId;
+  }, [activeVoiceChannelId]);
   const inVoiceRef = useRef(inVoice);
   useEffect(() => {
     inVoiceRef.current = inVoice;
@@ -205,6 +215,7 @@ export function useVoiceConnection(activeVoiceChannelId, profile, serverIceServe
           return (
             pm.peerId === cm.peerId &&
             pm.channelId === cm.channelId &&
+            (pm.roomCode || "") === (cm.roomCode || "") &&
             pm.muted === cm.muted &&
             pm.deafened === cm.deafened &&
             pm.isSelf === cm.isSelf &&
@@ -224,6 +235,18 @@ export function useVoiceConnection(activeVoiceChannelId, profile, serverIceServe
     });
 
     const self = cleanMembers.find((m) => m.isSelf);
+    if (!self?.channelId && managerRef.current && !isJoiningChannelRef.current) {
+      console.log("[voice] Backend cerró la sesión de voz. Limpiando manager...");
+      managerRef.current.destroy();
+      managerRef.current = null;
+      managerSessionKeyRef.current = null;
+      window.voiceManager = null;
+      pendingSignalsRef.current = [];
+      setSessionReadyKey(null);
+      if (activeVoiceChannelIdRef.current) {
+        onBackendVoiceLeaveRef.current?.();
+      }
+    }
     const currentChannelId = self?.channelId ?? null;
     if (!currentChannelId) {
       prevVoiceStreamStateRef.current = { channelId: null, streamingPeers: new Map() };
@@ -292,7 +315,16 @@ export function useVoiceConnection(activeVoiceChannelId, profile, serverIceServe
     const voiceState = await window.electronAPI.getVoiceState();
     if (!voiceState?.members) return;
 
-    const list = voiceState.members.filter((m) => m.channelId === channelId);
+    const normalizedRoom = serverIdRef.current
+      ? String(serverIdRef.current).trim().toUpperCase()
+      : "";
+    const list = voiceState.members.filter((m) => {
+      if (m.channelId !== channelId) return false;
+      if (m.roomCode && normalizedRoom) {
+        return String(m.roomCode).trim().toUpperCase() === normalizedRoom;
+      }
+      return true;
+    });
 
     const isSfu = (manager.networkTopology === "sfu");
     const isHost = manager.isLocalHost;
@@ -346,6 +378,9 @@ export function useVoiceConnection(activeVoiceChannelId, profile, serverIceServe
     return new VoicePeerManager({
       localPeerId: localId,
       channelId,
+      roomCode: serverIdRef.current
+        ? String(serverIdRef.current).trim().toUpperCase()
+        : null,
       audioSettings: audio,
       inputDeviceId: audio.inputDeviceId,
       outputDeviceId: audio.outputDeviceId,
@@ -442,7 +477,11 @@ export function useVoiceConnection(activeVoiceChannelId, profile, serverIceServe
     const unsubSignal = api.onVoiceSignal?.(
       ({ fromPeerId, signal }) => {
         if (!managerRef.current) {
-          if (inVoiceRef.current) {
+          if (
+            inVoiceRef.current ||
+            Boolean(activeVoiceChannelIdRef.current) ||
+            Boolean(isJoiningChannelRef.current)
+          ) {
             console.log(`[voice] Senal encolada de ${fromPeerId} (motivo: sin manager)`);
             const now = Date.now();
             const queue = pendingSignalsRef.current.filter((item) => now - item.at < 15000);
@@ -492,11 +531,14 @@ export function useVoiceConnection(activeVoiceChannelId, profile, serverIceServe
         );
         managerRef.current.destroy();
         managerRef.current = null;
+        managerSessionKeyRef.current = null;
+        window.voiceManager = null;
       }
       return;
     }
 
-    if (!inVoice || !voiceChannelId || !localPeerId) return;
+    const targetSessionKey = `${serverId || ""}:${activeVoiceChannelId}`;
+    if (!inVoice || !voiceChannelId || !localPeerId || sessionReadyKey !== targetSessionKey) return;
 
     // Atomic token guard: each effect invocation gets a unique token.
     // If the effect is cancelled (cleanup runs) while startMicrophone() is in-flight,
@@ -506,26 +548,33 @@ export function useVoiceConnection(activeVoiceChannelId, profile, serverIceServe
     const activeTokenRef = { current: effectToken };
 
     const setup = async () => {
+      let manager = null;
       try {
         if (managerRef.current) {
-          if (managerRef.current.channelId !== voiceChannelId) {
-            console.log(
-              `[voice] Logical hardware transition to channel: ${voiceChannelId}`,
-            );
-            managerRef.current.channelId = voiceChannelId;
-            for (const peerId of [...managerRef.current.peers.keys()]) {
-              managerRef.current.disconnectPeer(peerId);
+          if (managerSessionKeyRef.current === targetSessionKey) {
+            if (managerRef.current.channelId !== voiceChannelId) {
+              console.log(
+                `[voice] Logical hardware transition to channel: ${voiceChannelId}`,
+              );
+              managerRef.current.channelId = voiceChannelId;
+              for (const peerId of [...managerRef.current.peers.keys()]) {
+                managerRef.current.disconnectPeer(peerId);
+              }
             }
+            managerRef.current.setMuted(muted);
+            managerRef.current.setDeafened(deafened);
+            return;
           }
-          managerRef.current.setMuted(muted);
-          managerRef.current.setDeafened(deafened);
-          return;
+          managerRef.current.destroy();
+          managerRef.current = null;
+          managerSessionKeyRef.current = null;
+          window.voiceManager = null;
         }
 
         console.log(
           "[voice] Creando manager por primera vez y encendiendo hardware...",
         );
-        const manager = createManager(localPeerId, voiceChannelId);
+        manager = createManager(localPeerId, voiceChannelId);
 
         // Apply current topology to the newly created manager!
         manager.setTopology(networkTopology, sfuHostId);
@@ -549,6 +598,7 @@ export function useVoiceConnection(activeVoiceChannelId, profile, serverIceServe
         if (activeTokenRef.current !== effectToken) {
           console.warn("[voice] Effect was cancelled during mic acquisition. Releasing hardware immediately.");
           manager.destroy();
+          manager = null;
           return;
         }
 
@@ -563,12 +613,14 @@ export function useVoiceConnection(activeVoiceChannelId, profile, serverIceServe
         if (activeTokenRef.current !== effectToken) {
           console.warn("[voice] Effect cancelled during IPC call. Destroying manager.");
           manager.destroy();
+          manager = null;
           return;
         }
 
         manager.setMuted(muted);
         manager.setDeafened(deafened);
         managerRef.current = manager;
+        managerSessionKeyRef.current = targetSessionKey;
         window.voiceManager = manager;
 
         if (members && members.length > 0) {
@@ -587,6 +639,12 @@ export function useVoiceConnection(activeVoiceChannelId, profile, serverIceServe
 
         triggerVoiceFlame(serverId);
       } catch (err) {
+        if (manager) {
+          try {
+            manager.destroy();
+          } catch {}
+          manager = null;
+        }
         if (activeTokenRef.current === effectToken) {
           console.error("[voice] Error fatal de hardware multimedia:", err);
           let friendlyMsg = err?.message || "Could not access microphone";
@@ -616,12 +674,13 @@ export function useVoiceConnection(activeVoiceChannelId, profile, serverIceServe
     voiceChannelId,
     activeVoiceChannelId,
     serverId,
+    sessionReadyKey,
     createManager,
   ]);
 
   const membersSignature = useMemo(() => {
     return members
-      .map((m) => `${m.peerId}:${m.channelId}`)
+      .map((m) => `${m.peerId}:${m.channelId}:${m.roomCode || ""}`)
       .sort()
       .join("|");
   }, [members]);
@@ -638,7 +697,7 @@ export function useVoiceConnection(activeVoiceChannelId, profile, serverIceServe
         console.error,
       );
     }
-  }, [membersSignature, inVoice, voiceChannelId, syncPeerConnections, networkTopology]);
+  }, [membersSignature, inVoice, voiceChannelId, syncPeerConnections, networkTopology, sfuHostId]);
 
   useEffect(() => {
     const inputMode = audioSettings.inputMode || "vad";
@@ -813,6 +872,8 @@ export function useVoiceConnection(activeVoiceChannelId, profile, serverIceServe
 
   const leaveVoice = useCallback(async () => {
     isJoiningChannelRef.current = null;
+    managerSessionKeyRef.current = null;
+    setSessionReadyKey(null);
     prevVoiceStreamStateRef.current = { channelId: null, streamingPeers: new Map() };
 
     notificationManager.trigger("LOCAL_LEFT_VOICE");
@@ -902,6 +963,7 @@ export function useVoiceConnection(activeVoiceChannelId, profile, serverIceServe
     if (!activeVoiceChannelId) {
       currentSessionKeyRef.current = null;
       isJoiningChannelRef.current = null;
+      setSessionReadyKey(null);
       return;
     }
     const api = window.electronAPI;
@@ -915,6 +977,7 @@ export function useVoiceConnection(activeVoiceChannelId, profile, serverIceServe
     (async () => {
       try {
         isJoiningChannelRef.current = sessionKey;
+        setSessionReadyKey(null);
 
         if (
           inVoice ||
@@ -923,6 +986,8 @@ export function useVoiceConnection(activeVoiceChannelId, profile, serverIceServe
         ) {
           managerRef.current?.destroy();
           managerRef.current = null;
+          managerSessionKeyRef.current = null;
+          window.voiceManager = null;
           await api.leaveVoice();
         }
 
@@ -935,7 +1000,6 @@ export function useVoiceConnection(activeVoiceChannelId, profile, serverIceServe
           if (res?.error) {
             console.warn("[Voice Connection] Could not join voice:", res.error);
             setError(res.error);
-            isJoiningChannelRef.current = null;
             return;
           }
 
@@ -944,12 +1008,16 @@ export function useVoiceConnection(activeVoiceChannelId, profile, serverIceServe
           triggerVoiceFlame(serverId);
 
           await refreshState();
+          if (!cancelled) {
+            setSessionReadyKey(sessionKey);
+          }
         }
       } catch (err) {
-        isJoiningChannelRef.current = null;
         if (!cancelled) setError(err.message);
       } finally {
-        isJoiningChannelRef.current = null;
+        if (isJoiningChannelRef.current === sessionKey) {
+          isJoiningChannelRef.current = null;
+        }
       }
     })();
 

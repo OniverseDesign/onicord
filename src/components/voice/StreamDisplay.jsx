@@ -361,11 +361,11 @@ export default function StreamDisplay({
     ? `${
         IsPipClosed ? "hidden" : ""
       } fixed bg-onicord-surface w-[340px] h-[190px] rounded-onicord-inner overflow-hidden border-2 border-[var(--accent-purple)] shadow-2xl z-50 cursor-move group hover:scale-[1.01] transition-transform duration-fast touch-none select-none`
-    : `relative flex-1 w-full h-full min-h-0 min-w-0 flex flex-col select-none overflow-hidden bg-black ${
-        isFullscreen
-          ? "fixed inset-0 z-50 w-screen h-screen rounded-none border-none"
-          : "rounded-onicord-inner border border-onicord-island group/stage"
-      } ${isFullscreen && !showControls ? "cursor-none" : "cursor-default"}`;
+    : isFullscreen
+    ? `fixed inset-0 z-50 w-screen h-screen flex flex-col select-none overflow-hidden bg-black rounded-none border-none ${
+        !showControls ? "cursor-none" : "cursor-default"
+      }`
+    : "relative flex-1 w-full h-full min-h-0 min-w-0 flex flex-col select-none overflow-hidden bg-black rounded-onicord-inner border border-onicord-island group/stage cursor-default";
 
   return (
     <div
@@ -777,11 +777,11 @@ export function MultiStreamDisplay({
 
   const containerClassName = isMini
     ? "fixed bg-onicord-surface w-[340px] h-[190px] rounded-onicord-inner overflow-hidden border-2 border-[var(--accent-purple)] shadow-2xl z-50 cursor-move group hover:scale-[1.01] transition-transform duration-fast touch-none select-none"
-    : `relative flex-1 w-full h-full min-h-0 min-w-0 flex flex-col select-none overflow-hidden bg-black ${
-        isFullscreen
-          ? "fixed inset-0 z-50 w-screen h-screen rounded-none border-none"
-          : "rounded-onicord-inner border border-onicord-island group/stage"
-      } ${isFullscreen && !showControls ? "cursor-none" : "cursor-default"}`;
+    : isFullscreen
+    ? `fixed inset-0 z-50 w-screen h-screen flex flex-col select-none overflow-hidden bg-black rounded-none border-none ${
+        !showControls ? "cursor-none" : "cursor-default"
+      }`
+    : "relative flex-1 w-full h-full min-h-0 min-w-0 flex flex-col select-none overflow-hidden bg-black rounded-onicord-inner border border-onicord-island group/stage cursor-default";
 
   return (
     <div

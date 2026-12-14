@@ -155,7 +155,7 @@ async function handleMetaPacket(roomManager, peerId, type, payload) {
           localMeta &&
           (localMeta.ownerId === senderId || localMeta.creatorID === senderId || checkAdminPermission(localMeta, senderId))
         );
-        if (senderId && !isSelfLeave && !isAdminAction) {
+        if (!senderId || (!isSelfLeave && !isAdminAction)) {
           return;
         }
 
@@ -411,7 +411,14 @@ async function handleMetaPacket(roomManager, peerId, type, payload) {
   if (type === "invite-redeem-res" && payload && payload.requestId) {
     const waiter = roomManager._pendingInviteRedeems?.get(payload.requestId);
     if (waiter) {
-      roomManager._pendingInviteRedeems.delete(payload.requestId);
+      const isTerminal =
+        Boolean(payload.ok) ||
+        payload.reason === "EXPIRED" ||
+        payload.reason === "REVOKED" ||
+        payload.reason === "BANNED";
+      if (isTerminal) {
+        roomManager._pendingInviteRedeems.delete(payload.requestId);
+      }
       waiter(payload);
     }
     return true;
@@ -454,6 +461,17 @@ async function handleMetaPacket(roomManager, peerId, type, payload) {
       }
 
       const cleanSecret = payload.roomSecret.trim();
+      const isLegacyMigrated = Boolean(payload.legacyMigrated);
+      const existingSecret = roomManager.getRoomSecret(code);
+      const existingMigration = meta?.roomSecretMigration;
+      const alreadySynced = Boolean(
+        existingSecret === cleanSecret &&
+        existingMigration?.roomSecret === cleanSecret &&
+        Boolean(existingMigration?.legacyMigrated) === isLegacyMigrated &&
+        (!meta?.ownerPublicKey || String(meta.ownerPublicKey).trim().toLowerCase() === signerPub)
+      );
+      if (alreadySynced) return true;
+
       const serverStore = new ServerStore(roomManager.userDataPath);
       await serverStore.setRoomSecret(code, cleanSecret);
       roomManager._roomSecrets?.set(code, cleanSecret);
@@ -466,16 +484,21 @@ async function handleMetaPacket(roomManager, peerId, type, payload) {
           migratedAt: Number(payload.migratedAt),
           signedByPublicKey: signerPub,
           signature: payload.signature,
+          legacyMigrated: isLegacyMigrated,
         };
         await roomManager.roomMetaStore.save(code, meta);
       }
 
+      const updatedServer = await serverStore.getByRoomCode(code);
+      const isPublicDiscover = Boolean(
+        updatedServer?.discoverConfig?.enabled || meta?.discoverConfig?.enabled
+      );
       await roomManager.p2pService.joinRoom(code, {
         roomSecret: cleanSecret,
-        keepLegacyTopic: true,
+        keepLegacyTopic: Boolean(isLegacyMigrated || isPublicDiscover),
+        setActive: false,
       });
 
-      const updatedServer = await serverStore.getByRoomCode(code);
       if (updatedServer) {
         global.mainWindow?.webContents.send("server:updated", {
           ...updatedServer,
@@ -668,7 +691,7 @@ async function handleMetaPacket(roomManager, peerId, type, payload) {
   if (type === "onicord:discover-announce" && payload) {
     try {
       const discoverService = require("../../services/discoverService.cjs");
-      discoverService.handleIncomingAnnouncement(payload, false, peerId);
+      discoverService.handleIncomingAnnouncement(payload, false, null);
     } catch (err) {
       console.error("[p2p] onicord:discover-announce error:", err.message);
     }
@@ -678,7 +701,7 @@ async function handleMetaPacket(roomManager, peerId, type, payload) {
   if (type === "onicord:discover-unannounce" && payload && payload.roomCode) {
     try {
       const discoverService = require("../../services/discoverService.cjs");
-      await discoverService.handleIncomingUnannounce(payload, peerId);
+      await discoverService.handleIncomingUnannounce(payload, null);
     } catch (err) {
       console.error("[p2p] onicord:discover-unannounce error:", err.message);
     }

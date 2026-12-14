@@ -106,6 +106,30 @@ async function handleVoicePacket(roomManager, peerId, type, payload) {
     return true;
   }
 
+  if (type === "music-history-sync" && payload) {
+    const safeCode = String(payload.roomCode || "").trim().toUpperCase();
+    if (
+      !safeCode ||
+      !Array.isArray(payload.items) ||
+      payload.items.length === 0 ||
+      !roomManager.isPeerInRoom(peerId, safeCode)
+    ) {
+      return true;
+    }
+
+    const store = roomManager._getMusicHistoryStore?.();
+    if (store) {
+      const result = store.merge(safeCode, payload.items.slice(0, 100));
+      if (result?.changed) {
+        global.mainWindow?.webContents.send("music:history-updated", {
+          serverId: safeCode,
+          history: result.history,
+        });
+      }
+    }
+    return true;
+  }
+
   if (type === "watch-party-state" && payload) {
     global.mainWindow?.webContents.send("watch-party:state", {
       ...payload,

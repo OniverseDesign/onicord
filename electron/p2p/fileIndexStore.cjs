@@ -147,11 +147,39 @@ class FileIndexStore {
     try {
       const msgDb = this._dbMgr().getServerDb(safeCode, "messages");
       const rows = msgDb
-        .prepare("SELECT * FROM shared_files ORDER BY uploaded_at ASC LIMIT ?")
+        .prepare("SELECT * FROM shared_files ORDER BY uploaded_at DESC LIMIT ?")
         .all(MAX_FILES);
       return rows.map((r) => this._rowToFile(r));
     } catch {
       return [];
+    }
+  }
+
+  async getById(roomCode, fileId) {
+    const safeCode = this._safeCode(roomCode);
+    if (!safeCode || !fileId) return null;
+    try {
+      const msgDb = this._dbMgr().getServerDb(safeCode, "messages");
+      const row = msgDb
+        .prepare("SELECT * FROM shared_files WHERE file_id = ?")
+        .get(String(fileId).trim());
+      return row ? this._rowToFile(row) : null;
+    } catch {
+      return null;
+    }
+  }
+
+  async setLocalPath(roomCode, fileId, localPath) {
+    const safeCode = this._safeCode(roomCode);
+    if (!safeCode || !fileId || !localPath) return false;
+    try {
+      const msgDb = this._dbMgr().getServerDb(safeCode, "messages");
+      const info = msgDb
+        .prepare("UPDATE shared_files SET local_path = ?, updated_at = ? WHERE file_id = ?")
+        .run(String(localPath), Date.now(), String(fileId).trim());
+      return info.changes > 0;
+    } catch {
+      return false;
     }
   }
 

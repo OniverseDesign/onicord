@@ -16,12 +16,16 @@ export function createNativePeer({
   peerCount = 2,
   lanPeerIPs,
   sameHostPeers = null,
+  getLanPeerIPs = null,
+  getSameHostPeers = null,
   onRemoteVideoUpdate,
 }) {
   const effectivePolicy = iceTransportPolicy === "relay" ? "relay" : "all";
+  const resolveLanPeerIPs = () => (typeof getLanPeerIPs === "function" ? getLanPeerIPs() : lanPeerIPs);
+  const resolveSameHostPeers = () => (typeof getSameHostPeers === "function" ? getSameHostPeers() : sameHostPeers);
   const isLanRewriteEnabled = () =>
     effectivePolicy !== "relay" &&
-    (Boolean(isLan) || (lanPeerIPs?.get(remotePeerId) || []).length > 0);
+    (Boolean(isLan) || (resolveLanPeerIPs()?.get(remotePeerId) || []).length > 0);
   const pc = new RTCPeerConnection({ iceServers, iceTransportPolicy: effectivePolicy });
   const listeners = {};
   let destroyed = false;
@@ -34,6 +38,7 @@ export function createNativePeer({
   let signalQueue = Promise.resolve();
   let negotiationAllowed = Boolean(initiator);
   let skippedNegotiation = false;
+  let iceDisconnectTimer = null;
 
   // Deterministic politeness: peer with higher lexicographical ID is polite and yields on offer collisions
   const isPolite = localPeerId ? localPeerId > remotePeerId : !initiator;
@@ -88,15 +93,16 @@ export function createNativePeer({
     _rewriteRemoteSdp(sdpObj) {
       if (!sdpObj || !sdpObj.sdp) return sdpObj;
       if (!isLanRewriteEnabled()) return sdpObj;
-      const ips = (lanPeerIPs?.get(remotePeerId) || []).filter(Boolean);
-      if (ips.length === 0) return sdpObj;
+      const ips = (resolveLanPeerIPs()?.get(remotePeerId) || []).filter(Boolean);
+      const ipv4 = ips.find((ip) => /^\d{1,3}(\.\d{1,3}){3}$/.test(ip));
+      if (!ipv4) return sdpObj;
 
       let newSdp = sdpObj.sdp;
       const mdnsRegex = /[a-zA-Z0-9-]+\.local/gi;
       if (mdnsRegex.test(newSdp)) {
-        newSdp = newSdp.replace(mdnsRegex, ips[0]);
+        newSdp = newSdp.replace(mdnsRegex, ipv4);
         console.log(
-          `[WebRTC LAN SDP Rewriter] Swapped mDNS hostnames in remote SDP with IP: ${ips[0]} for peer ${remotePeerId}`,
+          `[WebRTC LAN SDP Rewriter] Swapped mDNS hostnames in remote SDP with IP: ${ipv4} for peer ${remotePeerId}`,
         );
       }
       return { type: sdpObj.type, sdp: newSdp };
@@ -134,14 +140,14 @@ export function createNativePeer({
         return [baseCandidate];
       }
 
-      const ips = (lanPeerIPs?.get(remotePeerId) || []).filter(Boolean);
+      const ips = (resolveLanPeerIPs()?.get(remotePeerId) || []).filter(Boolean);
       const mdnsRegex = /[a-zA-Z0-9-]+\.local/gi;
 
       if (!mdnsRegex.test(candidateStr)) {
         return [baseCandidate];
       }
 
-      const targetIPs = sameHostPeers?.has(remotePeerId)
+      const targetIPs = resolveSameHostPeers()?.has(remotePeerId)
         ? [...new Set([...ips, "127.0.0.1"])]
         : [...new Set(ips)];
       if (targetIPs.length === 0) {
@@ -218,6 +224,10 @@ export function createNativePeer({
       if (gatheringTimeout) {
         clearTimeout(gatheringTimeout);
         gatheringTimeout = null;
+      }
+      if (iceDisconnectTimer) {
+        clearTimeout(iceDisconnectTimer);
+        iceDisconnectTimer = null;
       }
       try {
         pc.close();
@@ -317,6 +327,10 @@ export function createNativePeer({
         clearTimeout(gatheringTimeout);
         gatheringTimeout = null;
       }
+      if (iceDisconnectTimer) {
+        clearTimeout(iceDisconnectTimer);
+        iceDisconnectTimer = null;
+      }
     }
   };
 
@@ -326,8 +340,16 @@ export function createNativePeer({
     );
     if (pc.iceConnectionState === "connected" || pc.iceConnectionState === "completed") {
       negotiationAllowed = true;
+      if (iceDisconnectTimer) {
+        clearTimeout(iceDisconnectTimer);
+        iceDisconnectTimer = null;
+      }
     }
     if (pc.iceConnectionState === "failed") {
+      if (iceDisconnectTimer) {
+        clearTimeout(iceDisconnectTimer);
+        iceDisconnectTimer = null;
+      }
       console.warn(
         `[WebRTC] ICE failed for ${remotePeerId}, triggering restart...`,
       );
@@ -337,6 +359,18 @@ export function createNativePeer({
       } catch {}
     } else if (pc.iceConnectionState === "disconnected") {
       console.warn(`[WebRTC] ICE disconnected for ${remotePeerId}`);
+      if (!iceDisconnectTimer) {
+        iceDisconnectTimer = setTimeout(() => {
+          iceDisconnectTimer = null;
+          if (!destroyed && pc.iceConnectionState === "disconnected") {
+            console.warn(`[WebRTC] ICE stuck in disconnected for ${remotePeerId}, triggering restartIce...`);
+            try {
+              negotiationAllowed = true;
+              pc.restartIce?.();
+            } catch {}
+          }
+        }, 4000);
+      }
     }
   };
 
@@ -431,10 +465,16 @@ export function createNativePeer({
         }
       }
 
+      const prevRemoteDescSet = isRemoteDescriptionSet;
       isRemoteDescriptionSet = false;
       const remoteSdp = wrapper._rewriteRemoteSdp(data);
-      await pc.setRemoteDescription(new RTCSessionDescription(remoteSdp));
-      isRemoteDescriptionSet = true;
+      let appliedRemote = false;
+      try {
+        await pc.setRemoteDescription(new RTCSessionDescription(remoteSdp));
+        appliedRemote = true;
+      } finally {
+        isRemoteDescriptionSet = appliedRemote ? true : prevRemoteDescSet;
+      }
 
       while (remoteCandidateQueue.length > 0) {
         const cand = remoteCandidateQueue.shift();
@@ -469,12 +509,18 @@ export function createNativePeer({
         );
         return;
       }
+      const prevRemoteDescSet = isRemoteDescriptionSet;
       isSettingRemoteAnswerPending = true;
       isRemoteDescriptionSet = false;
       const remoteSdp = wrapper._rewriteRemoteSdp(data);
-      await pc.setRemoteDescription(new RTCSessionDescription(remoteSdp));
-      isSettingRemoteAnswerPending = false;
-      isRemoteDescriptionSet = true;
+      let appliedRemote = false;
+      try {
+        await pc.setRemoteDescription(new RTCSessionDescription(remoteSdp));
+        appliedRemote = true;
+      } finally {
+        isSettingRemoteAnswerPending = false;
+        isRemoteDescriptionSet = appliedRemote ? true : prevRemoteDescSet;
+      }
 
       while (remoteCandidateQueue.length > 0) {
         const cand = remoteCandidateQueue.shift();
@@ -486,6 +532,7 @@ export function createNativePeer({
         queueMicrotask(() => makeOffer());
       }
     } else if (data.type === "ice-batch" && Array.isArray(data.candidates)) {
+      if (ignoreOffer) return;
       for (const cand of data.candidates) {
         if (!cand) continue;
         try {
@@ -503,6 +550,7 @@ export function createNativePeer({
         }
       }
     } else if (data.candidate) {
+      if (ignoreOffer) return;
       try {
         const candidates = wrapper._rewriteRemoteCandidate(data);
         for (const cand of candidates) {

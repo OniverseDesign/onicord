@@ -1089,6 +1089,41 @@ class RoomMetaStore {
     });
   }
 
+  _normalizeMetaBeforeSign(meta) {
+    if (!meta || typeof meta !== "object") return meta;
+    try {
+      const cas = this._cas();
+      if ("icon" in meta) meta.icon = cas.storeDataUri(meta.icon || null);
+      if ("banner" in meta) meta.banner = cas.storeDataUri(meta.banner || null);
+      if (meta.discoverConfig) meta.discoverConfig = cas.ingestObject(meta.discoverConfig);
+    } catch {}
+    if (Array.isArray(meta.channels)) {
+      meta.channels = meta.channels
+        .filter((ch) => ch && ch.id)
+        .map((ch) => ({
+          id: String(ch.id),
+          name: safeSliceUnicode(String(ch.name || ch.id), 100),
+          type: String(ch.type || "text"),
+          parentId: ch.parentId || null,
+          nsfw: Boolean(ch.nsfw),
+          isPrivate: Boolean(ch.isPrivate),
+          allowedRoles: Array.isArray(ch.allowedRoles) ? ch.allowedRoles : [],
+          hasSpeakRestrictions: Boolean(ch.hasSpeakRestrictions),
+          disallowedSpeakRoles: Array.isArray(ch.disallowedSpeakRoles) ? ch.disallowedSpeakRoles : [],
+        }));
+    }
+    if (Array.isArray(meta.roles)) {
+      meta.roles = meta.roles
+        .filter((r) => r && r.id)
+        .map((r, idx) => ({
+          ...r,
+          position: idx,
+          hoist: Boolean(r.hoist),
+        }));
+    }
+    return meta;
+  }
+
   async bump(roomCode, patch, updatedByUserId, signingKeyPair = null) {
     const safeCode = this._safeCode(roomCode);
     return this._withLock(safeCode, async () => {
@@ -1101,7 +1136,7 @@ class RoomMetaStore {
         local.ownerId ||
         patch.ownerId ||
         null;
-      const next = {
+      const next = this._normalizeMetaBeforeSign({
         ...local,
         ...patch,
         creatorID: resolvedCreatorId,
@@ -1110,8 +1145,17 @@ class RoomMetaStore {
         version: local.version + 1,
         updatedAt: Date.now(),
         updatedBy: updatedByUserId || null,
-      };
-      const kp = signingKeyPair || global.roomManager?.p2pService?.swarm?.keyPair || null;
+      });
+      let kp =
+        signingKeyPair ||
+        global.roomManager?.p2pService?.getKeyPair?.() ||
+        global.roomManager?.p2pService?.swarm?.keyPair ||
+        null;
+      if (!kp) {
+        try {
+          kp = require("../services/serverService.cjs")._getLocalKeyPair?.() || null;
+        } catch {}
+      }
       if (kp?.secretKey && kp?.publicKey) {
         signMeta(next, kp.secretKey, kp.publicKey);
       }

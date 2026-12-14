@@ -13,11 +13,17 @@ export function VoiceProvider({ profile, children }) {
   const [currentVoiceServer, setCurrentVoiceServer] = useState(null);
   const [currentVoiceChannelId, setCurrentVoiceChannelId] = useState(null);
 
+  const handleBackendVoiceLeave = useCallback(() => {
+    setCurrentVoiceServer(null);
+    setCurrentVoiceChannelId(null);
+  }, []);
+
   const voice = useVoiceConnection(
     currentVoiceChannelId,
     profile,
     currentVoiceServer?.iceServers,
-    currentVoiceServer?.roomCode || currentVoiceServer?.id || ""
+    currentVoiceServer?.roomCode || currentVoiceServer?.id || "",
+    handleBackendVoiceLeave
   );
 
   const leaveVoiceRef = useRef(voice.leaveVoice);

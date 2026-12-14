@@ -677,6 +677,20 @@ class ServerStore {
 
       meta.version = (meta.version || 1) + 1;
       meta.updatedAt = now;
+      metaStore._normalizeMetaBeforeSign?.(meta);
+      try {
+        const { signMeta } = require("./roomMetaStore.cjs");
+        let kp =
+          global.roomManager?.p2pService?.getKeyPair?.() ||
+          global.roomManager?.p2pService?.swarm?.keyPair ||
+          null;
+        if (!kp) {
+          kp = require("../services/serverService.cjs")._getLocalKeyPair?.() || null;
+        }
+        if (kp?.secretKey && kp?.publicKey) {
+          signMeta(meta, kp.secretKey, kp.publicKey);
+        }
+      } catch {}
       metaStore._saveToSqlSync(code, meta);
 
       const extraObj = safeParse(row.extra_json, {});

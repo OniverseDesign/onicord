@@ -393,44 +393,49 @@ class ServerService {
               return ta - tb;
             });
 
-            const newOwnerId = otherMembers[0].id;
-            console.log(`[Owner Inheritance] Transferring ownership of server ${code} from ${meta.ownerId} to oldest member: ${newOwnerId}`);
-
-            const updatedSavedMembers = { ...(meta.savedMembers || {}) };
-            delete updatedSavedMembers[localProfileId];
-
-            let newOwnerPublicKey = null;
-            try {
-              const peersMap = roomManager.p2pService?.peers;
-              if (peersMap) {
-                for (const [pId, pObj] of peersMap.entries()) {
-                  if (pObj?.userId === newOwnerId) {
-                    newOwnerPublicKey = pId;
-                    break;
+            const resolveMemberPublicKey = (memberId) => {
+              try {
+                const peersMap = roomManager.p2pService?.peers;
+                if (peersMap) {
+                  for (const [pId, pObj] of peersMap.entries()) {
+                    if (pObj?.userId === memberId) return pId;
                   }
                 }
-              }
-              if (!newOwnerPublicKey) {
                 const peerTrustService = require("./peerTrustService.cjs");
-                const info = peerTrustService.getPeerVerification(app.getPath("userData"), { userId: newOwnerId });
-                if (info?.peerPublicKey) newOwnerPublicKey = info.peerPublicKey;
-              }
-            } catch (_) {}
-
-            const transferPatch = {
-              ownerId: newOwnerId,
-              savedMembers: updatedSavedMembers,
-              ...(newOwnerPublicKey ? { ownerPublicKey: String(newOwnerPublicKey).toLowerCase() } : {}),
+                const info = peerTrustService.getPeerVerification(app.getPath("userData"), { userId: memberId });
+                if (info?.peerPublicKey) return info.peerPublicKey;
+              } catch (_) {}
+              return null;
             };
 
-            await roomMetaStore.bump(
-              code,
-              transferPatch,
-              localProfileId,
-              this._getLocalKeyPair()
-            );
+            let successor = null;
+            let newOwnerPublicKey = null;
+            for (const candidate of otherMembers) {
+              const pub = resolveMemberPublicKey(candidate.id);
+              if (pub) {
+                successor = candidate;
+                newOwnerPublicKey = pub;
+                break;
+              }
+            }
 
-            await roomManager.publishServerMeta(transferPatch, code).catch(() => {});
+            if (meta.ownerPublicKey && !successor) {
+              console.warn(`[Owner Inheritance] No remaining member has a known Ed25519 publicKey for ${code}; skipping transfer to avoid locking governance.`);
+            } else {
+              const newOwnerId = (successor || otherMembers[0]).id;
+              console.log(`[Owner Inheritance] Transferring ownership of server ${code} from ${meta.ownerId} to member: ${newOwnerId}`);
+
+              const updatedSavedMembers = { ...(meta.savedMembers || {}) };
+              delete updatedSavedMembers[localProfileId];
+
+              const transferPatch = {
+                ownerId: newOwnerId,
+                savedMembers: updatedSavedMembers,
+                ...(newOwnerPublicKey ? { ownerPublicKey: String(newOwnerPublicKey).toLowerCase() } : {}),
+              };
+
+              await roomManager.publishServerMeta(transferPatch, code).catch(() => {});
+            }
           }
           if (localProfileId) {
             await roomMetaStore.removeSavedMember(code, localProfileId);

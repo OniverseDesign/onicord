@@ -1250,15 +1250,6 @@ export default function AddonStageDisplay({
     };
   }, [activeGame]);
 
-  // Notify stage fullscreen changes to system to hide TitleBar and handle Escape
-  useEffect(() => {
-    window.dispatchEvent(
-      new CustomEvent("onicord:stage-fullscreen-change", {
-        detail: { isFullscreen },
-      })
-    );
-  }, [isFullscreen]);
-
   useEffect(() => {
     if (!isFullscreen) return;
     const handleKeyDown = (e) => {
@@ -2021,8 +2012,9 @@ export default function AddonStageDisplay({
       transform: `translate3d(${position.x}px, ${position.y}px, 0)`,
     };
   } else if (isFullscreen) {
-    containerClasses =
-      "fixed inset-0 z-40 w-screen h-screen bg-black flex flex-col select-none overflow-hidden";
+    containerClasses = `fixed inset-0 z-50 w-screen h-screen bg-black flex flex-col select-none overflow-hidden rounded-none border-none ${
+      isCurrentMedia && !showControls ? "cursor-none" : ""
+    }`;
   } else {
     // Modo Normal / Inline
     containerClasses =

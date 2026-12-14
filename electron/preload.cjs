@@ -42,7 +42,10 @@ contextBridge.exposeInMainWorld("electronAPI", {
 
   getRealCPU: () => ipcRenderer.invoke("hardware:getRealCPU"),
   getRealRAM: () => ipcRenderer.invoke("hardware:getRealRAM"),
+  getRealGPU: () => ipcRenderer.invoke("hardware:getRealGPU"),
   getNetworkSpeed: () => ipcRenderer.invoke("hardware:getNetworkSpeed"),
+  getHardwareMetrics: () => ipcRenderer.invoke("hardware:getMetrics"),
+  reportNetworkBytes: (bytes) => ipcRenderer.send("hardware:reportNetworkBytes", bytes),
   getDiagnostics: () => ipcRenderer.invoke("system:getDiagnostics"),
 
   getServerFiles: (roomCode) => ipcRenderer.invoke("storage:getServerFiles", roomCode),
@@ -267,6 +270,11 @@ contextBridge.exposeInMainWorld("electronAPI", {
     const handler = (_event, data) => callback(data);
     ipcRenderer.on("music:channel-cmd", handler);
     return () => ipcRenderer.removeListener("music:channel-cmd", handler);
+  },
+  onMusicHistoryUpdated: (callback) => {
+    const handler = (_event, data) => callback(data);
+    ipcRenderer.on("music:history-updated", handler);
+    return () => ipcRenderer.removeListener("music:history-updated", handler);
   },
 
   broadcastWatchPartyState: (channelId, state, roomCode) =>

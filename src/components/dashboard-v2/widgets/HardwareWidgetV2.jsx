@@ -12,14 +12,17 @@ import ConcentricRings from "../primitives/ConcentricRings";
 const HISTORY_LIMIT = 24;
 
 const telemetryCache = {
-  cpuHistory: Array(16).fill(4),
-  ramHistory: Array(16).fill(180),
+  cpuHistory: Array(16).fill(0),
+  ramHistory: Array(16).fill(0),
+  gpuHistory: Array(16).fill(0),
   netHistory: Array(16).fill(0),
-  cpuNum: 4,
-  ramNum: 180,
+  cpuNum: 0,
+  ramNum: 0,
+  gpuNum: 0,
   netNum: 0,
   cpuText: "0.0",
   ramText: "0 MB",
+  gpuText: "0.0",
   netText: "0.0 KB/s",
 };
 
@@ -39,6 +42,7 @@ const MODES = [
   { id: "all", label: "ALL" },
   { id: "cpu", label: "CPU" },
   { id: "ram", label: "RAM" },
+  { id: "gpu", label: "GPU" },
   { id: "net", label: "NET" },
 ];
 
@@ -58,25 +62,56 @@ export default function HardwareWidgetV2({
 
     const sample = async () => {
       try {
-        const [cpu, ram, net] = await Promise.all([
-          api.getRealCPU?.(),
-          api.getRealRAM?.(),
-          api.getNetworkSpeed?.(),
-        ]);
+        let cpuText = "0.0";
+        let ramText = "0 MB";
+        let gpuText = "0.0";
+        let netText = "0.0 KB/s";
+        let cpuVal = 0;
+        let ramVal = 0;
+        let gpuVal = 0;
+        let netVal = 0;
 
-        const cpuVal = Math.max(0.2, parseFloat(cpu) || 0.2);
-        const ramVal = parseRamMb(ram);
-        const netVal = parseNetKbs(net);
+        if (api.getHardwareMetrics) {
+          const snap = await api.getHardwareMetrics();
+          if (snap) {
+            cpuText = snap.cpuText ?? "0.0";
+            ramText = snap.ramText ?? "0 MB";
+            gpuText = snap.gpuText ?? "0.0";
+            netText = snap.netText ?? "0.0 KB/s";
+            cpuVal = Number.isFinite(snap.cpuNum) ? snap.cpuNum : parseFloat(cpuText) || 0;
+            ramVal = Number.isFinite(snap.ramNum) ? snap.ramNum : parseRamMb(ramText);
+            gpuVal = Number.isFinite(snap.gpuNum) ? snap.gpuNum : parseFloat(gpuText) || 0;
+            netVal = Number.isFinite(snap.netKbs) ? snap.netKbs : parseNetKbs(netText);
+          }
+        } else {
+          const [cpu, ram, gpu, net] = await Promise.all([
+            api.getRealCPU?.(),
+            api.getRealRAM?.(),
+            api.getRealGPU?.(),
+            api.getNetworkSpeed?.(),
+          ]);
+          cpuText = cpu || "0.0";
+          ramText = ram || "0 MB";
+          gpuText = gpu || "0.0";
+          netText = net || "0.0 KB/s";
+          cpuVal = Math.max(0, parseFloat(cpuText) || 0);
+          ramVal = parseRamMb(ramText);
+          gpuVal = Math.max(0, parseFloat(gpuText) || 0);
+          netVal = parseNetKbs(netText);
+        }
 
-        telemetryCache.cpuText = cpu || "0.0";
-        telemetryCache.ramText = ram || "0 MB";
-        telemetryCache.netText = net || "0.0 KB/s";
+        telemetryCache.cpuText = cpuText;
+        telemetryCache.ramText = ramText;
+        telemetryCache.gpuText = gpuText;
+        telemetryCache.netText = netText;
         telemetryCache.cpuNum = cpuVal;
         telemetryCache.ramNum = ramVal;
+        telemetryCache.gpuNum = gpuVal;
         telemetryCache.netNum = netVal;
 
         telemetryCache.cpuHistory = [...telemetryCache.cpuHistory.slice(-(HISTORY_LIMIT - 1)), cpuVal];
         telemetryCache.ramHistory = [...telemetryCache.ramHistory.slice(-(HISTORY_LIMIT - 1)), ramVal];
+        telemetryCache.gpuHistory = [...telemetryCache.gpuHistory.slice(-(HISTORY_LIMIT - 1)), gpuVal];
         telemetryCache.netHistory = [...telemetryCache.netHistory.slice(-(HISTORY_LIMIT - 1)), netVal];
 
         if (isActive) {
@@ -90,14 +125,14 @@ export default function HardwareWidgetV2({
     return () => clearInterval(id);
   }, [isActive]);
 
-  const effectivePing = activeConnectionsCount > 0 ? ping : 0;
-
   const activeData =
     selectedMetric === "ram"
       ? telemetryCache.ramHistory.map((v, i) => ({ id: i, label: `${i + 1}`, value: v }))
-      : selectedMetric === "net"
-        ? telemetryCache.netHistory.map((v, i) => ({ id: i, label: `${i + 1}`, value: v }))
-        : telemetryCache.cpuHistory.map((v, i) => ({ id: i, label: `${i + 1}`, value: v }));
+      : selectedMetric === "gpu"
+        ? telemetryCache.gpuHistory.map((v, i) => ({ id: i, label: `${i + 1}`, value: v }))
+        : selectedMetric === "net"
+          ? telemetryCache.netHistory.map((v, i) => ({ id: i, label: `${i + 1}`, value: v }))
+          : telemetryCache.cpuHistory.map((v, i) => ({ id: i, label: `${i + 1}`, value: v }));
 
   const formatActiveVal = (v) => {
     if (selectedMetric === "ram") return `${Math.round(v)} MB`;
@@ -108,29 +143,34 @@ export default function HardwareWidgetV2({
   const heroValue =
     selectedMetric === "ram"
       ? telemetryCache.ramText.replace(/\s*MB/i, "")
-      : selectedMetric === "net"
-        ? telemetryCache.netText.split(" ")[0]
-        : `${telemetryCache.cpuText}`;
+      : selectedMetric === "gpu"
+        ? `${telemetryCache.gpuText}`
+        : selectedMetric === "net"
+          ? telemetryCache.netText.split(" ")[0]
+          : `${telemetryCache.cpuText}`;
 
   const heroUnit =
     selectedMetric === "ram"
       ? "MB"
-      : selectedMetric === "net"
-        ? telemetryCache.netText.split(" ")[1] || "KB/s"
-        : "%";
+      : selectedMetric === "gpu"
+        ? "%"
+        : selectedMetric === "net"
+          ? telemetryCache.netText.split(" ")[1] || "KB/s"
+          : "%";
 
   const modes = [
     { id: "all", label: t("widgets.hardware.all", "ALL") },
     { id: "cpu", label: "CPU" },
     { id: "ram", label: "RAM" },
+    { id: "gpu", label: t("widgets.hardware.gpuShort", "GPU") },
     { id: "net", label: t("widgets.hardware.netShort", "NET") },
   ];
 
   const ringMetrics = [
     { id: "cpu", label: "CPU", pct: Math.min(100, telemetryCache.cpuNum), colorClass: "text-onicord-accent", val: `${telemetryCache.cpuText}%` },
     { id: "ram", label: "RAM", pct: Math.min(100, (telemetryCache.ramNum / 1024) * 100), colorClass: "text-onicord-success", val: telemetryCache.ramText },
-    { id: "net", label: t("widgets.hardware.netShort", "NET"), pct: Math.min(100, Math.max(8, telemetryCache.netNum / 2)), colorClass: "text-onicord-sapphire", val: telemetryCache.netText },
-    { id: "ping", label: "PING", pct: effectivePing > 0 ? Math.max(10, Math.min(100, 100 - effectivePing / 3)) : 8, colorClass: "text-onicord-peach", val: `${effectivePing}ms` },
+    { id: "gpu", label: t("widgets.hardware.gpuShort", "GPU"), pct: Math.min(100, telemetryCache.gpuNum), colorClass: "text-onicord-peach", val: `${telemetryCache.gpuText}%` },
+    { id: "net", label: t("widgets.hardware.netShort", "NET"), pct: Math.min(100, (telemetryCache.netNum / 512) * 100), colorClass: "text-onicord-sapphire", val: telemetryCache.netText },
   ];
 
   const modeTabs = (
@@ -211,9 +251,11 @@ export default function HardwareWidgetV2({
                 value={
                   selectedMetric === "ram"
                     ? Math.min(100, (telemetryCache.ramNum / 1024) * 100)
-                    : selectedMetric === "net"
-                      ? Math.min(100, telemetryCache.netNum / 2)
-                      : telemetryCache.cpuNum
+                    : selectedMetric === "gpu"
+                      ? telemetryCache.gpuNum
+                      : selectedMetric === "net"
+                        ? Math.min(100, (telemetryCache.netNum / 512) * 100)
+                        : telemetryCache.cpuNum
                 }
                 centerContent={
                   <div className="flex flex-col items-center">

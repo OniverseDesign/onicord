@@ -45,6 +45,8 @@ export default function WatchPartyStage() {
   const ytPlayerInstance = useRef(null);
   const sessionRef = useRef(session);
   sessionRef.current = session;
+  const isFullscreenRef = useRef(isFullscreen);
+  isFullscreenRef.current = isFullscreen;
   const [playerReady, setPlayerReady] = useState(false);
   const [showControls, setShowControls] = useState(true);
   const [duckMultiplier, setDuckMultiplier] = useState(1.0);
@@ -101,7 +103,9 @@ export default function WatchPartyStage() {
   // Clean up OS fullscreen on unmount
   useEffect(() => {
     return () => {
-      window.electronAPI?.setFullscreen?.(false);
+      if (isFullscreenRef.current) {
+        window.electronAPI?.setFullscreen?.(false);
+      }
     };
   }, []);
 
@@ -967,13 +971,15 @@ export default function WatchPartyStage() {
     </div>
   );
 
+  const isMini = isFloating && !isFullscreen;
+
   // Single persistent DOM render: YouTube iframe is NEVER destroyed across normal, fullscreen, and PiP modes!
   return (
     <>
       <div
-        ref={isFloating ? pipContainerRef : containerRef}
+        ref={isMini ? pipContainerRef : containerRef}
         style={
-          isFloating
+          isMini
             ? {
                 transform: `translate3d(${position.x}px, ${position.y}px, 0)`,
                 width: "360px",
@@ -981,21 +987,23 @@ export default function WatchPartyStage() {
               }
             : undefined
         }
-        onPointerDown={isFloating ? handlePointerDown : undefined}
-        onPointerMove={isFloating ? handlePointerMove : undefined}
-        onPointerUp={isFloating ? handlePointerUp : undefined}
-        onDoubleClick={isFloating ? () => setIsFloating(false) : undefined}
+        onPointerDown={isMini ? handlePointerDown : undefined}
+        onPointerMove={isMini ? handlePointerMove : undefined}
+        onPointerUp={isMini ? handlePointerUp : undefined}
+        onDoubleClick={isMini ? () => setIsFloating(false) : undefined}
         onMouseMove={resetInactivityTimer}
         className={
           isFullscreen
-            ? "fixed inset-0 z-50 bg-black flex flex-col justify-center items-center overflow-hidden select-none"
-            : isFloating
+            ? `fixed inset-0 z-50 w-screen h-screen bg-black flex flex-col justify-center items-center overflow-hidden select-none rounded-none border-none ${
+                !showControls ? "cursor-none" : "cursor-default"
+              }`
+            : isMini
             ? "fixed top-0 left-0 bg-onicord-surface rounded-onicord-inner overflow-hidden border-2 border-onicord-accent shadow-2xl z-50 cursor-move group hover:scale-[1.01] transition-transform duration-fast touch-none select-none flex flex-col"
             : "relative flex-1 w-full h-full min-h-0 min-w-0 flex flex-col bg-black select-none overflow-hidden rounded-onicord-inner border border-onicord-island group/stage"
         }
       >
         {/* Top-left overlay badge (in Fullscreen & Inline modes) */}
-        {!isFloating && renderTopBadge()}
+        {!isMini && renderTopBadge()}
 
         {/* Video Area containing the persistent iframe */}
         <div
@@ -1010,7 +1018,7 @@ export default function WatchPartyStage() {
             handleTogglePlayPause();
           }}
           className={`relative flex items-center justify-center bg-black overflow-hidden select-none cursor-pointer ${
-            isFloating
+            isMini
               ? "w-full h-full [&>iframe]:absolute [&>iframe]:inset-x-0 [&>iframe]:-top-[32px] [&>iframe]:h-[calc(100%+64px)] [&>iframe]:w-full [&>iframe]:border-0 [&>iframe]:pointer-events-none [&>iframe]:scale-[1.06]"
               : isFullscreen
               ? "w-full h-full [&>iframe]:absolute [&>iframe]:inset-x-0 [&>iframe]:-top-[52px] [&>iframe]:h-[calc(100%+104px)] [&>iframe]:w-full [&>iframe]:border-0 [&>iframe]:pointer-events-none [&>iframe]:scale-[1.06]"
@@ -1021,10 +1029,10 @@ export default function WatchPartyStage() {
         </div>
 
         {/* Floating PiP Controls Overlay */}
-        {isFloating && renderPipOverlay()}
+        {isMini && renderPipOverlay()}
 
         {/* Main Floating Media Bar (in Fullscreen & Inline modes) */}
-        {!isFloating && renderMediaControlBar()}
+        {!isMini && renderMediaControlBar()}
       </div>
     </>
   );

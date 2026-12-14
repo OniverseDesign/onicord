@@ -296,8 +296,9 @@ function registerMediaFileHandlers() {
     // 2. Check local user uploads cache (fileIndexStore)
     if (global.roomManager?.fileIndexStore) {
       try {
-        const records = await global.roomManager.fileIndexStore.load(targetCode);
-        const localFileMeta = records.find((f) => f.id === id);
+        const localFileMeta = global.roomManager.fileIndexStore.getById
+          ? await global.roomManager.fileIndexStore.getById(targetCode, id)
+          : (await global.roomManager.fileIndexStore.load(targetCode)).find((f) => f.id === id);
         if (localFileMeta && localFileMeta.realPath && fs.existsSync(localFileMeta.realPath)) {
           console.log(`[ARES DOWNLOAD] Archivo ${id} subido localmente ya existe en: ${localFileMeta.realPath}. Reutilizando.`);
           await saveDownloadToRegistry(id, localFileMeta.realPath, targetCode);
@@ -375,7 +376,7 @@ function registerMediaFileHandlers() {
       targetFilePath,
       defaultName,
       Number(fileSize) || 0,
-      options
+      { ...options, roomCode: targetCode }
     );
     if (downloadResult && !downloadResult.error) {
       await saveDownloadToRegistry(String(fileId), targetFilePath, targetCode);

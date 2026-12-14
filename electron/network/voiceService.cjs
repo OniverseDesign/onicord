@@ -22,6 +22,7 @@ class VoiceService {
         userId: localUserId,
         peerId: localId,
         channelId: this.localVoice.channelId,
+        roomCode: this.localVoice.roomCode || null,
         nickname: profile?.nickname ?? "You",
         avatar: profile?.avatar ?? null,
         muted: Boolean(this.localVoice.muted),
@@ -55,6 +56,7 @@ class VoiceService {
           userId: p?.userId || p?.profile?.id || null,
           peerId,
           channelId: p.voiceState.channelId,
+          roomCode: p.voiceState.roomCode || null,
           nickname: p.nickname,
           avatar: p.avatar,
           muted: Boolean(p.voiceState.muted),
@@ -135,6 +137,8 @@ class VoiceService {
       this.initialDeafened = Boolean(this.localVoice.deafened);
     }
     this.localVoice = null;
+    this.networkTopology = "mesh";
+    this.currentSfuHostId = null;
     this._pendingSignals.clear();
     this._broadcastLocalVoiceState(profile, prevRoom);
     if (typeof emitVoiceState === "function") {
@@ -191,12 +195,12 @@ class VoiceService {
     if (!fromPeerId || !toPeerId) return;
     const peer = this.p2p.peers.get(toPeerId);
     if (peer?.socket && !peer.socket.destroyed) {
+      this._flushPendingSignals(toPeerId);
       this.p2p._sendToPeer(toPeerId, "webrtc-signal", {
         fromPeerId,
         channelId,
         signal,
       });
-      this._flushPendingSignals(toPeerId);
     } else {
       if (!this._pendingSignals.has(toPeerId)) {
         this._pendingSignals.set(toPeerId, []);
@@ -282,7 +286,7 @@ class VoiceService {
 
   updateVoiceStreamIds(audioStreamId, videoStreamId, bandwidth, profile, emitVoiceState) {
     if (!this.localVoice) {
-      this.localVoice = { channelId: null, muted: false, deafened: false };
+      return;
     }
     this.localVoice.audioStreamId = audioStreamId || null;
     this.localVoice.videoStreamId = videoStreamId || null;
@@ -363,11 +367,20 @@ class VoiceService {
     const peer = this.p2p.peers.get(fromPeerId);
     if (!peer) return;
 
+    const voiceRoom = payload?.roomCode
+      ? String(payload.roomCode).trim().toUpperCase()
+      : null;
+
     if (!payload?.channelId) {
       delete peer.voiceState;
     } else {
+      const peerRoomSet = this.p2p.peerRooms?.get(fromPeerId);
+      if (voiceRoom && peerRoomSet && !peerRoomSet.has(voiceRoom)) {
+        return;
+      }
       peer.voiceState = {
         channelId: payload.channelId,
+        roomCode: voiceRoom,
         muted: Boolean(payload.muted),
         deafened: Boolean(payload.deafened),
         isStreaming: Boolean(payload.isStreaming),
@@ -401,22 +414,35 @@ class VoiceService {
       console.warn(`[SFU Service] Rechazado sfu-host-claim de ${fromPeerId}: no estamos en un canal de voz.`);
       return false;
     }
-    const peer = this.p2p.peers.get(fromPeerId);
-    if (!peer || peer.voiceState?.channelId !== this.localVoice.channelId) {
-      console.warn(`[SFU Service] Rechazado sfu-host-claim de ${fromPeerId}: no pertenece al canal de voz activo (${this.localVoice.channelId}).`);
-      return false;
-    }
+    const localId = this.p2p._resolveLocalPeerId();
+    const claimedHostId = payload?.peerId || fromPeerId;
     const activeRoom = this.localVoice.roomCode ? String(this.localVoice.roomCode).trim().toUpperCase() : null;
-    if (activeRoom && !this.p2p.peerRooms.get(fromPeerId)?.has(activeRoom)) {
-      console.warn(`[SFU Service] Rechazado sfu-host-claim de ${fromPeerId}: el peer no pertenece a la sala ${activeRoom}.`);
+
+    if (claimedHostId !== localId) {
+      const claimedPeer = this.p2p.peers.get(claimedHostId);
+      if (!claimedPeer || claimedPeer.voiceState?.channelId !== this.localVoice.channelId) {
+        console.warn(`[SFU Service] Rechazado sfu-host-claim para ${claimedHostId}: no pertenece al canal de voz activo (${this.localVoice.channelId}).`);
+        return false;
+      }
+      const claimedRooms = this.p2p.peerRooms?.get(claimedHostId);
+      if (activeRoom && claimedRooms && !claimedRooms.has(activeRoom)) {
+        console.warn(`[SFU Service] Rechazado sfu-host-claim para ${claimedHostId}: el peer no pertenece a la sala ${activeRoom}.`);
+        return false;
+      }
+    }
+
+    const senderPeer = this.p2p.peers.get(fromPeerId);
+    const senderRooms = this.p2p.peerRooms?.get(fromPeerId);
+    if (!senderPeer || (activeRoom && senderRooms && !senderRooms.has(activeRoom))) {
+      console.warn(`[SFU Service] Rechazado sfu-host-claim de ${fromPeerId}: remitente no autorizado en sala ${activeRoom}.`);
       return false;
     }
 
-    console.log(`\n👑 [SFU Service] El peer ${fromPeerId} reclama ser el Servidor Central de Voz.`);
-    this.currentSfuHostId = fromPeerId;
+    console.log(`\n👑 [SFU Service] El peer ${claimedHostId} reclama ser el Servidor Central de Voz.`);
+    this.currentSfuHostId = claimedHostId;
     this.networkTopology = "sfu";
     global.mainWindow?.webContents.send("voice:sfu-migrated", {
-      newHostId: fromPeerId,
+      newHostId: claimedHostId,
       topology: "sfu",
     });
     return true;
@@ -437,14 +463,14 @@ class VoiceService {
       } else {
         peer.averagePing = peer.averagePing * 0.7 + rtt * 0.3;
       }
-      if (this.localVoice?.channelId) {
+      if (this.localVoice?.channelId && this.networkTopology === "sfu") {
         const oldScore = this.localVoice.sfuScore || 0;
         this._recalculateLocalSfuScore();
         if (Math.abs((this.localVoice.sfuScore || 0) - oldScore) > 5) {
           this._broadcastLocalVoiceState(profile);
           if (typeof emitVoiceState === "function") {
-      emitVoiceState();
-    }
+            emitVoiceState();
+          }
         }
       }
     }
@@ -452,6 +478,10 @@ class VoiceService {
 
   handlePeerLeft(peerId, emitVoiceState) {
     this._pendingSignals.delete(peerId);
+    const peer = this.p2p.peers.get(peerId);
+    if (peer) {
+      delete peer.voiceState;
+    }
     if (this.currentSfuHostId === peerId) {
       console.log(`[SFU Service] El Host SFU (${peerId}) se ha desconectado. Revirtiendo a mesh...`);
       this.currentSfuHostId = null;
@@ -468,37 +498,6 @@ class VoiceService {
   }
 
   handlePeerJoined(peerId, socket) {
-    if (this.localVoice?.channelId) {
-      const localId = this.p2p._resolveLocalPeerId();
-      if (localId) {
-        safeWriteSocket(
-          socket,
-          encodeMessage("voice-state", {
-            peerId: localId,
-            channelId: this.localVoice.channelId,
-            roomCode: this.localVoice.roomCode || this.p2p.roomCode || null,
-            muted: Boolean(this.localVoice.muted),
-            deafened: Boolean(this.localVoice.deafened),
-            nickname: this.p2p.profile?.nickname,
-            avatar: this.p2p.profile?.avatar,
-            isStreaming: Boolean(this.localVoice.isStreaming),
-            audioStreamId: this.localVoice.audioStreamId || null,
-            videoStreamId: this.localVoice.videoStreamId || null,
-            sfuScore: this.localVoice.sfuScore || 0,
-            bandwidth: this.localVoice.bandwidth || 0,
-            joinedAt: this.localVoice.joinedAt || Date.now(),
-          })
-        );
-      }
-    }
-
-    if (this.currentSfuHostId) {
-      safeWriteSocket(
-        socket,
-        encodeMessage("sfu-host-claim", { peerId: this.currentSfuHostId })
-      );
-    }
-
     this._flushPendingSignals(peerId);
   }
 }

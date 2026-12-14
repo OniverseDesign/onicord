@@ -1,3 +1,13 @@
+# Onicord v0.4.5
+
+## Changes
+
+- **Cross-Platform Hardware Telemetry & GPU Monitoring (`HardwareWidgetV2`)**: Added `electron/services/telemetryService.cjs` with OS-accurate CPU, Private Working Set / PSS RAM, GPU (`typeperf` on Windows, DRM `fdinfo` & `nvidia-smi` on Linux), and live P2P/HTTP network byte accounting (`hardware:getMetrics`, `hardware:getRealGPU`, `hardware:reportNetworkBytes`). Upgraded `HardwareWidgetV2.jsx`, `AboutTab.jsx`, `systemDiagHandlers.cjs`, `preload.cjs`, and locales (`en.json`, `es.json`, `pt.json`) with a dedicated `GPU` mode and process count diagnostics.
+- **P2P Synced Music Play History (`MusicHistoryStore`)**: Added `electron/p2p/musicHistoryStore.cjs` with richness-scored merging, CAS thumbnail/avatar storage, and HTTPS URL sanitization, wired into `roomManager.cjs` (`broadcastMusicHistory`, `syncMusicHistoryWithPeer`), `profileStorageHandlers.cjs`, `preload.cjs` (`onMusicHistoryUpdated`), and `MusicContext.jsx` so server play history synchronizes seamlessly across peers.
+- **P2P Core, Security, Power Lifecycle & Transfer Hardening**: Hardened `p2pService.cjs`, `roomManager.cjs`, `chatService.cjs`, `fileService.cjs`, `discoverService.cjs`, `serverService.cjs`, `roomMetaStore.cjs`, `serverStore.cjs`, `fileIndexStore.cjs`, and packet handlers (`chatPacketHandlers.cjs`, `metaPacketHandlers.cjs`, `voicePacketHandlers.cjs`) with room-scoped authorization guards, rotated `[E2EE2:e2]:` decryption across extractors, v2 `roomSecret` migration recovery (`p2pServerHandlers.cjs`), strict file chunk length verification and room-scoped error handling, `powerMonitor` suspend/resume + graceful `before-quit` swarm cleanup (`main.cjs`), and batched Discover syncs with per-server knock rate limiting.
+- **Voice Room Isolation, WebRTC Recovery & Stage Fullscreen Sync**: Scoped voice membership and SFU host claims by `roomCode` (`voiceService.cjs`, `useVoiceConnection.js`, `VoiceContext.jsx`, `VoicePeerManager.js`, `VoiceSfuRouter.js`, `RoomView.jsx`), added automatic `restartIce` recovery on stuck `disconnected` ICE states and safe remote SDP rollback (`WebRtcPeerWrapper.js`), and unified OS/stage fullscreen synchronization across `RoomView.jsx`, `StreamDisplay.jsx`, `AddonStageDisplay.jsx`, and `WatchPartyStage.jsx`.
+- **Expanded Automated Unit Test Coverage**: Added 8 new test suites (`chatService`, `discoverService`, `fileService`, `metaHandlers`, `p2pService`, `roomManager`, `telemetryService`, `voiceService`), expanding automated `npm test` coverage from 12 tests to 62 passing tests across 17 suites.
+
 # Onicord v0.4.4
 
 ## Changes

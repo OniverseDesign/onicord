@@ -281,7 +281,7 @@
       "widgetDesc": {
         "hora": "Reloj adaptable Swiss, LED Matrix y Analógico",
         "weather": "Temperatura actual, min/max y pronóstico por hora",
-        "hardware": "CPU, RAM, Red y Ping con anillos y barras interactivas",
+        "hardware": "CPU, RAM, GPU y Red con anillos y barras interactivas",
         "music-player": "Reproductor compartido, cola e historial",
         "gaming_stats": "Presencia en vivo y tiempo acumulado",
         "conexion": "Mapa orbital P2P y latencia con peers",
@@ -313,6 +313,7 @@
       "live": "En vivo",
       "all": "TODO",
       "netShort": "RED",
+      "gpuShort": "GPU",
       "cpuShort": "CPU",
       "cpuApp": "CPU App",
       "memoryOS": "Memory OS",

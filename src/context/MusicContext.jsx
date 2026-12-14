@@ -166,46 +166,72 @@ export function MusicProvider({ profile, activeServer, children }) {
     return expected;
   }, []);
 
-  // 1. Load server play history when active server changes
+  // 1. Load server play history when active server changes & subscribe to P2P merges
   useEffect(() => {
-    if (!activeServerId || !window.electronAPI?.loadHistory) return;
-    window.electronAPI.loadHistory(activeServerId).then((history) => {
-      if (Array.isArray(history)) {
-        setPlayHistory(history.slice(0, 100));
+    if (!activeServerId) {
+      setPlayHistory([]);
+      return;
+    }
+
+    let cancelled = false;
+    if (window.electronAPI?.loadHistory) {
+      window.electronAPI.loadHistory(activeServerId).then((history) => {
+        if (!cancelled && Array.isArray(history)) {
+          setPlayHistory(history.slice(0, 100));
+        }
+      }).catch(console.error);
+    }
+
+    const normalizedActive = String(activeServerId).trim().toUpperCase();
+    const unsubHistory = window.electronAPI?.onMusicHistoryUpdated?.((payload) => {
+      if (cancelled || !payload) return;
+      const incomingId = String(payload.serverId || "").trim().toUpperCase();
+      if (incomingId === normalizedActive && Array.isArray(payload.history)) {
+        setPlayHistory(payload.history.slice(0, 100));
       }
-    }).catch(console.error);
+    });
+
+    return () => {
+      cancelled = true;
+      unsubHistory?.();
+    };
   }, [activeServerId]);
 
-  // Record track to play history on playback start
+  // Record track to play history on playback start and broadcast P2P merge
   const recordToHistory = useCallback((track) => {
     if (!track || !track.trackId || !activeServerId) return;
+
+    const historyItem = {
+      id: track.trackId,
+      trackId: track.trackId,
+      title: track.title || "Audio",
+      author: track.author || "Unknown",
+      duration: track.duration || "0:00",
+      durationSeconds: track.durationSeconds || 0,
+      thumbnail: track.thumbnail || "",
+      source: track.source || "Audio",
+      originalUrl: track.originalUrl || track.audioUrl || "",
+      playedAt: Date.now(),
+      playedBy: profile ? {
+        id: profile.id,
+        nickname: profile.nickname,
+        avatar: profile.avatar,
+      } : null,
+    };
+
     setPlayHistory((prev) => {
-      const historyItem = {
-        id: track.trackId,
-        trackId: track.trackId,
-        title: track.title || "Audio",
-        author: track.author || "Unknown",
-        duration: track.duration || "0:00",
-        durationSeconds: track.durationSeconds || 0,
-        thumbnail: track.thumbnail || "",
-        source: track.source || "Audio",
-        originalUrl: track.originalUrl || track.audioUrl || "",
-        playedAt: Date.now(),
-        playedBy: profile ? {
-          id: profile.id,
-          nickname: profile.nickname,
-          avatar: profile.avatar,
-        } : null,
-      };
-
       const filtered = prev.filter((t) => t && t.trackId !== track.trackId);
-      const updated = [historyItem, ...filtered].slice(0, 100);
-
-      if (window.electronAPI?.saveHistory) {
-        window.electronAPI.saveHistory(activeServerId, updated).catch(console.error);
-      }
-      return updated;
+      return [historyItem, ...filtered].slice(0, 100);
     });
+
+    if (window.electronAPI?.saveHistory) {
+      const targetServerId = activeServerId;
+      window.electronAPI.saveHistory(targetServerId, [historyItem]).then((res) => {
+        if (res?.success && Array.isArray(res.history)) {
+          setPlayHistory(res.history.slice(0, 100));
+        }
+      }).catch(console.error);
+    }
   }, [activeServerId, profile]);
 
   // 2. Authoritative state broadcast (DJ only)

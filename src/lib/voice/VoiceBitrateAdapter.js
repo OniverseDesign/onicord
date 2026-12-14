@@ -262,6 +262,9 @@ export class VoiceStatsMonitor {
               const deltaTxBytes = Math.max(0, totalOutboundBytes - prev.totalOutboundBytes);
               rxKbps = Math.round((deltaRxBytes * 8) / (elapsedSec * 1000));
               txKbps = Math.round((deltaTxBytes * 8) / (elapsedSec * 1000));
+              if (deltaRxBytes + deltaTxBytes > 0) {
+                window.electronAPI?.reportNetworkBytes?.(deltaRxBytes + deltaTxBytes);
+              }
             }
           } else {
             const total = inboundAudioPackets + totalLost;

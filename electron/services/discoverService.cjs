@@ -20,7 +20,7 @@ const MAX_REVOCATIONS_PER_SYNC = 15;
 const CLOCK_SKEW_ALLOWANCE_MS = 5 * 60 * 1000;
 const HEAL_REPLY_COOLDOWN_MS = 30 * 1000;
 const TOAST_THROTTLE_MS = 4000; // 4 seconds between knock toasts to prevent UI freeze
-const MAX_DISCOVER_BUFFER_BYTES = 1024 * 1024; // 1 MB strict line limit on discover sockets
+const MAX_DISCOVER_BUFFER_BYTES = 16 * 1024 * 1024; // 16 MB buffer limit to accommodate uncompressed 8 MB banners in JSON
 const DISCOVER_RATE_CAPACITY = 40;
 const DISCOVER_RATE_REFILL_PER_SEC = 20;
 
@@ -408,6 +408,7 @@ class DiscoverService {
       rateLastRefill: Date.now(),
       rateDropCount: 0,
       rateWindowStart: Date.now(),
+      lastActivity: Date.now(),
     };
 
     this.discoverPeers.set(peerId, peer);
@@ -458,6 +459,7 @@ class DiscoverService {
   async _onDiscoverData(peerId, chunk) {
     const peer = this.discoverPeers.get(peerId);
     if (!peer) return;
+    peer.lastActivity = Date.now();
     if (!peer.decoder) peer.decoder = new StringDecoder("utf8");
 
     const prev = this._discoverBuffers.get(peerId) || "";
@@ -564,6 +566,16 @@ class DiscoverService {
     // Heartbeat: sync local public servers and broadcast discoveries every 60 seconds
     this.announceInterval = setInterval(() => {
       this.syncAndAnnounceLocalServers();
+    }, 60000);
+
+    // Periodic cleanup of dead or idle discover sockets (> 5 min inactivity)
+    this.cleanupInterval = setInterval(() => {
+      const now = Date.now();
+      for (const [peerId, peer] of this.discoverPeers.entries()) {
+        if (!peer?.socket || peer.socket.destroyed || now - (peer.lastActivity || 0) > 5 * 60 * 1000) {
+          this._removeDiscoverPeer(peerId);
+        }
+      }
     }, 60000);
 
     // Initial check right after startup
@@ -789,14 +801,9 @@ class DiscoverService {
 
       const activeDiscovered = this.getDiscoveredServers();
 
-      // If replying to a specific discover peer, share known cached discoveries (preserving timestamps) & recent signed revocations
+      // If replying to a specific discover peer, send recent signed revocations first,
+      // then batch cached discoveries in groups of 15 using existing onicord:discover-res
       if (targetPeerId) {
-        for (const srv of activeDiscovered) {
-          if (!localSentCodes.has(srv.roomCode)) {
-            this._sendDiscoverToPeer(targetPeerId, "onicord:discover-announce", srv);
-          }
-        }
-
         this._pruneRevocations();
         const recentSignedRevocations = Array.from(this.revokedServers.values())
           .filter((rev) => rev && rev.signature)
@@ -804,6 +811,16 @@ class DiscoverService {
           .slice(0, MAX_REVOCATIONS_PER_SYNC);
         for (const rev of recentSignedRevocations) {
           this._sendRevocationToPeer(targetPeerId, rev);
+        }
+
+        const cachedToSend = activeDiscovered.filter((srv) => !localSentCodes.has(srv.roomCode));
+        const BATCH_SIZE = 15;
+        for (let i = 0; i < cachedToSend.length; i += BATCH_SIZE) {
+          const chunk = cachedToSend.slice(i, i + BATCH_SIZE);
+          this._sendDiscoverToPeer(targetPeerId, "onicord:discover-res", { servers: chunk });
+          if (i + BATCH_SIZE < cachedToSend.length) {
+            await new Promise((r) => setTimeout(r, 40));
+          }
         }
       }
     } catch (err) {
@@ -1085,7 +1102,13 @@ class DiscoverService {
     if (!payload?.roomCode) return false;
     const targetCode = sanitizeString(payload.roomCode, LIMITS.roomCode).toUpperCase();
     const roomManager = roomManagerArg || global.roomManager;
-    const myProfile = roomManager?.profile || roomManager?.p2pService?.profile;
+    let myProfile = roomManager?.profile || roomManager?.p2pService?.profile || null;
+    if (!myProfile?.id) {
+      try {
+        const profileService = require("./profileService.cjs");
+        myProfile = profileService.activeProfile || myProfile;
+      } catch {}
+    }
     const myId = myProfile?.id;
     if (!myId || payload.applicantId !== myId || !targetCode) return false;
 
@@ -1123,7 +1146,14 @@ class DiscoverService {
     if (!payload?.roomCode) return false;
     const targetCode = sanitizeString(payload.roomCode, LIMITS.roomCode).toUpperCase();
     const roomManager = roomManagerArg || global.roomManager;
-    const myId = roomManager?.profile?.id || roomManager?.p2pService?.profile?.id;
+    let myProfile = roomManager?.profile || roomManager?.p2pService?.profile || null;
+    if (!myProfile?.id) {
+      try {
+        const profileService = require("./profileService.cjs");
+        myProfile = profileService.activeProfile || myProfile;
+      } catch {}
+    }
+    const myId = myProfile?.id;
     if (!myId || payload.applicantId !== myId || !targetCode) return false;
 
     this._prunePendingOutgoingKnocks();
@@ -1205,14 +1235,15 @@ class DiscoverService {
         return { success: false, ignored: true, error: tMain("discover.noAdminPerms") };
       }
 
-      // Rate-limiting check: Prevent flooding from same applicant
+      // Rate-limiting check: Prevent flooding per server + applicant
       const now = Date.now();
-      const lastKnock = this.knockRateLimits.get(applicantId) || 0;
+      const rateKey = `${targetCode}:${applicantId}`;
+      const lastKnock = this.knockRateLimits.get(rateKey) || 0;
       if (now - lastKnock < KNOCK_RATE_LIMIT_MS) {
-        console.warn(`[DiscoverService] Rate-limit activo: knock bloqueado para ${applicantId}`);
+        console.warn(`[DiscoverService] Rate-limit activo: knock bloqueado para ${rateKey}`);
         return { success: false, error: tMain("discover.rateLimited") };
       }
-      this.knockRateLimits.set(applicantId, now);
+      this.knockRateLimits.set(rateKey, now);
 
       const conf = server.discoverConfig || {
         enabled: true,

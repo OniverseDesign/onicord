@@ -56,6 +56,7 @@ export class VoicePeerManager {
   constructor({
     localPeerId,
     channelId,
+    roomCode = null,
     onSignalOut,
     onRemoteStream,
     onError,
@@ -76,6 +77,7 @@ export class VoicePeerManager {
     this.audioSettings = audioSettings;
     this.localPeerId = localPeerId;
     this.channelId = channelId;
+    this.roomCode = roomCode ? String(roomCode).trim().toUpperCase() : null;
     this.onSignalOut = onSignalOut;
     this.onRemoteStream = onRemoteStream;
     this.onError = onError;
@@ -135,7 +137,10 @@ export class VoicePeerManager {
       console.log("[WebRTC] Network came online! Resetting reconnection counters and trying handshake...");
       this.reconnectAttempts.clear();
 
-      const activeMemberIds = new Set(this.voiceMembers ? this.voiceMembers.map((m) => m.peerId) : []);
+      const activeMembers = this.voiceMembers
+        ? this.voiceMembers.filter((m) => this._isMemberInCurrentChannel(m))
+        : [];
+      const activeMemberIds = new Set(activeMembers.map((m) => m.peerId));
       for (const peerId of this.peers.keys()) {
         const peer = this.peers.get(peerId);
         if (!activeMemberIds.has(peerId) || peer._pc?.connectionState === "failed" || peer._pc?.connectionState === "disconnected") {
@@ -143,8 +148,8 @@ export class VoicePeerManager {
         }
       }
 
-      if (this.voiceMembers && this.localStream) {
-        this.voiceMembers.forEach(async (member) => {
+      if (activeMembers.length > 0 && this.localStream) {
+        activeMembers.forEach(async (member) => {
           if (member.peerId !== this.localPeerId && !this.peers.has(member.peerId)) {
             const initiator = this.shouldInitiate(member.peerId);
             console.log(`[WebRTC] Spawning new connection to ${member.peerId} after network recovery`);
@@ -231,6 +236,11 @@ export class VoicePeerManager {
   }
 
   removePeer(peerId) {
+    if (this._negotiationWatchdogs.has(peerId)) {
+      clearTimeout(this._negotiationWatchdogs.get(peerId));
+      this._negotiationWatchdogs.delete(peerId);
+    }
+    this._pendingRemoteSignals.delete(peerId);
     const peer = this.peers.get(peerId);
     if (peer) {
       try {
@@ -241,6 +251,9 @@ export class VoicePeerManager {
         console.warn(`[voice] Error menor al destruir peer ${peerId}:`, err.message);
       }
       this.peers.delete(peerId);
+    }
+    if (this.isLocalHost) {
+      this.sfuRouter.cleanupForwardedTracksOfPeer(peerId);
     }
     this.statsMonitor.removePeer(peerId);
     this.audioEngine.disposePeerAudio(peerId);
@@ -687,6 +700,14 @@ export class VoicePeerManager {
     }
   }
 
+  _isMemberInCurrentChannel(member) {
+    if (!member || member.channelId !== this.channelId) return false;
+    if (member.roomCode && this.roomCode) {
+      return String(member.roomCode).trim().toUpperCase() === this.roomCode;
+    }
+    return true;
+  }
+
   _isPeerAlive(peer) {
     if (!peer || peer.destroyed || !peer._pc) return false;
     const pc = peer._pc;
@@ -792,6 +813,8 @@ export class VoicePeerManager {
       peerCount,
       lanPeerIPs: this.lanPeerIPs,
       sameHostPeers: this.sameHostPeers,
+      getLanPeerIPs: () => this.lanPeerIPs,
+      getSameHostPeers: () => this.sameHostPeers,
       onRemoteVideoUpdate: (pId, st) => {
         if (st) {
           this._remoteVideoStreams.set(pId, st);
@@ -827,9 +850,9 @@ export class VoicePeerManager {
         ? this.options.iceServers
         : DEFAULT_ICE_SERVERS;
 
-    if (alwaysRelay && !hasTurnServer(customizedIceServers)) {
+    if (!hasTurnServer(customizedIceServers)) {
       console.warn(
-        "[voice] Always Relay enabled but custom iceServers lack TURN; appending default TURN relays",
+        "[voice] Custom iceServers lack TURN; appending default TURN relays",
       );
       customizedIceServers = [...customizedIceServers, ...DEFAULT_TURN_SERVERS];
     }
@@ -858,11 +881,7 @@ export class VoicePeerManager {
       this._negotiationWatchdogs.delete(remotePeerId);
       const currentPeer = this.peers.get(remotePeerId);
       const connState = currentPeer?._pc?.connectionState;
-      if (
-        currentPeer === peer &&
-        connState !== "connected" &&
-        connState !== "connecting"
-      ) {
+      if (currentPeer === peer && connState !== "connected") {
         console.warn(`[voice] Negotiation watchdog: recreando conexion con ${remotePeerId} (estado: ${connState})`);
         this.disconnectPeer(remotePeerId, true);
         this.attemptReconnection(remotePeerId);
@@ -1027,6 +1046,21 @@ export class VoicePeerManager {
       this.disconnectPeer(remotePeerId);
       this.attemptReconnection(remotePeerId);
     });
+
+    const buffered = this._pendingRemoteSignals.get(remotePeerId);
+    if (buffered && buffered.length > 0) {
+      this._pendingRemoteSignals.delete(remotePeerId);
+      const now = Date.now();
+      for (const item of buffered) {
+        if (now - item.at < 15000) {
+          try {
+            peer.signal(item.signal);
+          } catch (err) {
+            console.warn(`[voice] Error flushing buffered signal for ${remotePeerId}:`, err.message);
+          }
+        }
+      }
+    }
   }
 
   async onRemoteJoinedVoice(peerId) {
@@ -1043,13 +1077,16 @@ export class VoicePeerManager {
 
   onRemoteLeftVoice(peerId) {
     this._notifiedPeerJoins.delete(peerId);
+    this.reconnectAttempts.delete(peerId);
     this.disconnectPeer(peerId);
   }
 
   attemptReconnection(remotePeerId) {
     if (!this.localStream || !this.channelId) return;
 
-    const isStillInChannel = this.voiceMembers?.some((m) => m.peerId === remotePeerId);
+    const isStillInChannel = this.voiceMembers?.some(
+      (m) => m.peerId === remotePeerId && this._isMemberInCurrentChannel(m),
+    );
     if (!isStillInChannel) return;
 
     const attempts = this.reconnectAttempts.get(remotePeerId) || 0;
@@ -1058,7 +1095,9 @@ export class VoicePeerManager {
     this.reconnectAttempts.set(remotePeerId, attempts + 1);
 
     setTimeout(async () => {
-      const stillInChannel = this.voiceMembers?.some((m) => m.peerId === remotePeerId);
+      const stillInChannel = this.voiceMembers?.some(
+        (m) => m.peerId === remotePeerId && this._isMemberInCurrentChannel(m),
+      );
       if (stillInChannel && !this.peers.has(remotePeerId) && this.localStream) {
         const initiator = this.shouldInitiate(remotePeerId);
         await this.connectToPeer(remotePeerId, { initiator });
@@ -1088,6 +1127,20 @@ export class VoicePeerManager {
     const isDisconnectedOffer = isOffer && peer && peer._pc?.connectionState === "disconnected";
 
     if (isDead || isDisconnectedOffer) {
+      if (!isOffer) {
+        if (!this._pendingRemoteSignals.has(fromPeerId)) {
+          this._pendingRemoteSignals.set(fromPeerId, []);
+        }
+        const now = Date.now();
+        const queue = this._pendingRemoteSignals
+          .get(fromPeerId)
+          .filter((item) => now - item.at < 15000);
+        if (queue.length < 50) {
+          queue.push({ signal, at: now });
+        }
+        this._pendingRemoteSignals.set(fromPeerId, queue);
+        return;
+      }
       if (peer) this.disconnectPeer(fromPeerId, true);
       await this.connectToPeer(fromPeerId, { initiator: false });
       peer = this.peers.get(fromPeerId);
@@ -1208,6 +1261,14 @@ export class VoicePeerManager {
     }
 
     const micTrack = this.localStream?.getAudioTracks()[0];
+    const forwardedTrackSet = new Set();
+    if (this.sfuRouter?._forwardedTracks) {
+      for (const items of this.sfuRouter._forwardedTracks.values()) {
+        for (const item of items) {
+          if (item?.track) forwardedTrackSet.add(item.track);
+        }
+      }
+    }
 
     // Sync video track and cleaned screen audio track together across connected peers
     for (const [peerId, peer] of this.peers.entries()) {
@@ -1217,7 +1278,9 @@ export class VoicePeerManager {
       try {
         const senders = peer._pc.getSenders() || [];
         const existingVideoSender = senders.find(
-          (s) => s.track?.kind === "video" || (videoTrack && s.track === videoTrack),
+          (s) =>
+            !forwardedTrackSet.has(s.track) &&
+            (s.track?.kind === "video" || (videoTrack && s.track === videoTrack)),
         );
 
         if (videoTrack) {
@@ -1259,7 +1322,10 @@ export class VoicePeerManager {
       try {
         const senders = peer._pc.getSenders() || [];
         const existingScreenAudioSender = senders.find(
-          (s) => s.track?.kind === "audio" && s.track !== micTrack,
+          (s) =>
+            !forwardedTrackSet.has(s.track) &&
+            s.track?.kind === "audio" &&
+            s.track !== micTrack,
         );
 
         if (screenAudioTrack) {

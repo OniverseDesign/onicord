@@ -8,12 +8,10 @@ const weatherService = require("../../services/weatherService.cjs");
 const newsService = require("../../services/newsService.cjs");
 const openGraphService = require("../../services/openGraphService.cjs");
 const { tMain } = require("../../services/i18nMain.cjs");
-
-// State for hardware monitors
-let lastCpuUsage = process.cpuUsage();
-let lastCpuTime = process.hrtime.bigint();
+const telemetryService = require("../../services/telemetryService.cjs");
 
 function registerSystemDiagHandlers() {
+  telemetryService.init();
   // === Window controls & OS ===
   ipcMain.on("show-item-in-folder", (event, fullPath) => {
     if (fullPath) {
@@ -435,39 +433,27 @@ function registerSystemDiagHandlers() {
 
   // === Hardware & System ===
   ipcMain.handle("hardware:getNetworkSpeed", async () => {
-    const swarmBytes = (global.roomManager?.p2pService?.swarm?.connections?.size || 0) * 1024 * 12.5;
-    const totalBytes = swarmBytes + global.activeDownloadBytesThisSecond;
-    global.activeDownloadBytesThisSecond = 0;
-
-    const speedKbs = totalBytes / 1024;
-    if (speedKbs > 1024) {
-      return `${(speedKbs / 1024).toFixed(1)} MB/s`;
-    }
-    return `${speedKbs.toFixed(1)} KB/s`;
+    return telemetryService.getSnapshot().netText;
   });
 
   ipcMain.handle("hardware:getRealCPU", async () => {
-    const cpus = os.cpus().length || 1;
-    const currentUsage = process.cpuUsage();
-    const currentTime = process.hrtime.bigint();
-
-    const userDelta = currentUsage.user - lastCpuUsage.user;
-    const sysDelta = currentUsage.system - lastCpuUsage.system;
-    const cpuDelta = userDelta + sysDelta;
-    const timeDelta = Number(currentTime - lastCpuTime) / 1000;
-
-    lastCpuUsage = currentUsage;
-    lastCpuTime = currentTime;
-
-    if (timeDelta === 0) return "0.0";
-
-    const cpuPercent = (cpuDelta / timeDelta / cpus) * 100;
-    return Math.max(0, Math.min(100, cpuPercent)).toFixed(1);
+    return telemetryService.getSnapshot().cpuText;
   });
 
   ipcMain.handle("hardware:getRealRAM", async () => {
-    const mem = process.memoryUsage();
-    return `${Math.round(mem.rss / 1024 / 1024)} MB`;
+    return telemetryService.getSnapshot().ramText;
+  });
+
+  ipcMain.handle("hardware:getRealGPU", async () => {
+    return telemetryService.getSnapshot().gpuText;
+  });
+
+  ipcMain.handle("hardware:getMetrics", async () => {
+    return telemetryService.getSnapshot();
+  });
+
+  ipcMain.on("hardware:reportNetworkBytes", (_event, bytes) => {
+    telemetryService.recordNetworkBytes(bytes);
   });
 
   ipcMain.handle("system:getDiagnostics", async () => {
@@ -496,6 +482,8 @@ function registerSystemDiagHandlers() {
       osName = "macOS";
     }
 
+    const snap = await telemetryService.getSnapshotAsync();
+
     return {
       app: pkg.name || "onicord",
       version: app.getVersion() || pkg.version || "0.1.0",
@@ -511,7 +499,10 @@ function registerSystemDiagHandlers() {
       cpuCores,
       totalRamGB: (os.totalmem() / (1024 * 1024 * 1024)).toFixed(1) + " GB",
       freeRamGB: (os.freemem() / (1024 * 1024 * 1024)).toFixed(1) + " GB",
-      processRamMB: Math.round(process.memoryUsage().rss / 1024 / 1024) + " MB",
+      processRamMB: snap.ramText,
+      processCount: snap.processCount,
+      cpuPercent: `${snap.cpuText}%`,
+      gpuPercent: `${snap.gpuText}%`,
       hyperswarmVersion: pkg.dependencies?.hyperswarm ? pkg.dependencies.hyperswarm.replace("^", "") : "4.9.0",
       uptimeSeconds: Math.floor(process.uptime()),
     };

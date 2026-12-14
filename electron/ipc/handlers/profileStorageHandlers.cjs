@@ -6,6 +6,7 @@ const profileService = require("../../services/profileService.cjs");
 const cacheService = require("../../services/cacheService.cjs");
 const { DbManager } = require("../../storage/dbManager.cjs");
 const { CasStore } = require("../../storage/casStore.cjs");
+const { MusicHistoryStore } = require("../../p2p/musicHistoryStore.cjs");
 
 function registerProfileStorageHandlers() {
   ipcMain.handle("profile:save", async (_event, profile) => {
@@ -189,38 +190,8 @@ function registerProfileStorageHandlers() {
     try {
       const code = String(serverId || "").trim().toUpperCase();
       if (!code) return [];
-      const dbMgr = DbManager.getInstance(app.getPath("userData"));
-      const widgetsDb = dbMgr.getServerDb(code, "widgets");
-      const rows = widgetsDb
-        .prepare("SELECT * FROM music_history ORDER BY played_at DESC LIMIT 100")
-        .all();
-      return rows.map((r) => {
-        let playedBy = null;
-        if (r.played_by_json) {
-          try {
-            playedBy = JSON.parse(r.played_by_json);
-          } catch {}
-        } else if (r.played_by_user_id || r.played_by_nickname) {
-          playedBy = {
-            id: r.played_by_user_id,
-            nickname: r.played_by_nickname,
-            avatar: r.played_by_avatar_ref,
-          };
-        }
-        return {
-          id: r.track_id,
-          trackId: r.track_id,
-          title: r.title,
-          author: r.author,
-          duration: r.duration,
-          durationSeconds: r.duration_seconds,
-          thumbnail: r.thumbnail_ref || "",
-          source: r.source || "Audio",
-          originalUrl: r.original_url || "",
-          playedAt: r.played_at,
-          playedBy,
-        };
-      });
+      const store = new MusicHistoryStore(app.getPath("userData"));
+      return store.load(code, 100);
     } catch (err) {
       console.error("Error cargando historial de música desde widgets.db:", err);
       return [];
@@ -236,59 +207,22 @@ function registerProfileStorageHandlers() {
       if (!code) return { success: false, error: "ServerId vacío." };
 
       const userData = app.getPath("userData");
-      const dbMgr = DbManager.getInstance(userData);
-      const cas = CasStore.getInstance(userData);
-      const widgetsDb = dbMgr.getServerDb(code, "widgets");
+      const store = new MusicHistoryStore(userData);
 
       if (historyData.length === 0) {
-        const countRow = widgetsDb.prepare("SELECT COUNT(*) AS cnt FROM music_history").get();
-        if (countRow && countRow.cnt > 0) {
+        const existing = store.load(code, 1);
+        if (existing.length > 0) {
           console.log("⚠️ Intento de sobrescritura vacía bloqueado en widgets.db.");
           return { success: false, reason: "ignorar_vacio" };
         }
+        return { success: true, history: [] };
       }
 
-      const cleaned = historyData
-        .filter((t) => t && (t.trackId || t.id))
-        .slice(0, 100)
-        .reverse();
-
-      const tx = widgetsDb.transaction((items) => {
-        widgetsDb.prepare("DELETE FROM music_history").run();
-        const insertTrack = widgetsDb.prepare(`
-          INSERT INTO music_history (
-            track_id, title, author, duration, duration_seconds, thumbnail_ref,
-            source, original_url, played_by_user_id, played_by_nickname, played_by_avatar_ref,
-            played_by_json, played_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        `);
-        for (const t of items) {
-          const thumbRef = cas.storeDataUri(t.thumbnail || "");
-          let pbAvatarRef = null;
-          let cleanPlayedBy = null;
-          if (t.playedBy && typeof t.playedBy === "object") {
-            pbAvatarRef = cas.storeDataUri(t.playedBy.avatar || null);
-            cleanPlayedBy = { ...t.playedBy, avatar: pbAvatarRef };
-          }
-          insertTrack.run(
-            String(t.trackId || t.id),
-            String(t.title || "Audio"),
-            String(t.author || "Unknown"),
-            String(t.duration || "0:00"),
-            Number(t.durationSeconds) || 0,
-            thumbRef,
-            String(t.source || "Audio"),
-            String(t.originalUrl || t.url || ""),
-            cleanPlayedBy?.id || null,
-            cleanPlayedBy?.nickname || cleanPlayedBy?.name || null,
-            pbAvatarRef,
-            cleanPlayedBy ? JSON.stringify(cleanPlayedBy) : null,
-            Number(t.playedAt) || Date.now()
-          );
-        }
-      });
-      tx(cleaned);
-      return { success: true };
+      const result = store.merge(code, historyData);
+      if (result.changed) {
+        global.roomManager?.broadcastMusicHistory(code, historyData.slice(0, 10));
+      }
+      return { success: true, history: result.history };
     } catch (err) {
       console.error("Error guardando historial en widgets.db:", err);
       return { success: false, error: err.message };
