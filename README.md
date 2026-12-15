@@ -54,7 +54,7 @@
   <br/>
 
   <a href="https://github.com/OniverseDesign/onicord/releases/latest">
-    <img src="docs/mockup.png" alt="Onicord Desktop App Showcase" width="95%" style="border-radius: 12px; box-shadow: 0 16px 38px rgba(0,0,0,0.6);" />
+    <img src="docs/demo.gif" alt="Onicord Desktop App Showcase" width="95%" style="border-radius: 12px; box-shadow: 0 16px 38px rgba(0,0,0,0.6);" />
   </a>
 
 </div>

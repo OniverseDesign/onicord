@@ -566,6 +566,10 @@ export default function HomeView({
     return () => window.removeEventListener("onicord:navigate", handleNavigate);
   }, [servers, activeServer, activeView, handleSelectServer]);
 
+  const isRestrictedDemo =
+    Boolean(window.__ONICORD_DEMO__) &&
+    !(typeof window !== "undefined" && new URLSearchParams(window.location.search).get("full") === "1");
+
   const handleSelectHome = () => {
     if (
       document.activeElement &&
@@ -573,12 +577,12 @@ export default function HomeView({
     ) {
       document.activeElement.blur();
     }
-    if (window.__ONICORD_DEMO__) return;
+    if (isRestrictedDemo) return;
     setActiveView("home");
   };
 
   const handleSelectView = (viewName) => {
-    if (window.__ONICORD_DEMO__ && viewName !== "server") return;
+    if (isRestrictedDemo && viewName !== "server") return;
     if (
       document.activeElement &&
       typeof document.activeElement.blur === "function"

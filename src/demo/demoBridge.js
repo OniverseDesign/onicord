@@ -423,8 +423,19 @@ export function initDemoBridge() {
     url: "https://example.com/demo-track",
   };
 
+  let firstProfileLoad = true;
+  const isFullDemo =
+    typeof window !== "undefined" &&
+    new URLSearchParams(window.location.search).get("full") === "1";
+
   const baseAPI = {
-    getProfile: async () => myProfile,
+    getProfile: async () => {
+      if (isFullDemo && firstProfileLoad) {
+        firstProfileLoad = false;
+        await new Promise((r) => setTimeout(r, 1200));
+      }
+      return myProfile;
+    },
     saveProfile: async (next) => {
       myProfile = { ...myProfile, ...next };
       return myProfile;
