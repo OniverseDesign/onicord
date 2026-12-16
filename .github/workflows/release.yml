@@ -43,7 +43,7 @@ jobs:
         include:
           - os: windows-latest
             platform: --win nsis portable
-          - os: ubuntu-latest
+          - os: ubuntu-24.04
             platform: --linux AppImage deb
           - os: macos-latest
             platform: --mac dmg zip
@@ -61,6 +61,7 @@ jobs:
       - name: Install System Libraries (Linux)
         if: runner.os == 'Linux'
         run: |
+          sudo rm -f /etc/apt/sources.list.d/microsoft*.list /etc/apt/sources.list.d/microsoft*.sources
           sudo apt-get update
           sudo apt-get install -y libarchive-tools libx11-dev libxtst-dev libpng-dev
 
