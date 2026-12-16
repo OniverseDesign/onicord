@@ -311,157 +311,6 @@ export default function ChatPanel({
   }, []);
 
   useEffect(() => {
-    const handleAgentDraft = (e) => {
-      const detail = e?.detail;
-      if (!detail) return;
-      if (detail.roomCode && roomCode && String(detail.roomCode) !== String(roomCode)) return;
-      if (detail.channelId && detail.channelId !== channelId) return;
-
-      const draftText = typeof detail.text === "string" ? detail.text : "";
-      const tagsSuffix =
-        isForum && Array.isArray(detail.tags) && detail.tags.length > 0
-          ? detail.tags
-              .map((tg) => `#${String(tg).replace(/^#+/, "").trim()}`)
-              .filter(Boolean)
-              .filter((hash) => !draftText.toLowerCase().includes(hash.toLowerCase()))
-              .join(" ")
-          : "";
-
-      const fullDraft = tagsSuffix ? `${draftText}${draftText ? " " : ""}${tagsSuffix}` : draftText;
-
-      if (detail.mode === "append") {
-        setInput((prev) => {
-          const base = String(prev || "");
-          if (!base) return fullDraft;
-          return `${base}${base.endsWith("\n") || base.endsWith(" ") ? "" : "\n"}${fullDraft}`;
-        });
-      } else {
-        setInput(fullDraft);
-      }
-
-      if (isForum && typeof detail.title === "string") {
-        setPostTitle(detail.title);
-      }
-
-      if (detail.replyToMessageId) {
-        const targetMsg = (messages || []).find((m) => m && m.id === detail.replyToMessageId);
-        if (targetMsg) {
-          setReplyTarget(targetMsg);
-        }
-      }
-
-      setTimeout(() => {
-        tyrannyInputRef.current?.focus();
-      }, 20);
-    };
-
-    const handleAgentDeleted = (e) => {
-      const detail = e?.detail;
-      if (!detail || !detail.messageId) return;
-      if (detail.roomCode && roomCode && String(detail.roomCode) !== String(roomCode)) return;
-      if (detail.channelId && detail.channelId !== channelId) return;
-      setMessages((prev) => prev.filter((m) => m && m.id !== detail.messageId));
-    };
-
-    const handleAgentSendDraft = async (e) => {
-      const detail = e?.detail;
-      if (!detail) return;
-      if (detail.roomCode && roomCode && String(detail.roomCode) !== String(roomCode)) return;
-      if (detail.channelId && detail.channelId !== channelId) return;
-
-      const hasContent = Boolean(input.trim() || postTitle.trim() || pendingFiles.length > 0);
-      if (!hasContent) {
-        detail.resolve?.({
-          ok: false,
-          error: "The channel input is empty; there is no draft to send.",
-        });
-        return;
-      }
-
-      try {
-        await handleSend({ preventDefault: () => {} });
-        detail.resolve?.({ ok: true, sent: true, channelId });
-      } catch (err) {
-        detail.resolve?.({
-          ok: false,
-          error: err?.message || "Failed to send drafted message.",
-        });
-      }
-    };
-
-    const handleAgentGetDraft = (e) => {
-      const detail = e?.detail;
-      if (!detail) return;
-      if (detail.roomCode && roomCode && String(detail.roomCode) !== String(roomCode)) return;
-      if (detail.channelId && detail.channelId !== channelId) return;
-
-      const isEmpty = !(
-        input.trim() ||
-        postTitle.trim() ||
-        pendingFiles.length > 0 ||
-        replyTarget
-      );
-
-      detail.resolve?.({
-        ok: true,
-        channelId,
-        isForum,
-        isEmpty,
-        text: input,
-        title: isForum ? postTitle : undefined,
-        replyTo: replyTarget
-          ? {
-              id: replyTarget.id,
-              senderName: replyTarget.senderName || replyTarget.sender || undefined,
-              text: String(replyTarget.text || "").slice(0, 120),
-            }
-          : null,
-        pendingAttachmentsCount: pendingFiles.length,
-      });
-    };
-
-    const handleAgentClearDraft = (e) => {
-      const detail = e?.detail;
-      if (!detail) return;
-      if (detail.roomCode && roomCode && String(detail.roomCode) !== String(roomCode)) return;
-      if (detail.channelId && detail.channelId !== channelId) return;
-
-      const hadContent = Boolean(
-        input.trim() || postTitle.trim() || pendingFiles.length > 0 || replyTarget
-      );
-
-      setInput("");
-      if (isForum) {
-        setPostTitle("");
-      }
-      setReplyTarget(null);
-      clearPendingFiles();
-
-      detail.resolve?.({
-        ok: true,
-        cleared: true,
-        alreadyEmpty: !hadContent,
-        channelId,
-      });
-    };
-
-    window.addEventListener("onicord:agent-draft-input", handleAgentDraft);
-    window.addEventListener("onicord:agent-deleted-message", handleAgentDeleted);
-    window.addEventListener("onicord:agent-send-draft", handleAgentSendDraft);
-    window.addEventListener("onicord:agent-get-draft", handleAgentGetDraft);
-    window.addEventListener("onicord:agent-clear-draft", handleAgentClearDraft);
-    return () => {
-      window.removeEventListener("onicord:agent-draft-input", handleAgentDraft);
-      window.removeEventListener("onicord:agent-deleted-message", handleAgentDeleted);
-      window.removeEventListener("onicord:agent-send-draft", handleAgentSendDraft);
-      window.removeEventListener("onicord:agent-get-draft", handleAgentGetDraft);
-      window.removeEventListener("onicord:agent-clear-draft", handleAgentClearDraft);
-    };
-  }, [roomCode, channelId, isForum, messages, input, postTitle, pendingFiles, replyTarget, handleSend, setInput, setPostTitle, setReplyTarget, clearPendingFiles, setMessages, tyrannyInputRef]);
-
-
-
-  useEffect(() => {
     if ((visibleSuggestions.length > 0 || replyTarget) && isAtBottomRef.current) {
       const timer = setTimeout(() => {
         scrollToBottom("smooth");
@@ -814,6 +663,155 @@ export default function ChatPanel({
       }, 50);
     }
   };
+
+  useEffect(() => {
+    const handleAgentDraft = (e) => {
+      const detail = e?.detail;
+      if (!detail) return;
+      if (detail.roomCode && roomCode && String(detail.roomCode) !== String(roomCode)) return;
+      if (detail.channelId && detail.channelId !== channelId) return;
+
+      const draftText = typeof detail.text === "string" ? detail.text : "";
+      const tagsSuffix =
+        isForum && Array.isArray(detail.tags) && detail.tags.length > 0
+          ? detail.tags
+              .map((tg) => `#${String(tg).replace(/^#+/, "").trim()}`)
+              .filter(Boolean)
+              .filter((hash) => !draftText.toLowerCase().includes(hash.toLowerCase()))
+              .join(" ")
+          : "";
+
+      const fullDraft = tagsSuffix ? `${draftText}${draftText ? " " : ""}${tagsSuffix}` : draftText;
+
+      if (detail.mode === "append") {
+        setInput((prev) => {
+          const base = String(prev || "");
+          if (!base) return fullDraft;
+          return `${base}${base.endsWith("\n") || base.endsWith(" ") ? "" : "\n"}${fullDraft}`;
+        });
+      } else {
+        setInput(fullDraft);
+      }
+
+      if (isForum && typeof detail.title === "string") {
+        setPostTitle(detail.title);
+      }
+
+      if (detail.replyToMessageId) {
+        const targetMsg = (messages || []).find((m) => m && m.id === detail.replyToMessageId);
+        if (targetMsg) {
+          setReplyTarget(targetMsg);
+        }
+      }
+
+      setTimeout(() => {
+        tyrannyInputRef.current?.focus();
+      }, 20);
+    };
+
+    const handleAgentDeleted = (e) => {
+      const detail = e?.detail;
+      if (!detail || !detail.messageId) return;
+      if (detail.roomCode && roomCode && String(detail.roomCode) !== String(roomCode)) return;
+      if (detail.channelId && detail.channelId !== channelId) return;
+      setMessages((prev) => prev.filter((m) => m && m.id !== detail.messageId));
+    };
+
+    const handleAgentSendDraft = async (e) => {
+      const detail = e?.detail;
+      if (!detail) return;
+      if (detail.roomCode && roomCode && String(detail.roomCode) !== String(roomCode)) return;
+      if (detail.channelId && detail.channelId !== channelId) return;
+
+      const hasContent = Boolean(input.trim() || postTitle.trim() || pendingFiles.length > 0);
+      if (!hasContent) {
+        detail.resolve?.({
+          ok: false,
+          error: "The channel input is empty; there is no draft to send.",
+        });
+        return;
+      }
+
+      try {
+        await handleSend({ preventDefault: () => {} });
+        detail.resolve?.({ ok: true, sent: true, channelId });
+      } catch (err) {
+        detail.resolve?.({
+          ok: false,
+          error: err?.message || "Failed to send drafted message.",
+        });
+      }
+    };
+
+    const handleAgentGetDraft = (e) => {
+      const detail = e?.detail;
+      if (!detail) return;
+      if (detail.roomCode && roomCode && String(detail.roomCode) !== String(roomCode)) return;
+      if (detail.channelId && detail.channelId !== channelId) return;
+
+      const isEmpty = !(
+        input.trim() ||
+        postTitle.trim() ||
+        pendingFiles.length > 0 ||
+        replyTarget
+      );
+
+      detail.resolve?.({
+        ok: true,
+        channelId,
+        isForum,
+        isEmpty,
+        text: input,
+        title: isForum ? postTitle : undefined,
+        replyTo: replyTarget
+          ? {
+              id: replyTarget.id,
+              senderName: replyTarget.senderName || replyTarget.sender || undefined,
+              text: String(replyTarget.text || "").slice(0, 120),
+            }
+          : null,
+        pendingAttachmentsCount: pendingFiles.length,
+      });
+    };
+
+    const handleAgentClearDraft = (e) => {
+      const detail = e?.detail;
+      if (!detail) return;
+      if (detail.roomCode && roomCode && String(detail.roomCode) !== String(roomCode)) return;
+      if (detail.channelId && detail.channelId !== channelId) return;
+
+      const hadContent = Boolean(
+        input.trim() || postTitle.trim() || pendingFiles.length > 0 || replyTarget
+      );
+
+      setInput("");
+      if (isForum) {
+        setPostTitle("");
+      }
+      setReplyTarget(null);
+      clearPendingFiles();
+
+      detail.resolve?.({
+        ok: true,
+        cleared: true,
+        alreadyEmpty: !hadContent,
+        channelId,
+      });
+    };
+
+    window.addEventListener("onicord:agent-draft-input", handleAgentDraft);
+    window.addEventListener("onicord:agent-deleted-message", handleAgentDeleted);
+    window.addEventListener("onicord:agent-send-draft", handleAgentSendDraft);
+    window.addEventListener("onicord:agent-get-draft", handleAgentGetDraft);
+    window.addEventListener("onicord:agent-clear-draft", handleAgentClearDraft);
+    return () => {
+      window.removeEventListener("onicord:agent-draft-input", handleAgentDraft);
+      window.removeEventListener("onicord:agent-deleted-message", handleAgentDeleted);
+      window.removeEventListener("onicord:agent-send-draft", handleAgentSendDraft);
+      window.removeEventListener("onicord:agent-get-draft", handleAgentGetDraft);
+      window.removeEventListener("onicord:agent-clear-draft", handleAgentClearDraft);
+    };
+  }, [roomCode, channelId, isForum, messages, input, postTitle, pendingFiles, replyTarget, handleSend, setInput, setPostTitle, setReplyTarget, clearPendingFiles, setMessages, tyrannyInputRef]);
 
   const processSingleFile = async (file) => {
     let preview = null;
