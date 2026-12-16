@@ -28,6 +28,7 @@ import {
   AlignRight,
   List,
   Type,
+  Tag,
 } from "lucide-react";
 import Tooltip from "../ui/Tooltip";
 import {
@@ -75,6 +76,7 @@ export default function WhiteboardContextBar({
   onAlign,
   onDistribute,
   onDeleteSelected,
+  onEditConnectorLabel,
   onExportSection,
   onExportSelection,
   setSelectedIds,
@@ -232,6 +234,40 @@ export default function WhiteboardContextBar({
           )}
         </div>
       )}
+
+      {/* Connector label button */}
+      {selectedElements.length === 1 &&
+        selectedElements[0]?.type === "connector" &&
+        !selectedElements[0]?.locked &&
+        onEditConnectorLabel && (
+          <Tooltip
+            content={
+              selectedElements[0]?.text?.trim()
+                ? t("whiteboard.editLabel", "Editar etiqueta")
+                : t("whiteboard.addLabel", "Añadir etiqueta")
+            }
+            side="top"
+          >
+            <button
+              type="button"
+              onClick={() => {
+                closeAllMenus();
+                onEditConnectorLabel(selectedElements[0].id);
+              }}
+              className={cn(
+                "p-1.5 rounded-xl hover:bg-onicord-hover transition-colors cursor-pointer",
+                selectedElements[0]?.text?.trim() && "text-onicord-accent"
+              )}
+              aria-label={
+                selectedElements[0]?.text?.trim()
+                  ? t("whiteboard.editLabel", "Editar etiqueta")
+                  : t("whiteboard.addLabel", "Añadir etiqueta")
+              }
+            >
+              <Tag size={16} />
+            </button>
+          </Tooltip>
+        )}
 
       {/* Color swatch */}
       {commonProps.allColorable && (

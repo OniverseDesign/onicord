@@ -1,3 +1,11 @@
+# Onicord v0.4.6
+
+## Changes
+
+- **Private AI Copilot Side Panel & Agentic Tools**: Added a private, opt-in AI Copilot (`electron/services/aiCopilotService.cjs`, `electron/ipc/handlers/aiCopilotHandlers.cjs`, `useAiCopilotStore.js`, `AiCopilotSidePanel.jsx`, `AiCopilotTab.jsx`, `aiCopilotTools.js`, `aiCopilotRoomBridge.js`, `aiCopilotPdf.js`) supporting local providers (`Ollama`, `LM Studio`, `llama.cpp`) and custom OpenAI-compatible APIs with SSE streaming, Gemini `thought_signature` preservation, PDF/image/text attachment preparation, privacy guards blocking external peer attachments and reserved protocol prefixes, and risk-tiered tool approvals (`request`, `auto`, `turbo`) for reading room context, sending messages/reactions, creating/updating whiteboard diagrams, invoking addons, and adjusting safe app settings. Integrated into `RoomView.jsx`, `RoomHeader.jsx`, `ChatPanel.jsx`, `AppSettingsModal.jsx`, and `preload.cjs`, with 100% parity across English, Spanish, and Portuguese locales (2,324 keys).
+- **Whiteboard Connector Labels & Smart Routing Geometry**: Upgraded `connectorRouting.js` (`buildSmartConnectorGeometry`), `WhiteboardStage.jsx`, `WhiteboardContextBar.jsx`, `exportWhiteboardPng.js`, and `useWhiteboardSync.js` with inline editable connector labels positioned along polyline and cubic Bézier midpoints (accounting for arrowhead offsets), context-bar label editing, P2P sync, and PNG export support.
+- **AI Copilot Unit Tests, WinGet CI Filter & Animated Demo**: Added `tests/aiCopilotService.test.cjs` expanding `npm test` to 70 passing tests across 17 suites; restricted `winget-releaser` in `.github/workflows/release.yml` to `Onicord-Setup-.*\.exe$` for consistent WinGet manifests; and replaced the static README mockup with an animated demo GIF and 1080p demo recorder.
+
 # Onicord v0.4.5
 
 ## Changes

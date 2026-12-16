@@ -714,4 +714,23 @@ contextBridge.exposeInMainWorld("electronAPI", {
     ipcRenderer.on("security:peer-key-changed", handler);
     return () => ipcRenderer.removeListener("security:peer-key-changed", handler);
   },
+
+  // --- Private AI Copilot ---
+  aiGetConfig: () => ipcRenderer.invoke("ai:get-config"),
+  aiSaveConfig: (config) => ipcRenderer.invoke("ai:save-config", config),
+  aiTestConnection: (opts) => ipcRenderer.invoke("ai:test-connection", opts),
+  aiListModels: (opts) => ipcRenderer.invoke("ai:list-models", opts),
+  aiStreamChat: (payload) => ipcRenderer.invoke("ai:stream-chat", payload),
+  aiAbortChat: (requestId) => ipcRenderer.invoke("ai:abort-chat", requestId),
+  aiPrepareAttachment: (payload) => ipcRenderer.invoke("ai:prepare-attachment", payload),
+  onAiStreamEvent: (callback) => {
+    const handler = (_event, data) => callback(data);
+    ipcRenderer.on("ai:stream-event", handler);
+    return () => ipcRenderer.removeListener("ai:stream-event", handler);
+  },
+  onAiConfigUpdated: (callback) => {
+    const handler = (_event, data) => callback(data);
+    ipcRenderer.on("ai:config-updated", handler);
+    return () => ipcRenderer.removeListener("ai:config-updated", handler);
+  },
 });

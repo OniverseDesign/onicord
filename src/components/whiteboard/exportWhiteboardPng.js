@@ -1,4 +1,4 @@
-import { buildSmartConnectorPath } from "./connectorRouting";
+import { buildSmartConnectorPath, buildSmartConnectorGeometry } from "./connectorRouting";
 import { getMediaUrl } from "../../lib/media";
 import { resolveWbTextSize } from "./whiteboardConstants";
 import { parseRichTextToStyledLines } from "./whiteboardRichText";
@@ -446,7 +446,7 @@ export async function exportElementsToPng({
     const p1 = fromEl && !fromEl.deleted && c.fromSide ? getAnchorPos(fromEl, c.fromSide) : { x: c.x1 || 0, y: c.y1 || 0 };
     const p2 = toEl && !toEl.deleted && c.toSide ? getAnchorPos(toEl, c.toSide) : { x: c.x2 || 0, y: c.y2 || 0 };
     const resolved = { ...c, x1: p1.x, y1: p1.y, x2: p2.x, y2: p2.y };
-    const pathStr = buildSmartConnectorPath(resolved, allElementsMap);
+    const { d: pathStr, labelPos } = buildSmartConnectorGeometry(resolved, allElementsMap);
     const p2d = new Path2D(pathStr);
     ctx.save();
     ctx.strokeStyle = c.style?.stroke || "#A1A1AA";
@@ -455,6 +455,7 @@ export async function exportElementsToPng({
     if ((c.style?.connectorKind || "arrow") !== "line") {
       // Draw arrowhead at p2
       const angle = c.toSide === "left" ? 0 : c.toSide === "right" ? Math.PI : c.toSide === "top" ? Math.PI / 2 : c.toSide === "bottom" ? -Math.PI / 2 : Math.atan2(p2.y - p1.y, p2.x - p1.x);
+      ctx.save();
       ctx.translate(p2.x, p2.y);
       ctx.rotate(angle);
       ctx.fillStyle = c.style?.stroke || "#A1A1AA";
@@ -464,6 +465,28 @@ export async function exportElementsToPng({
       ctx.lineTo(-10, 4.5);
       ctx.closePath();
       ctx.fill();
+      ctx.restore();
+    }
+    const labelText = typeof c.text === "string" ? c.text.trim() : "";
+    if (labelText && labelPos) {
+      ctx.font = "600 12px sans-serif";
+      const metrics = ctx.measureText(labelText);
+      const padX = 10;
+      const boxW = Math.min(260, metrics.width + padX * 2);
+      const boxH = 24;
+      const bx = labelPos.x - boxW / 2;
+      const by = labelPos.y - boxH / 2;
+      ctx.fillStyle = "rgba(24, 24, 27, 0.94)";
+      ctx.strokeStyle = "rgba(255, 255, 255, 0.16)";
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.roundRect(bx, by, boxW, boxH, 999);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = "#F4F4F5";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(labelText, labelPos.x, labelPos.y, boxW - 12);
     }
     ctx.restore();
   }

@@ -9,6 +9,7 @@ const { registerMediaFileHandlers } = require("./handlers/mediaFileHandlers.cjs"
 const { registerSystemDiagHandlers } = require("./handlers/systemDiagHandlers.cjs");
 const { registerPluginDriveHandlers } = require("./handlers/pluginDriveHandlers.cjs");
 const { registerWebhookHandlers } = require("./handlers/webhookHandlers.cjs");
+const { registerAiCopilotHandlers } = require("./handlers/aiCopilotHandlers.cjs");
 
 /**
  * Registers all Inter-Process Communication (IPC) invocation handlers and event listeners.
@@ -25,6 +26,7 @@ function registerIPCHandlers() {
   registerSystemDiagHandlers();
   registerPluginDriveHandlers();
   registerWebhookHandlers();
+  registerAiCopilotHandlers();
 }
 
 module.exports = { registerIPCHandlers };

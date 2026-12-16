@@ -12,6 +12,7 @@ import { useAudioDevices } from "../../hooks/useAudioDevices";
 import { normalizeKeybindings } from "../../lib/defaultKeybindings";
 import { normalizeGeneralSettings, DEFAULT_GENERAL } from "../../lib/generalSettings";
 import { soundEngine } from "../../lib/soundEngine";
+import { useAiCopilotStore } from "../../stores/useAiCopilotStore";
 
 const StickerManagerTab = lazy(() => import("../settings/StickerManagerTab"));
 const EmojiManagerTab = lazy(() => import("../settings/EmojiManagerTab"));
@@ -22,6 +23,7 @@ const GeneralTab = lazy(() => import("../settings/GeneralTab"));
 const DevSandboxTab = lazy(() => import("../settings/DevSandboxTab"));
 const AboutTab = lazy(() => import("../settings/AboutTab"));
 const PluginsTab = lazy(() => import("../settings/PluginsTab"));
+const AiCopilotTab = lazy(() => import("../settings/AiCopilotTab"));
 const KeybindingsTab = lazy(() => import("../settings/KeybindingsTab"));
 const BackupTab = lazy(() => import("../settings/BackupTab"));
 const OverlayTab = lazy(() => import("../settings/OverlayTab"));
@@ -172,6 +174,17 @@ export default function AppSettingsModal({
         ],
       },
       {
+        id: "aiCopilot",
+        label: t("settings.tabs.aiCopilot", "Copiloto IA"),
+        icon: "auto_awesome",
+        keywords: ["ia", "ai", "copiloto", "copilot", "ollama", "lm studio", "chatbot", "llm", "modelo"],
+        features: [
+          { id: "aiEnable", label: t("settings.aiCopilot.enableTitle", "Habilitar Copiloto IA en Salas"), keywords: ["ia", "copiloto", "activar", "privado"] },
+          { id: "aiProvider", label: t("settings.aiCopilot.providerTitle", "Proveedor y Conexión"), keywords: ["ollama", "lm studio", "llamacpp", "openai", "api", "endpoint"] },
+          { id: "aiBehavior", label: t("settings.aiCopilot.behaviorTitle", "Comportamiento y Permisos del Agente"), keywords: ["prompt", "temperatura", "herramientas", "reacciones"] },
+        ],
+      },
+      {
         id: "backup",
         label: t("settings.tabs.backup", "Copias de Seguridad"),
         icon: "settings_backup_restore",
@@ -258,6 +271,28 @@ export default function AppSettingsModal({
   const [showRichPresence, setShowRichPresence] = useState(profile?.showRichPresence ?? true);
   const [customStatus, setCustomStatus] = useState(profile?.customStatus ?? "");
   const [customGames, setCustomGames] = useState(() => (Array.isArray(profile?.customGames) ? profile.customGames : []));
+
+  const storeAiConfig = useAiCopilotStore((s) => s.config);
+  const isAiConfigLoaded = useAiCopilotStore((s) => s.isConfigLoaded);
+  const loadAiConfig = useAiCopilotStore((s) => s.loadConfig);
+  const saveAiConfig = useAiCopilotStore((s) => s.saveConfig);
+  const [aiCopilot, setAiCopilot] = useState(() => ({ ...storeAiConfig }));
+  const [aiCopilotBaseline, setAiCopilotBaseline] = useState(() => ({ ...storeAiConfig }));
+  const aiSyncedRef = useRef(isAiConfigLoaded);
+
+  useEffect(() => {
+    if (!isAiConfigLoaded) {
+      loadAiConfig();
+    }
+  }, [isAiConfigLoaded, loadAiConfig]);
+
+  useEffect(() => {
+    if (isAiConfigLoaded && !aiSyncedRef.current) {
+      aiSyncedRef.current = true;
+      setAiCopilot({ ...storeAiConfig });
+      setAiCopilotBaseline({ ...storeAiConfig });
+    }
+  }, [isAiConfigLoaded, storeAiConfig]);
 
   const resolvedCurrentServer = useMemo(() => {
     if (currentServer) return currentServer;
@@ -435,6 +470,7 @@ export default function AppSettingsModal({
     }
 
     if (JSON.stringify(serverProfiles) !== JSON.stringify(profile?.serverProfiles || {})) return true;
+    if (JSON.stringify(aiCopilot) !== JSON.stringify(aiCopilotBaseline)) return true;
     return false;
   }, [
     profile,
@@ -452,6 +488,8 @@ export default function AppSettingsModal({
     overlay,
     customGames,
     serverProfiles,
+    aiCopilot,
+    aiCopilotBaseline,
   ]);
 
   const handleRevertChanges = () => {
@@ -508,6 +546,10 @@ export default function AppSettingsModal({
       });
       if (window.electronAPI?.setOverlaySettings) {
         await window.electronAPI.setOverlaySettings(overlay);
+      }
+      if (JSON.stringify(aiCopilot) !== JSON.stringify(aiCopilotBaseline)) {
+        const savedAi = await saveAiConfig(aiCopilot);
+        setAiCopilotBaseline({ ...savedAi });
       }
       onSaved(saved);
       if (saved?.audio) {
@@ -680,6 +722,10 @@ export default function AppSettingsModal({
 
       {section === "plugins" && (
         <PluginsTab profile={profile} onSaved={onSaved} />
+      )}
+
+      {section === "aiCopilot" && (
+        <AiCopilotTab aiCopilot={aiCopilot} setAiCopilot={setAiCopilot} />
       )}
 
       {section === "backup" && <BackupTab />}

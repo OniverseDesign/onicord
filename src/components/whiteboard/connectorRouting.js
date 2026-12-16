@@ -193,9 +193,72 @@ function pointsToRoundedOrthoSvg(pts, cornerRadius = 8) {
   return d;
 }
 
-export function buildSmartConnectorPath(c, elementsMap) {
+function getPolylineMidpoint(pts, arrowOffset = 0) {
+  if (!Array.isArray(pts) || pts.length === 0) return { x: 0, y: 0 };
+  if (pts.length === 1) return { x: pts[0].x, y: pts[0].y };
+
+  let totalLen = 0;
+  const segLens = [];
+  for (let i = 0; i < pts.length - 1; i++) {
+    const len = Math.hypot(pts[i + 1].x - pts[i].x, pts[i + 1].y - pts[i].y);
+    segLens.push(len);
+    totalLen += len;
+  }
+
+  if (totalLen <= 0.001) {
+    return {
+      x: (pts[0].x + pts[pts.length - 1].x) / 2,
+      y: (pts[0].y + pts[pts.length - 1].y) / 2,
+    };
+  }
+
+  const effectiveArrow = Math.min(totalLen * 0.45, Math.max(0, arrowOffset));
+  const half = (totalLen - effectiveArrow) / 2;
+  let acc = 0;
+  for (let i = 0; i < segLens.length; i++) {
+    const len = segLens[i];
+    if (acc + len >= half && len > 0) {
+      const t = (half - acc) / len;
+      return {
+        x: pts[i].x + (pts[i + 1].x - pts[i].x) * t,
+        y: pts[i].y + (pts[i + 1].y - pts[i].y) * t,
+      };
+    }
+    acc += len;
+  }
+
+  const last = pts[pts.length - 1];
+  return { x: last.x, y: last.y };
+}
+
+function getCubicBezierMidpoint(x1, y1, c1x, c1y, c2x, c2y, x2, y2, arrowOffset = 0) {
+  if (arrowOffset <= 0) {
+    return {
+      x: 0.125 * x1 + 0.375 * c1x + 0.375 * c2x + 0.125 * x2,
+      y: 0.125 * y1 + 0.375 * c1y + 0.375 * c2y + 0.125 * y2,
+    };
+  }
+
+  const steps = 24;
+  const pts = [];
+  for (let i = 0; i <= steps; i++) {
+    const t = i / steps;
+    const mt = 1 - t;
+    const mt2 = mt * mt;
+    const t2 = t * t;
+    pts.push({
+      x: mt2 * mt * x1 + 3 * mt2 * t * c1x + 3 * mt * t2 * c2x + t2 * t * x2,
+      y: mt2 * mt * y1 + 3 * mt2 * t * c1y + 3 * mt * t2 * c2y + t2 * t * y2,
+    });
+  }
+  return getPolylineMidpoint(pts, arrowOffset);
+}
+
+export function buildSmartConnectorGeometry(c, elementsMap) {
   const { x1, y1, x2, y2, fromId, toId, fromSide, toSide } = c;
   const kind = c.style?.connectorKind || "arrow";
+  const hasArrowhead = kind !== "line";
+  const arrowOffset = hasArrowhead ? (c.style?.strokeWidth || 2.5) * 9 : 0;
 
   // Collect obstacles (shapes, stickies & images).
   // For endpoints (fromId/toId), shrink box slightly inward (-2px) so outward stubs on facing edges
@@ -237,23 +300,34 @@ export function buildSmartConnectorPath(c, elementsMap) {
       const c1y = fromSide ? y1 + n1.y * dist : y1;
       const c2x = toSide ? x2 + n2.x * dist : (x1 + x2) / 2;
       const c2y = toSide ? y2 + n2.y * dist : y2;
-      return `M ${x1} ${y1} C ${c1x} ${c1y}, ${c2x} ${c2y}, ${x2} ${y2}`;
+      return {
+        d: `M ${x1} ${y1} C ${c1x} ${c1y}, ${c2x} ${c2y}, ${x2} ${y2}`,
+        labelPos: getCubicBezierMidpoint(x1, y1, c1x, c1y, c2x, c2y, x2, y2, arrowOffset),
+      };
     }
     // Curved detour around obstacle using smooth quadratic spline
     const pts = buildOrthogonalPoints(x1, y1, x2, y2, fromSide, toSide, obstacles);
-    return pointsToRoundedOrthoSvg(pts, 40);
+    return {
+      d: pointsToRoundedOrthoSvg(pts, 40),
+      labelPos: getPolylineMidpoint(pts, arrowOffset),
+    };
   }
 
   // Straight / Arrow: if direct path is clear and no anchor normals force a bend, keep straight;
   // if blocked by an obstacle (or connected to sides), bend in 90-degree FigJam angles!
   if (!directBlocked && !fromSide && !toSide) {
-    return `M ${x1} ${y1} L ${x2} ${y2}`;
-  }
-  if (!directBlocked && fromSide && toSide) {
-    // Straight if roughly aligned and no obstacle
-    const pts = buildOrthogonalPoints(x1, y1, x2, y2, fromSide, toSide, obstacles);
-    return pointsToRoundedOrthoSvg(pts, 8);
+    return {
+      d: `M ${x1} ${y1} L ${x2} ${y2}`,
+      labelPos: getPolylineMidpoint([{ x: x1, y: y1 }, { x: x2, y: y2 }], arrowOffset),
+    };
   }
   const pts = buildOrthogonalPoints(x1, y1, x2, y2, fromSide, toSide, obstacles);
-  return pointsToRoundedOrthoSvg(pts, 8);
+  return {
+    d: pointsToRoundedOrthoSvg(pts, 8),
+    labelPos: getPolylineMidpoint(pts, arrowOffset),
+  };
+}
+
+export function buildSmartConnectorPath(c, elementsMap) {
+  return buildSmartConnectorGeometry(c, elementsMap).d;
 }

@@ -25,6 +25,7 @@ import { useVoiceChannelInfo } from "../../context/VoiceContext";
 import { useChatComposer } from "./composer/useChatComposer";
 import { useQuickSuggestions } from "./composer/useQuickSuggestions";
 import { replaceShortcodesInText } from "../../lib/emojiData";
+import { useAiCopilotStore } from "../../stores/useAiCopilotStore";
 
 function formatBytes(bytes) {
   if (!bytes) return "0 Bytes";
@@ -1575,13 +1576,25 @@ export default function ChatPanel({
               });
             }
 
-            menuItems.push({
-              label: t("chat.forwardMessage", "Reenviar mensaje"),
-              icon: <MaterialIcon name="shortcut" size={16} />,
-              onClick: () => {
-                setForwardModalMsg(msg);
-              },
-            });
+              menuItems.push({
+                label: t("chat.forwardMessage", "Reenviar mensaje"),
+                icon: <MaterialIcon name="shortcut" size={16} />,
+                onClick: () => {
+                  setForwardModalMsg(msg);
+                },
+              });
+
+              if (useAiCopilotStore.getState().config?.enabled) {
+                menuItems.push({
+                  label: t("aiCopilot.askCopilot", "Preguntar al Copiloto"),
+                  icon: <MaterialIcon name="auto_awesome" size={16} />,
+                  onClick: () => {
+                    useAiCopilotStore
+                      .getState()
+                      .attachMessageAndOpen(`${roomCode}:${channelId}`, msg, channelId);
+                  },
+                });
+              }
 
             const isPinned = pinnedMsgIds.includes(msg.id);
             menuItems.push({

@@ -13,6 +13,9 @@ export default function RoomHeader({
   setIsSearchFocused,
   searchInputRef,
   onOpenPeerSecurity = null,
+  showAiCopilotButton = false,
+  isAiCopilotOpen = false,
+  onToggleAiCopilot = null,
 }) {
   const { t } = useTranslation();
 
@@ -226,6 +229,23 @@ export default function RoomHeader({
           </div>
         )}
       </div>
+
+      {showAiCopilotButton && onToggleAiCopilot && (
+        <Tooltip content={t("aiCopilot.title", "Copiloto IA")} side="bottom">
+          <button
+            type="button"
+            onClick={onToggleAiCopilot}
+            className={`h-12 w-12 rounded-full border transition-colors cursor-pointer shrink-0 flex items-center justify-center ${
+              isAiCopilotOpen
+                ? "bg-onicord-accent/15 border-onicord-accent/50 text-onicord-accent"
+                : "bg-onicord-base border-onicord-island hover:bg-onicord-hover text-onicord-muted hover:text-onicord-accent"
+            }`}
+            aria-label={t("aiCopilot.title", "Copiloto IA")}
+          >
+            <MaterialIcon name="auto_awesome" size="lg" />
+          </button>
+        </Tooltip>
+      )}
 
       <Tooltip content={t("chat.pinnedMessages", "Mensajes Fijados")} side="bottom">
         <button

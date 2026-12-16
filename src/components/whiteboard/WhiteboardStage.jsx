@@ -14,7 +14,7 @@ import {
   getUserColorTheme,
 } from "./whiteboardConstants";
 import { ANCHOR_SIDES, getAnchorPos } from "./whiteboardGeometry";
-import { buildSmartConnectorPath } from "./connectorRouting";
+import { buildSmartConnectorPath, buildSmartConnectorGeometry } from "./connectorRouting";
 import {
   sanitizeWhiteboardHtml,
   toggleRichTextBullets,
@@ -77,6 +77,8 @@ export default function WhiteboardStage({
   const [contextWeightOpen, setContextWeightOpen] = useState(false);
   const [contextTextAlignOpen, setContextTextAlignOpen] = useState(false);
   const activeEditorRef = useRef(null);
+  const connectorLabelInputRef = useRef(null);
+  const [connectorLabelDraft, setConnectorLabelDraft] = useState("");
   const savedRangeRef = useRef(null);
   const [activeInlineFormats, setActiveInlineFormats] = useState({
     bold: false,
@@ -134,6 +136,34 @@ export default function WhiteboardStage({
   useEffect(() => {
     emitWbEvent({ type: "editing-element", elementId: editingId || null });
   }, [editingId, emitWbEvent]);
+
+  const startEditConnectorLabel = useCallback(
+    (connectorId) => {
+      if (!canEdit || !connectorId) return;
+      const conn = elementsMapRef.current.get(connectorId);
+      if (!conn || conn.deleted || conn.type !== "connector" || conn.locked) return;
+      setSelectedIds([connectorId]);
+      setConnectorLabelDraft(conn.text || "");
+      setEditingId(connectorId);
+      requestAnimationFrame(() => {
+        connectorLabelInputRef.current?.focus();
+        connectorLabelInputRef.current?.select?.();
+      });
+    },
+    [canEdit, elementsMapRef]
+  );
+
+  const commitConnectorLabel = useCallback(
+    (connectorId, rawValue) => {
+      const conn = elementsMapRef.current.get(connectorId);
+      setEditingId((curr) => (curr === connectorId ? null : curr));
+      if (!conn || conn.deleted || conn.type !== "connector" || conn.locked) return;
+      const cleaned = String(rawValue || "").trim().slice(0, 120);
+      if (cleaned === String(conn.text || "")) return;
+      upsertElement({ ...conn, text: cleaned }, { recordUndo: true, broadcast: true });
+    },
+    [elementsMapRef, upsertElement]
+  );
 
   const refreshInlineFormats = useCallback(() => {
     const editor = activeEditorRef.current;
@@ -1801,30 +1831,44 @@ export default function WhiteboardStage({
             const startPos = fromEl && !fromEl.deleted && c.fromSide ? getAnchorPos(fromEl, c.fromSide) : { x: c.x1, y: c.y1 };
             const endPos = toEl && !toEl.deleted && c.toSide ? getAnchorPos(toEl, c.toSide) : { x: c.x2, y: c.y2 };
             const resolvedConn = { ...c, x1: startPos.x, y1: startPos.y, x2: endPos.x, y2: endPos.y };
+            const { d } = buildSmartConnectorGeometry(resolvedConn, elementsMap);
             const isSel = selectedSet.has(c.id);
             const isLine = c.style?.connectorKind === "line";
+            const handleConnectorPointerDown = (e) => {
+              e.stopPropagation();
+              if (activeTool === "eraser" && canEdit) {
+                deleteElementsByIds([c.id]);
+              } else if (e.shiftKey) {
+                setSelectedIds((prev) =>
+                  prev.includes(c.id) ? prev.filter((id) => id !== c.id) : [...prev, c.id]
+                );
+              } else {
+                setSelectedIds([c.id]);
+              }
+            };
             return (
-              <path
-                key={c.id}
-                d={buildSmartConnectorPath(resolvedConn, elementsMap)}
-                fill="none"
-                stroke={isSel ? "#38BDF8" : c.style?.stroke || "#A1A1AA"}
-                strokeWidth={c.style?.strokeWidth || 2.5}
-                markerEnd={isLine ? undefined : isSel ? "url(#wb-arrowhead-selected)" : "url(#wb-arrowhead)"}
-                className="pointer-events-auto cursor-pointer"
-                onPointerDown={(e) => {
-                  e.stopPropagation();
-                  if (activeTool === "eraser" && canEdit) {
-                    deleteElementsByIds([c.id]);
-                  } else if (e.shiftKey) {
-                    setSelectedIds((prev) =>
-                      prev.includes(c.id) ? prev.filter((id) => id !== c.id) : [...prev, c.id]
-                    );
-                  } else {
-                    setSelectedIds([c.id]);
-                  }
-                }}
-              />
+              <g key={c.id}>
+                <path
+                  d={d}
+                  fill="none"
+                  stroke="transparent"
+                  strokeWidth={14}
+                  className="pointer-events-auto cursor-pointer"
+                  onPointerDown={handleConnectorPointerDown}
+                  onDoubleClick={(e) => {
+                    e.stopPropagation();
+                    startEditConnectorLabel(c.id);
+                  }}
+                />
+                <path
+                  d={d}
+                  fill="none"
+                  stroke={isSel ? "#38BDF8" : c.style?.stroke || "#A1A1AA"}
+                  strokeWidth={c.style?.strokeWidth || 2.5}
+                  markerEnd={isLine ? undefined : isSel ? "url(#wb-arrowhead-selected)" : "url(#wb-arrowhead)"}
+                  className="pointer-events-none"
+                />
+              </g>
             );
           })}
           {draftConnector && (
@@ -1952,6 +1996,89 @@ export default function WhiteboardStage({
         </div>
       </div>
 
+      {/* World-Transformed Connector Labels Layer (above connector SVG lines) */}
+      <div
+        style={{
+          transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`,
+          transformOrigin: "0 0",
+        }}
+        className="absolute top-0 left-0 z-sticky pointer-events-none"
+      >
+        {connectors.map((c) => {
+          const isEditingThis = editingId === c.id;
+          const labelText = typeof c.text === "string" ? c.text.trim() : "";
+          if (!labelText && !isEditingThis) return null;
+
+          const fromEl = c.fromId ? elementsMap.get(c.fromId) : null;
+          const toEl = c.toId ? elementsMap.get(c.toId) : null;
+          const startPos = fromEl && !fromEl.deleted && c.fromSide ? getAnchorPos(fromEl, c.fromSide) : { x: c.x1, y: c.y1 };
+          const endPos = toEl && !toEl.deleted && c.toSide ? getAnchorPos(toEl, c.toSide) : { x: c.x2, y: c.y2 };
+          const resolvedConn = { ...c, x1: startPos.x, y1: startPos.y, x2: endPos.x, y2: endPos.y };
+          const { labelPos } = buildSmartConnectorGeometry(resolvedConn, elementsMap);
+          const isSel = selectedSet.has(c.id);
+
+          return (
+            <div
+              key={`lbl_${c.id}`}
+              style={{
+                position: "absolute",
+                left: labelPos.x,
+                top: labelPos.y,
+                transform: "translate(-50%, -50%)",
+              }}
+              className="pointer-events-auto"
+              onPointerDown={(e) => {
+                e.stopPropagation();
+                if (!isEditingThis) {
+                  if (activeTool === "eraser" && canEdit) {
+                    deleteElementsByIds([c.id]);
+                  } else {
+                    setSelectedIds([c.id]);
+                  }
+                }
+              }}
+              onDoubleClick={(e) => {
+                e.stopPropagation();
+                startEditConnectorLabel(c.id);
+              }}
+            >
+              {isEditingThis ? (
+                <input
+                  ref={connectorLabelInputRef}
+                  type="text"
+                  value={connectorLabelDraft}
+                  maxLength={120}
+                  onChange={(e) => setConnectorLabelDraft(e.target.value)}
+                  onKeyDown={(e) => {
+                    e.stopPropagation();
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      commitConnectorLabel(c.id, connectorLabelDraft);
+                    } else if (e.key === "Escape") {
+                      e.preventDefault();
+                      setEditingId(null);
+                    }
+                  }}
+                  onBlur={() => commitConnectorLabel(c.id, connectorLabelDraft)}
+                  placeholder={t("whiteboard.connectorLabelPlaceholder", "Etiqueta...")}
+                  className="min-w-[110px] max-w-[240px] px-2.5 py-0.5 rounded-full bg-onicord-base border border-onicord-accent text-xs font-medium text-onicord-text text-center outline-none shadow-md"
+                />
+              ) : (
+                <div
+                  className={cn(
+                    "max-w-[240px] truncate px-2.5 py-0.5 rounded-full bg-onicord-base/95 border text-xs font-medium text-onicord-text shadow-sm select-none cursor-pointer transition-colors duration-fast",
+                    isSel ? "border-onicord-accent" : "border-onicord-border hover:border-onicord-accent/50"
+                  )}
+                  title={labelText}
+                >
+                  {labelText}
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+
       {/* Contextual Floating Bar */}
       <WhiteboardContextBar
         contextBarPos={contextBarPos}
@@ -1985,6 +2112,7 @@ export default function WhiteboardStage({
         onAlign={handleAlignSelected}
         onDistribute={handleDistributeSelected}
         onDeleteSelected={deleteSelectedElements}
+        onEditConnectorLabel={startEditConnectorLabel}
         onExportSection={handleExportSection}
         onExportSelection={handleExportSelection}
         setSelectedIds={setSelectedIds}

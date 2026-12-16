@@ -1,4 +1,12 @@
-import { useState, useEffect, useMemo, useRef, useCallback, lazy, Suspense } from "react";
+import {
+  useState,
+  useEffect,
+  useMemo,
+  useRef,
+  useCallback,
+  lazy,
+  Suspense,
+} from "react";
 import { useTranslation } from "react-i18next";
 import ChatPanel from "../chat/ChatPanel";
 import RoomHeader from "./room/RoomHeader";
@@ -7,11 +15,25 @@ import RoomOverlays from "./room/RoomOverlays";
 import { useGlobalVoice } from "../../context/VoiceContext";
 import PluginBannerNotice from "../plugins/PluginBannerNotice";
 import MaterialIcon from "../icons/MaterialIcon";
-const ThreadSidePanel = lazy(() => import("../chat/subcomponents/ThreadSidePanel"));
+const ThreadSidePanel = lazy(
+  () => import("../chat/subcomponents/ThreadSidePanel"),
+);
+const AiCopilotSidePanel = lazy(
+  () => import("../chat/subcomponents/AiCopilotSidePanel"),
+);
+import { useAiCopilotStore } from "../../stores/useAiCopilotStore";
+import { createAiCopilotRoomContext } from "../../lib/aiCopilotRoomBridge";
 import ForumTagsBar from "../chat/subcomponents/ForumTagsBar";
 import { notificationManager } from "../../lib/notificationManager";
-import { evaluateServerFlame, triggerServerFlameInteraction } from "../../lib/flameService";
-import { checkPermission, hasChannelAccess, canSpeakInChannel } from "../../lib/permissionsHelper";
+import {
+  evaluateServerFlame,
+  triggerServerFlameInteraction,
+} from "../../lib/flameService";
+import {
+  checkPermission,
+  hasChannelAccess,
+  canSpeakInChannel,
+} from "../../lib/permissionsHelper";
 import { buildPeerLookup, getEffectiveProfile } from "../../lib/profileUtils";
 
 import { useRoomResizers } from "../../hooks/useRoomResizers";
@@ -62,7 +84,8 @@ export default function RoomView({
     return (
       ch?.id ??
       server.channels?.find(
-        (c) => c.type === "text" || c.type === "forum" || c.type === "whiteboard",
+        (c) =>
+          c.type === "text" || c.type === "forum" || c.type === "whiteboard",
       )?.id ??
       "general"
     );
@@ -90,7 +113,8 @@ export default function RoomView({
       }
     };
     window.addEventListener("onicord:focus-search", handleFocusSearch);
-    return () => window.removeEventListener("onicord:focus-search", handleFocusSearch);
+    return () =>
+      window.removeEventListener("onicord:focus-search", handleFocusSearch);
   }, []);
 
   const [activeDmUser, setActiveDmUser] = useState(null);
@@ -99,8 +123,27 @@ export default function RoomView({
   if (activeThreadMessage) {
     activeThreadRef.current = activeThreadMessage;
   }
-  const { shouldRender: shouldRenderThread, isAnimatingOut: isThreadClosing } = useAnimatedMount(Boolean(activeThreadMessage), 160);
+  const { shouldRender: shouldRenderThread, isAnimatingOut: isThreadClosing } =
+    useAnimatedMount(Boolean(activeThreadMessage), 160);
   const displayedThreadMsg = activeThreadMessage || activeThreadRef.current;
+
+  const aiConfig = useAiCopilotStore((s) => s.config);
+  const isAiCopilotLoaded = useAiCopilotStore((s) => s.isConfigLoaded);
+  const loadAiConfig = useAiCopilotStore((s) => s.loadConfig);
+  const isAiCopilotOpen = useAiCopilotStore((s) => s.isOpen);
+  const setAiCopilotOpen = useAiCopilotStore((s) => s.setOpen);
+
+  useEffect(() => {
+    if (!isAiCopilotLoaded) {
+      loadAiConfig();
+    }
+  }, [isAiCopilotLoaded, loadAiConfig]);
+
+  const isCopilotActiveInRoom = Boolean(isAiCopilotOpen && aiConfig?.enabled);
+  const {
+    shouldRender: shouldRenderCopilot,
+    isAnimatingOut: isCopilotClosing,
+  } = useAnimatedMount(isCopilotActiveInRoom, 160);
   const roomMessagesRef = useRef([]);
   const [threadMessages, setThreadMessages] = useState([]);
   const toggleReactionRef = useRef(null);
@@ -138,24 +181,39 @@ export default function RoomView({
     }
   }, []);
 
-  const handleToggleReactionFromAnywhere = useCallback((messageId, emoji, targetChannelId) => {
-    if (toggleReactionRef.current) {
-      toggleReactionRef.current(messageId, emoji, targetChannelId);
-    }
-  }, []);
+  const handleToggleReactionFromAnywhere = useCallback(
+    (messageId, emoji, targetChannelId) => {
+      if (toggleReactionRef.current) {
+        toggleReactionRef.current(messageId, emoji, targetChannelId);
+      }
+    },
+    [],
+  );
 
-  const handleOpenThread = useCallback((msg) => {
-    soundEngine.playNav("open");
-    activeThreadRef.current = msg;
-    setThreadMessages(roomMessagesRef.current);
-    setActiveThreadMessage(msg);
-  }, []);
+  const handleOpenThread = useCallback(
+    (msg) => {
+      soundEngine.playNav("open");
+      setAiCopilotOpen(false);
+      activeThreadRef.current = msg;
+      setThreadMessages(roomMessagesRef.current);
+      setActiveThreadMessage(msg);
+    },
+    [setAiCopilotOpen],
+  );
+
+  const handleToggleAiCopilot = useCallback(() => {
+    soundEngine.playNav(isAiCopilotOpen ? "close" : "open");
+    if (!isAiCopilotOpen) {
+      setActiveThreadMessage(null);
+    }
+    setAiCopilotOpen(!isAiCopilotOpen);
+  }, [isAiCopilotOpen, setAiCopilotOpen]);
 
   const watchParty = useWatchParty();
   const hasActiveWatchParty = Boolean(
     watchParty?.session?.videoId &&
     watchParty?.hasJoined &&
-    watchParty?.session?.type !== "cinema"
+    watchParty?.session?.type !== "cinema",
   );
   const isWatchPartyFloating = Boolean(watchParty?.isFloating);
   const isWatchPartyFullscreen = Boolean(watchParty?.isFullscreen);
@@ -174,51 +232,64 @@ export default function RoomView({
     setIsStageFloating(false);
     setIsStageFullscreen(false);
     window.electronAPI?.setFullscreen?.(false);
-    setActiveGame((prev) => (prev?.source?.startsWith("addon:") ? { name: null, cover: null, type: "game", startTime: null } : prev));
+    setActiveGame((prev) =>
+      prev?.source?.startsWith("addon:")
+        ? { name: null, cover: null, type: "game", startTime: null }
+        : prev,
+    );
     if (!fromIpc) {
       window.electronAPI?.closeStageView?.();
     }
   }, []);
 
-  const handleOpenStage = useCallback((stageDef, fromIpc = false) => {
-    if (!stageDef) return;
-    const userNick = profile?.nickname || profile?.username || "Jugador";
-    window._onicordUserNick = userNick;
-    const enrichedStageDef = {
-      ...stageDef,
-      userNick: stageDef.userNick || userNick,
-      authorName: stageDef.authorName || userNick,
-    };
+  const handleOpenStage = useCallback(
+    (stageDef, fromIpc = false) => {
+      if (!stageDef) return;
+      const userNick = profile?.nickname || profile?.username || "Jugador";
+      window._onicordUserNick = userNick;
+      const enrichedStageDef = {
+        ...stageDef,
+        userNick: stageDef.userNick || userNick,
+        authorName: stageDef.authorName || userNick,
+      };
 
-    const currentStage = activeAddonStageRef.current;
-    if (currentStage && currentStage.pluginId === enrichedStageDef.pluginId) {
-      // If opening a game stage with a different URL, load the new stage
-      const isDifferentTarget = (enrichedStageDef.url && enrichedStageDef.url !== currentStage.url) ||
-        (enrichedStageDef.activity?.name && enrichedStageDef.activity.name !== currentStage.activity?.name);
-      if (!isDifferentTarget) {
-        // Only toggle PiP without reloading if targeting exact same stage
-        setIsStageFloating((prevFloating) => !prevFloating);
-        return;
+      const currentStage = activeAddonStageRef.current;
+      if (currentStage && currentStage.pluginId === enrichedStageDef.pluginId) {
+        // If opening a game stage with a different URL, load the new stage
+        const isDifferentTarget =
+          (enrichedStageDef.url && enrichedStageDef.url !== currentStage.url) ||
+          (enrichedStageDef.activity?.name &&
+            enrichedStageDef.activity.name !== currentStage.activity?.name);
+        if (!isDifferentTarget) {
+          // Only toggle PiP without reloading if targeting exact same stage
+          setIsStageFloating((prevFloating) => !prevFloating);
+          return;
+        }
       }
-    }
 
-    soundEngine.playNav("open");
-    setActiveAddonStage(enrichedStageDef);
-    setIsStageFloating(Boolean(enrichedStageDef.isFloating));
+      soundEngine.playNav("open");
+      setActiveAddonStage(enrichedStageDef);
+      setIsStageFloating(Boolean(enrichedStageDef.isFloating));
 
-    if (enrichedStageDef.isChannel) {
-      watchParty?.joinWatchParty?.();
-    }
+      if (enrichedStageDef.isChannel) {
+        watchParty?.joinWatchParty?.();
+      }
 
-    // If triggered by a local DOM event (such as chat invite click), sync with Electron
-    if (!fromIpc) {
-      window.electronAPI?.openStageView?.(enrichedStageDef);
-    }
-  }, [profile?.nickname, profile?.username]);
+      // If triggered by a local DOM event (such as chat invite click), sync with Electron
+      if (!fromIpc) {
+        window.electronAPI?.openStageView?.(enrichedStageDef);
+      }
+    },
+    [profile?.nickname, profile?.username],
+  );
 
   useEffect(() => {
-    const unsubOpen = window.electronAPI?.onOpenStageView?.((stageDef) => handleOpenStage(stageDef, true));
-    const unsubClose = window.electronAPI?.onCloseStageView?.(() => handleCloseStage(true));
+    const unsubOpen = window.electronAPI?.onOpenStageView?.((stageDef) =>
+      handleOpenStage(stageDef, true),
+    );
+    const unsubClose = window.electronAPI?.onCloseStageView?.(() =>
+      handleCloseStage(true),
+    );
 
     const onCustomOpen = (e) => handleOpenStage(e.detail, false);
     const onCustomClose = () => handleCloseStage(false);
@@ -336,21 +407,23 @@ export default function RoomView({
     const clientX = e?.clientX ?? Math.round(window.innerWidth / 2);
     const clientY = e?.clientY ?? Math.round(window.innerHeight / 3);
     e?.stopPropagation?.();
-    const getMemberId = (m) => (m ? (m.id || m.userId || m.peerId) : null);
+    const getMemberId = (m) => (m ? m.id || m.userId || m.peerId : null);
     const clickedId = getMemberId(member);
 
     setUserPopout((prev) => {
       const prevId = getMemberId(prev?.member);
       // If menu is open for this user and not animating out, trigger exit animation
       if (prev && prevId === clickedId && !prev.isClosing) {
-        if (closingPopoutTimerRef.current) clearTimeout(closingPopoutTimerRef.current);
+        if (closingPopoutTimerRef.current)
+          clearTimeout(closingPopoutTimerRef.current);
         closingPopoutTimerRef.current = setTimeout(() => {
           setUserPopout(null);
         }, 110);
         return { ...prev, isClosing: true };
       }
       // If menu was closing or targeting a different user, open fresh popout
-      if (closingPopoutTimerRef.current) clearTimeout(closingPopoutTimerRef.current);
+      if (closingPopoutTimerRef.current)
+        clearTimeout(closingPopoutTimerRef.current);
       return { x: clientX, y: clientY, member, isClosing: false };
     });
   }, []);
@@ -426,7 +499,9 @@ export default function RoomView({
   const [localStreamMode, setLocalStreamMode] = useState("screen");
   const [isLocalWebcamActive, setIsLocalWebcamActive] = useState(false);
   const [webcamPosition, setWebcamPosition] = useState(() => {
-    return localStorage.getItem("onicord_stream_webcam_position") || "bottom-right";
+    return (
+      localStorage.getItem("onicord_stream_webcam_position") || "bottom-right"
+    );
   });
   const [webcamMirror, setWebcamMirror] = useState(() => {
     return localStorage.getItem("onicord_stream_webcam_mirror") !== "false";
@@ -481,7 +556,8 @@ export default function RoomView({
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [isStreamFullscreen]);
 
-  const isAnyStageFullscreen = isStreamFullscreen || isStageFullscreen || isWatchPartyFullscreen;
+  const isAnyStageFullscreen =
+    isStreamFullscreen || isStageFullscreen || isWatchPartyFullscreen;
   const prevAnyStageFullscreenRef = useRef(false);
 
   useEffect(() => {
@@ -490,7 +566,7 @@ export default function RoomView({
     window.dispatchEvent(
       new CustomEvent("onicord:stage-fullscreen-change", {
         detail: { isFullscreen: isAnyStageFullscreen },
-      })
+      }),
     );
   }, [isAnyStageFullscreen]);
 
@@ -500,7 +576,7 @@ export default function RoomView({
         window.dispatchEvent(
           new CustomEvent("onicord:stage-fullscreen-change", {
             detail: { isFullscreen: false },
-          })
+          }),
         );
         window.electronAPI?.setFullscreen?.(false);
       }
@@ -508,7 +584,8 @@ export default function RoomView({
   }, []);
 
   useEffect(() => {
-    if (!isAnyStageFullscreen || !window.electronAPI?.onFullscreenChange) return;
+    if (!isAnyStageFullscreen || !window.electronAPI?.onFullscreenChange)
+      return;
     return window.electronAPI.onFullscreenChange((isOsFullscreen) => {
       if (!isOsFullscreen) {
         setIsStreamFullscreen(false);
@@ -537,7 +614,8 @@ export default function RoomView({
       });
     };
     window.addEventListener("peer-video-update", handleVideoUpdate);
-    return () => window.removeEventListener("peer-video-update", handleVideoUpdate);
+    return () =>
+      window.removeEventListener("peer-video-update", handleVideoUpdate);
   }, []);
 
   const [speakingPeers, setSpeakingPeers] = useState(new Set());
@@ -561,7 +639,10 @@ export default function RoomView({
   const textChannels =
     server.channels?.filter(
       (c) =>
-        (c.type === "text" || c.type === "forum" || c.type === "whiteboard" || !c.type) &&
+        (c.type === "text" ||
+          c.type === "forum" ||
+          c.type === "whiteboard" ||
+          !c.type) &&
         !isCategoryNode(c) &&
         hasChannelAccess(server, c, profile?.id),
     ) ?? [];
@@ -576,26 +657,45 @@ export default function RoomView({
     activeTextChannel?.type === "whiteboard" && !server?.isDm
       ? activeTextChannel.id
       : null,
-    server?.channels
+    server?.channels,
   );
   const globalVoice = useGlobalVoice();
   const isCurrentServerVoice =
-    (globalVoice.currentVoiceServerId && globalVoice.currentVoiceServerId === server.id) ||
-    (globalVoice.currentVoiceRoomCode && globalVoice.currentVoiceRoomCode === server.roomCode);
-  const selectedVoiceChannelId = isCurrentServerVoice ? globalVoice.currentVoiceChannelId : null;
+    (globalVoice.currentVoiceServerId &&
+      globalVoice.currentVoiceServerId === server.id) ||
+    (globalVoice.currentVoiceRoomCode &&
+      globalVoice.currentVoiceRoomCode === server.roomCode);
+  const selectedVoiceChannelId = isCurrentServerVoice
+    ? globalVoice.currentVoiceChannelId
+    : null;
 
   const activeVoiceChannel = useMemo(() => {
     if (!globalVoice.currentVoiceChannelId) return null;
-    const channelsToSearch = globalVoice.currentVoiceServer?.channels || server.channels || [];
-    return channelsToSearch.find((c) => c.id === globalVoice.currentVoiceChannelId) || null;
-  }, [globalVoice.currentVoiceChannelId, globalVoice.currentVoiceServer?.channels, server.channels]);
+    const channelsToSearch =
+      globalVoice.currentVoiceServer?.channels || server.channels || [];
+    return (
+      channelsToSearch.find(
+        (c) => c.id === globalVoice.currentVoiceChannelId,
+      ) || null
+    );
+  }, [
+    globalVoice.currentVoiceChannelId,
+    globalVoice.currentVoiceServer?.channels,
+    server.channels,
+  ]);
 
   const resolvedVoiceChannelName = useMemo(() => {
     if (!activeVoiceChannel) {
       return globalVoice.currentVoiceChannelId || "";
     }
-    if (activeVoiceChannel.name === "Voice Lounge" || activeVoiceChannel.name === "voice-lounge") {
-      return t("serverSettings.channels.defaultVoiceChannelName", "Voice Lounge");
+    if (
+      activeVoiceChannel.name === "Voice Lounge" ||
+      activeVoiceChannel.name === "voice-lounge"
+    ) {
+      return t(
+        "serverSettings.channels.defaultVoiceChannelName",
+        "Voice Lounge",
+      );
     }
     return activeVoiceChannel.name || "";
   }, [activeVoiceChannel, globalVoice.currentVoiceChannelId, t]);
@@ -608,7 +708,7 @@ export default function RoomView({
       notificationManager.showToast(
         t("voice.errorTitle", "Error de Voz"),
         voice.error,
-        "danger"
+        "danger",
       );
     }
   }, [voice.error, t]);
@@ -665,14 +765,17 @@ export default function RoomView({
 
   const sanitizedMembersList = useMemo(() => {
     const seen = new Set();
-    const bannedSet = new Set(Array.isArray(server?.bannedUsers) ? server.bannedUsers : []);
+    const bannedSet = new Set(
+      Array.isArray(server?.bannedUsers) ? server.bannedUsers : [],
+    );
     const kickedUsers = server?.kickedUsers || {};
 
     const localStatus = profile?.status || "online";
     const localUser = {
       id: profile?.id || "self",
       peerId: null,
-      nickname: localEffective?.nickname ?? profile?.nickname ?? t("common.you"),
+      nickname:
+        localEffective?.nickname ?? profile?.nickname ?? t("common.you"),
       avatar: localEffective?.avatar ?? profile?.avatar,
       banner: localEffective?.banner ?? profile?.banner ?? null,
       isSelf: true,
@@ -697,9 +800,15 @@ export default function RoomView({
       const actualId = p.userId || p.id || p.peerId;
       if (!actualId) return;
       // Filter out connecting or unauthenticated sockets
-      if (!p.userId || p.nickname === "Conectando…" || p.nickname === "Conectando...") return;
+      if (
+        !p.userId ||
+        p.nickname === "Conectando…" ||
+        p.nickname === "Conectando..."
+      )
+        return;
       // Filter out banned users
-      if (bannedSet.has(actualId) || (p.userId && bannedSet.has(p.userId))) return;
+      if (bannedSet.has(actualId) || (p.userId && bannedSet.has(p.userId)))
+        return;
 
       if (
         seen.has(actualId) ||
@@ -714,22 +823,63 @@ export default function RoomView({
       if (p.id) seen.add(p.id);
       if (p.peerId) seen.add(p.peerId);
 
-      const savedInfo = (p.userId && server?.savedMembers?.[p.userId]) || server?.savedMembers?.[actualId] || (p.peerId && server?.savedMembers?.[p.peerId]);
+      const savedInfo =
+        (p.userId && server?.savedMembers?.[p.userId]) ||
+        server?.savedMembers?.[actualId] ||
+        (p.peerId && server?.savedMembers?.[p.peerId]);
 
-      const serverScopeKey = server?.roomCode ? String(server.roomCode).trim().toUpperCase() : null;
-      const peerServerOverride = (serverScopeKey && p.serverProfiles)
-        ? (p.serverProfiles[serverScopeKey] || p.serverProfiles[server?.roomCode] || p.serverProfiles[server?.id])
+      const serverScopeKey = server?.roomCode
+        ? String(server.roomCode).trim().toUpperCase()
         : null;
+      const peerServerOverride =
+        serverScopeKey && p.serverProfiles
+          ? p.serverProfiles[serverScopeKey] ||
+            p.serverProfiles[server?.roomCode] ||
+            p.serverProfiles[server?.id]
+          : null;
 
-      const effNickname = savedInfo?.nickname || peerServerOverride?.nickname || p.nickname;
-      const effAvatar = savedInfo?.avatar !== undefined ? savedInfo.avatar : (peerServerOverride?.avatar !== undefined && peerServerOverride?.avatar !== null && peerServerOverride?.avatar !== "" ? peerServerOverride.avatar : p.avatar);
-      const effBanner = savedInfo?.banner !== undefined ? savedInfo.banner : (peerServerOverride?.banner !== undefined && peerServerOverride?.banner !== null && peerServerOverride?.banner !== "" ? peerServerOverride.banner : (p.banner ?? null));
-      const effLink = savedInfo?.customLink !== undefined ? savedInfo.customLink : (peerServerOverride?.customLink !== undefined ? peerServerOverride.customLink : (p.customLink || ""));
-      const effColor = savedInfo?.profileColor || peerServerOverride?.profileColor || p.profileColor;
-      const effStatus = savedInfo?.customStatus !== undefined ? savedInfo.customStatus : (peerServerOverride?.customStatus !== undefined ? peerServerOverride.customStatus : (p.customStatus || ""));
-      const effGlobal = savedInfo?.globalNickname || peerServerOverride?.globalNickname || p.globalNickname || (effNickname !== p.nickname ? p.nickname : null);
+      const effNickname =
+        savedInfo?.nickname || peerServerOverride?.nickname || p.nickname;
+      const effAvatar =
+        savedInfo?.avatar !== undefined
+          ? savedInfo.avatar
+          : peerServerOverride?.avatar !== undefined &&
+              peerServerOverride?.avatar !== null &&
+              peerServerOverride?.avatar !== ""
+            ? peerServerOverride.avatar
+            : p.avatar;
+      const effBanner =
+        savedInfo?.banner !== undefined
+          ? savedInfo.banner
+          : peerServerOverride?.banner !== undefined &&
+              peerServerOverride?.banner !== null &&
+              peerServerOverride?.banner !== ""
+            ? peerServerOverride.banner
+            : (p.banner ?? null);
+      const effLink =
+        savedInfo?.customLink !== undefined
+          ? savedInfo.customLink
+          : peerServerOverride?.customLink !== undefined
+            ? peerServerOverride.customLink
+            : p.customLink || "";
+      const effColor =
+        savedInfo?.profileColor ||
+        peerServerOverride?.profileColor ||
+        p.profileColor;
+      const effStatus =
+        savedInfo?.customStatus !== undefined
+          ? savedInfo.customStatus
+          : peerServerOverride?.customStatus !== undefined
+            ? peerServerOverride.customStatus
+            : p.customStatus || "";
+      const effGlobal =
+        savedInfo?.globalNickname ||
+        peerServerOverride?.globalNickname ||
+        p.globalNickname ||
+        (effNickname !== p.nickname ? p.nickname : null);
 
-      const peerStatus = p.status || (p.online === false ? "offline" : "online");
+      const peerStatus =
+        p.status || (p.online === false ? "offline" : "online");
       list.push({
         ...p,
         id: actualId,
@@ -741,7 +891,10 @@ export default function RoomView({
         profileColor: effColor,
         customStatus: effStatus,
         globalNickname: effGlobal,
-        online: peerStatus !== "invisible" && peerStatus !== "offline" && p.online !== false,
+        online:
+          peerStatus !== "invisible" &&
+          peerStatus !== "offline" &&
+          p.online !== false,
         role: getHighestRoleForUser(actualId),
         activity: p.showRichPresence !== false ? p.activity || null : null,
       });
@@ -756,7 +909,8 @@ export default function RoomView({
         const actualId = m?.id || m?.userId;
         if (!actualId || seen.has(actualId)) return;
         // Filter out banned users from historical saved members list
-        if (bannedSet.has(actualId) || (m.userId && bannedSet.has(m.userId))) return;
+        if (bannedSet.has(actualId) || (m.userId && bannedSet.has(m.userId)))
+          return;
 
         seen.add(actualId);
         list.push({
@@ -826,14 +980,20 @@ export default function RoomView({
 
     if (Array.isArray(peers)) {
       const foundInPeers = peers.find(
-        (p) => p.id === otherUserId || p.userId === otherUserId || p.peerId === otherUserId
+        (p) =>
+          p.id === otherUserId ||
+          p.userId === otherUserId ||
+          p.peerId === otherUserId,
       );
       if (foundInPeers) return foundInPeers;
     }
 
     if (Array.isArray(sanitizedMembersList)) {
       const foundInMembers = sanitizedMembersList.find(
-        (m) => m.id === otherUserId || m.userId === otherUserId || m.peerId === otherUserId
+        (m) =>
+          m.id === otherUserId ||
+          m.userId === otherUserId ||
+          m.peerId === otherUserId,
       );
       if (foundInMembers) return foundInMembers;
     }
@@ -843,11 +1003,20 @@ export default function RoomView({
     }
 
     return { id: otherUserId, nickname: "Usuario" };
-  }, [textChannelId, activeDmUser, profile?.id, peers, server?.savedMembers, sanitizedMembersList]);
+  }, [
+    textChannelId,
+    activeDmUser,
+    profile?.id,
+    peers,
+    server?.savedMembers,
+    sanitizedMembersList,
+  ]);
 
   const voiceMembersDisplay = useMemo(() => {
     const serverChannelIds = new Set((server.channels || []).map((c) => c.id));
-    const serverRoomCode = String(server?.roomCode || server?.id || "").trim().toUpperCase();
+    const serverRoomCode = String(server?.roomCode || server?.id || "")
+      .trim()
+      .toUpperCase();
 
     return (voice.members || [])
       .filter((m) => {
@@ -869,9 +1038,11 @@ export default function RoomView({
           return {
             ...m,
             id: profile?.id,
-            nickname: localEffective?.nickname ?? profile?.nickname ?? m.nickname,
+            nickname:
+              localEffective?.nickname ?? profile?.nickname ?? m.nickname,
             avatar: localEffective?.avatar ?? profile?.avatar ?? m.avatar,
-            banner: localEffective?.banner ?? profile?.banner ?? m.banner ?? null,
+            banner:
+              localEffective?.banner ?? profile?.banner ?? m.banner ?? null,
             isSpeaking: amISpeaking,
             isStreaming: Boolean(voice.isStreaming),
             customLink: localEffective?.customLink ?? profile?.customLink,
@@ -899,18 +1070,60 @@ export default function RoomView({
           speakingPeers.has(m.peerId) ||
           speakingPeers.has(finalUserId);
         const savedInfo = server?.savedMembers?.[finalUserId];
-        const serverScopeKey = server?.roomCode ? String(server.roomCode).trim().toUpperCase() : null;
-        const peerServerOverride = (serverScopeKey && peerProfile?.serverProfiles)
-          ? (peerProfile.serverProfiles[serverScopeKey] || peerProfile.serverProfiles[server?.roomCode] || peerProfile.serverProfiles[server?.id])
+        const serverScopeKey = server?.roomCode
+          ? String(server.roomCode).trim().toUpperCase()
           : null;
+        const peerServerOverride =
+          serverScopeKey && peerProfile?.serverProfiles
+            ? peerProfile.serverProfiles[serverScopeKey] ||
+              peerProfile.serverProfiles[server?.roomCode] ||
+              peerProfile.serverProfiles[server?.id]
+            : null;
 
-        const effNickname = savedInfo?.nickname || peerServerOverride?.nickname || m.nickname || peerProfile?.nickname || "User";
-        const effAvatar = savedInfo?.avatar !== undefined ? savedInfo.avatar : (peerServerOverride?.avatar !== undefined && peerServerOverride?.avatar !== null && peerServerOverride?.avatar !== "" ? peerServerOverride.avatar : (m.avatar ?? peerProfile?.avatar ?? null));
-        const effBanner = savedInfo?.banner !== undefined ? savedInfo.banner : (peerServerOverride?.banner !== undefined && peerServerOverride?.banner !== null && peerServerOverride?.banner !== "" ? peerServerOverride.banner : (m.banner ?? peerProfile?.banner ?? null));
-        const effLink = savedInfo?.customLink !== undefined ? savedInfo.customLink : (peerServerOverride?.customLink !== undefined ? peerServerOverride.customLink : (peerProfile?.customLink || ""));
-        const effColor = savedInfo?.profileColor || peerServerOverride?.profileColor || peerProfile?.profileColor || "";
-        const effStatus = savedInfo?.customStatus !== undefined ? savedInfo.customStatus : (peerServerOverride?.customStatus !== undefined ? peerServerOverride.customStatus : (peerProfile?.customStatus || ""));
-        const effGlobal = savedInfo?.globalNickname || peerServerOverride?.globalNickname || peerProfile?.nickname || null;
+        const effNickname =
+          savedInfo?.nickname ||
+          peerServerOverride?.nickname ||
+          m.nickname ||
+          peerProfile?.nickname ||
+          "User";
+        const effAvatar =
+          savedInfo?.avatar !== undefined
+            ? savedInfo.avatar
+            : peerServerOverride?.avatar !== undefined &&
+                peerServerOverride?.avatar !== null &&
+                peerServerOverride?.avatar !== ""
+              ? peerServerOverride.avatar
+              : (m.avatar ?? peerProfile?.avatar ?? null);
+        const effBanner =
+          savedInfo?.banner !== undefined
+            ? savedInfo.banner
+            : peerServerOverride?.banner !== undefined &&
+                peerServerOverride?.banner !== null &&
+                peerServerOverride?.banner !== ""
+              ? peerServerOverride.banner
+              : (m.banner ?? peerProfile?.banner ?? null);
+        const effLink =
+          savedInfo?.customLink !== undefined
+            ? savedInfo.customLink
+            : peerServerOverride?.customLink !== undefined
+              ? peerServerOverride.customLink
+              : peerProfile?.customLink || "";
+        const effColor =
+          savedInfo?.profileColor ||
+          peerServerOverride?.profileColor ||
+          peerProfile?.profileColor ||
+          "";
+        const effStatus =
+          savedInfo?.customStatus !== undefined
+            ? savedInfo.customStatus
+            : peerServerOverride?.customStatus !== undefined
+              ? peerServerOverride.customStatus
+              : peerProfile?.customStatus || "";
+        const effGlobal =
+          savedInfo?.globalNickname ||
+          peerServerOverride?.globalNickname ||
+          peerProfile?.nickname ||
+          null;
 
         return {
           ...m,
@@ -1007,14 +1220,16 @@ export default function RoomView({
         const entryId = m.peerId || (m.isSelf ? localPeerId || "self" : m.id);
         const streamObj = m.isSelf
           ? localStream
-          : remoteStreamsMap[m.peerId] || voice.getRemoteStream?.(m.peerId) || null;
+          : remoteStreamsMap[m.peerId] ||
+            voice.getRemoteStream?.(m.peerId) ||
+            null;
         if (m.isSelf && !streamObj) return null;
         return {
           id: entryId,
           peerId: entryId,
           stream: streamObj,
           authorName: m.isSelf
-            ? localEffective?.nickname ?? profile?.nickname ?? t("common.you")
+            ? (localEffective?.nickname ?? profile?.nickname ?? t("common.you"))
             : m.nickname,
           avatar: m.avatar,
           isLocal: Boolean(m.isSelf),
@@ -1103,27 +1318,39 @@ export default function RoomView({
     let isMounted = true;
     setPeers([]);
 
-    const targetRoomUpper = String(server?.roomCode || "").trim().toUpperCase();
+    const targetRoomUpper = String(server?.roomCode || "")
+      .trim()
+      .toUpperCase();
     const normalizePeerPresence = (peerObj) => {
-      const status = peerObj.status || (peerObj.online === false ? "offline" : "online");
+      const status =
+        peerObj.status || (peerObj.online === false ? "offline" : "online");
       return {
         ...peerObj,
         id: peerObj.id || peerObj.peerId || peerObj.userId,
         status,
-        online: status !== "invisible" && status !== "offline" && peerObj.online !== false,
+        online:
+          status !== "invisible" &&
+          status !== "offline" &&
+          peerObj.online !== false,
       };
     };
 
     const syncPeersFromMain = () => {
       if (!api.getRoomState) return;
-      api.getRoomState(targetRoomUpper || null).then((state) => {
-        if (!isMounted) return;
-        const stateRoom = state?.roomCode ? String(state.roomCode).trim().toUpperCase() : null;
-        if (targetRoomUpper && stateRoom && stateRoom !== targetRoomUpper) return;
-        if (Array.isArray(state?.peers)) {
-          setPeers(state.peers.map(normalizePeerPresence));
-        }
-      }).catch(() => {});
+      api
+        .getRoomState(targetRoomUpper || null)
+        .then((state) => {
+          if (!isMounted) return;
+          const stateRoom = state?.roomCode
+            ? String(state.roomCode).trim().toUpperCase()
+            : null;
+          if (targetRoomUpper && stateRoom && stateRoom !== targetRoomUpper)
+            return;
+          if (Array.isArray(state?.peers)) {
+            setPeers(state.peers.map(normalizePeerPresence));
+          }
+        })
+        .catch(() => {});
     };
 
     syncPeersFromMain();
@@ -1132,14 +1359,18 @@ export default function RoomView({
     window.addEventListener("focus", handleWindowFocus);
 
     const unsubRoomJoined = api.onRoomJoined?.((data) => {
-      const joinedCode = data?.code ? String(data.code).trim().toUpperCase() : null;
+      const joinedCode = data?.code
+        ? String(data.code).trim().toUpperCase()
+        : null;
       if (!targetRoomUpper || !joinedCode || joinedCode === targetRoomUpper) {
         syncPeersFromMain();
       }
     });
 
     const unsubRoomCreated = api.onRoomCreated?.((data) => {
-      const createdCode = data?.code ? String(data.code).trim().toUpperCase() : null;
+      const createdCode = data?.code
+        ? String(data.code).trim().toUpperCase()
+        : null;
       if (!targetRoomUpper || !createdCode || createdCode === targetRoomUpper) {
         syncPeersFromMain();
       }
@@ -1163,20 +1394,34 @@ export default function RoomView({
               found = true;
               const nextStatus = updatedPeer.status || p.status || "online";
               const nextOnline = updatedPeer.status
-                ? (nextStatus !== "invisible" && nextStatus !== "offline")
+                ? nextStatus !== "invisible" && nextStatus !== "offline"
                 : (updatedPeer.online ?? true);
-              return { ...p, ...updatedPeer, status: nextStatus, online: nextOnline };
+              return {
+                ...p,
+                ...updatedPeer,
+                status: nextStatus,
+                online: nextOnline,
+              };
             }
             return p;
           });
 
-          if (!found && (updatedPeer.userId || updatedPeer.id) && (updatedPeer.online !== false || updatedPeer.peerId)) {
-            const nextStatus = updatedPeer.status || (updatedPeer.online === false ? "offline" : "online");
+          if (
+            !found &&
+            (updatedPeer.userId || updatedPeer.id) &&
+            (updatedPeer.online !== false || updatedPeer.peerId)
+          ) {
+            const nextStatus =
+              updatedPeer.status ||
+              (updatedPeer.online === false ? "offline" : "online");
             updated.push({
               ...updatedPeer,
               id: updatedPeer.userId || updatedPeer.id || updatedPeer.peerId,
               status: nextStatus,
-              online: nextStatus !== "invisible" && nextStatus !== "offline" && updatedPeer.online !== false,
+              online:
+                nextStatus !== "invisible" &&
+                nextStatus !== "offline" &&
+                updatedPeer.online !== false,
             });
           }
 
@@ -1196,41 +1441,68 @@ export default function RoomView({
     );
 
     const unsubJoin = api.onPeerJoined((peer) => {
-      if (!peer || (!peer.userId && (peer.nickname === "Conectando…" || peer.nickname === "Conectando..."))) {
+      if (
+        !peer ||
+        (!peer.userId &&
+          (peer.nickname === "Conectando…" ||
+            peer.nickname === "Conectando..."))
+      ) {
         return;
       }
       setPeers((prev) => {
         const uid = peer.userId || peer.id || peer.peerId;
-        const peerStatus = peer.status || (peer.online === false ? "offline" : "online");
-        const peerOnline = peerStatus !== "invisible" && peerStatus !== "offline" && peer.online !== false;
+        const peerStatus =
+          peer.status || (peer.online === false ? "offline" : "online");
+        const peerOnline =
+          peerStatus !== "invisible" &&
+          peerStatus !== "offline" &&
+          peer.online !== false;
         const index = prev.findIndex(
           (p) =>
-            (peer.userId && (p.userId === peer.userId || p.id === peer.userId)) ||
+            (peer.userId &&
+              (p.userId === peer.userId || p.id === peer.userId)) ||
             p.id === uid ||
             (p.peerId && p.peerId === uid) ||
             (p.userId && p.userId === uid),
         );
         if (index >= 0) {
           const next = [...prev];
-          next[index] = { ...next[index], ...peer, id: uid, status: peerStatus, online: peerOnline };
+          next[index] = {
+            ...next[index],
+            ...peer,
+            id: uid,
+            status: peerStatus,
+            online: peerOnline,
+          };
           return next;
         }
-        return [...prev, { ...peer, id: uid, status: peerStatus, online: peerOnline }];
+        return [
+          ...prev,
+          { ...peer, id: uid, status: peerStatus, online: peerOnline },
+        ];
       });
     });
 
     const unsubMemberFirstJoined = api.onMemberFirstJoined?.((member) => {
       const uid = member?.id || member?.userId;
-      if (uid && profile?.id && uid !== profile.id && member?.roomCode === server?.roomCode) {
+      if (
+        uid &&
+        profile?.id &&
+        uid !== profile.id &&
+        member?.roomCode === server?.roomCode
+      ) {
         const nick = member.nickname || "Un usuario";
         notificationManager.showToast(
           t("server.newMemberJoined", "Nuevo Miembro"),
-          t("server.memberJoinedText", { name: nick, defaultValue: `${nick} se ha unido al servidor.` }),
+          t("server.memberJoinedText", {
+            name: nick,
+            defaultValue: `${nick} se ha unido al servidor.`,
+          }),
           "info",
           7500,
           null,
           member.avatar || null,
-          nick
+          nick,
         );
       }
     });
@@ -1240,11 +1512,15 @@ export default function RoomView({
         typeof peerData === "object" &&
         peerData?.roomCode &&
         server?.roomCode &&
-        String(peerData.roomCode).trim().toUpperCase() !== String(server.roomCode).trim().toUpperCase()
+        String(peerData.roomCode).trim().toUpperCase() !==
+          String(server.roomCode).trim().toUpperCase()
       ) {
         return;
       }
-      const leftPeerId = typeof peerData === "string" ? peerData : (peerData?.peerId || peerData?.id);
+      const leftPeerId =
+        typeof peerData === "string"
+          ? peerData
+          : peerData?.peerId || peerData?.id;
       if (!leftPeerId) return;
       setPeers((prev) =>
         prev.filter(
@@ -1254,8 +1530,8 @@ export default function RoomView({
             p.userId !== leftPeerId &&
             p.userId !== null &&
             p.nickname !== "Conectando…" &&
-            p.nickname !== "Conectando..."
-        )
+            p.nickname !== "Conectando...",
+        ),
       );
     });
 
@@ -1271,19 +1547,21 @@ export default function RoomView({
               return { ...p, activity };
             }
             return p;
-          })
+          }),
         );
-      }
+      },
     );
 
     const unsubKeyChanged = api.onPeerKeyChanged?.((info) => {
       if (!info?.userId) return;
       setPeers((prev) =>
         prev.map((p) =>
-          (p.userId === info.userId || p.id === info.userId || p.peerId === info.peerId)
+          p.userId === info.userId ||
+          p.id === info.userId ||
+          p.peerId === info.peerId
             ? { ...p, verificationStatus: "key_changed" }
-            : p
-        )
+            : p,
+        ),
       );
       notificationManager.showToast(
         t("security.keyChangedToastTitle", "Clave de seguridad cambiada"),
@@ -1292,7 +1570,7 @@ export default function RoomView({
           defaultValue: `La clave criptográfica de ${info.nickname || "Usuario"} cambió. Vuelve a verificar su Safety Number.`,
         }),
         "warning",
-        9000
+        9000,
       );
     });
 
@@ -1322,11 +1600,14 @@ export default function RoomView({
       const myId = profile?.id;
       let otherUserId = null;
       if (myId && raw.includes(myId)) {
-        if (raw.startsWith(myId + "_")) otherUserId = raw.slice(myId.length + 1);
-        else if (raw.endsWith("_" + myId)) otherUserId = raw.slice(0, raw.length - myId.length - 1);
+        if (raw.startsWith(myId + "_"))
+          otherUserId = raw.slice(myId.length + 1);
+        else if (raw.endsWith("_" + myId))
+          otherUserId = raw.slice(0, raw.length - myId.length - 1);
       }
       if (!otherUserId) {
-        otherUserId = raw.split("_").find((id) => id !== myId) || raw.split("_")[0];
+        otherUserId =
+          raw.split("_").find((id) => id !== myId) || raw.split("_")[0];
       }
       const found =
         (Array.isArray(sanitizedMembersList)
@@ -1334,7 +1615,7 @@ export default function RoomView({
               (m) =>
                 m.id === otherUserId ||
                 m.userId === otherUserId ||
-                m.peerId === otherUserId
+                m.peerId === otherUserId,
             )
           : null) ||
         (Array.isArray(peers)
@@ -1342,7 +1623,7 @@ export default function RoomView({
               (p) =>
                 p.id === otherUserId ||
                 p.userId === otherUserId ||
-                p.peerId === otherUserId
+                p.peerId === otherUserId,
             )
           : null) ||
         server?.savedMembers?.[otherUserId] ||
@@ -1369,7 +1650,8 @@ export default function RoomView({
       if (
         targetRoom &&
         server?.roomCode &&
-        String(targetRoom).toUpperCase() !== String(server.roomCode).toUpperCase()
+        String(targetRoom).toUpperCase() !==
+          String(server.roomCode).toUpperCase()
       ) {
         return;
       }
@@ -1379,7 +1661,8 @@ export default function RoomView({
     };
 
     window.addEventListener("onicord:select-channel", handleSelectChannel);
-    return () => window.removeEventListener("onicord:select-channel", handleSelectChannel);
+    return () =>
+      window.removeEventListener("onicord:select-channel", handleSelectChannel);
   }, [selectTextChannel, server?.roomCode]);
 
   const prevVoiceChannelRef = useRef(selectedVoiceChannelId);
@@ -1404,7 +1687,11 @@ export default function RoomView({
         setRemoteStreamsMap({});
       }
       // If user leaves voice chat, automatically dismiss active addon stage
-      if (wasInVoice && !selectedVoiceChannelId && activeAddonStageRef.current) {
+      if (
+        wasInVoice &&
+        !selectedVoiceChannelId &&
+        activeAddonStageRef.current
+      ) {
         handleCloseStage(false);
       }
     }
@@ -1426,7 +1713,10 @@ export default function RoomView({
       setRemoteStream(null);
       setActiveStreamUserId(null);
       activeStreamUserIdRef.current = null;
-      if (!pendingMultiChannelRef.current || pendingMultiChannelRef.current !== channelId) {
+      if (
+        !pendingMultiChannelRef.current ||
+        pendingMultiChannelRef.current !== channelId
+      ) {
         setIsMultiStreamMode(false);
         setActiveMultiAudioPeerId(null);
       }
@@ -1446,7 +1736,11 @@ export default function RoomView({
       const targetId = targetChannelId || selectedVoiceChannelId;
       if (!targetId) return;
       if (selectedVoiceChannelId !== targetId) {
-        const canConnect = checkPermission(server, profile?.id, "connect_voice");
+        const canConnect = checkPermission(
+          server,
+          profile?.id,
+          "connect_voice",
+        );
         if (!canConnect) return;
         pendingMultiChannelRef.current = targetId;
         await selectVoiceChannel(targetId);
@@ -1529,7 +1823,10 @@ export default function RoomView({
 
   const handleStartLocalStream = useCallback(
     async (stream, streamOptions = {}, compositor = null) => {
-      if (streamCompositorRef.current && streamCompositorRef.current !== compositor) {
+      if (
+        streamCompositorRef.current &&
+        streamCompositorRef.current !== compositor
+      ) {
         streamCompositorRef.current.destroy();
         streamCompositorRef.current = null;
       }
@@ -1555,7 +1852,9 @@ export default function RoomView({
       }
 
       streamCompositorRef.current = compositor || null;
-      rawScreenStreamRef.current = compositor ? (compositor.screenStream || null) : stream;
+      rawScreenStreamRef.current = compositor
+        ? compositor.screenStream || null
+        : stream;
 
       const mode = streamOptions?.mode === "camera" ? "camera" : "screen";
       const camActive = Boolean(streamOptions?.includeWebcam);
@@ -1586,12 +1885,13 @@ export default function RoomView({
       await window.electronAPI?.setStreaming?.(true);
       setLocalStream(stream);
       const allowExpand =
-        localStorage.getItem("onicord_dev_allow_local_stream_expand") === "true";
+        localStorage.getItem("onicord_dev_allow_local_stream_expand") ===
+        "true";
       setIsStreamFloating(!allowExpand);
       voice.setIsStreaming?.(true);
       voice.setLocalVideoStream?.(stream, streamOptions);
     },
-    [profile?.audio?.videoDeviceId, voice]
+    [profile?.audio?.videoDeviceId, voice],
   );
 
   const handleToggleLocalWebcam = useCallback(async () => {
@@ -1648,8 +1948,11 @@ export default function RoomView({
       notificationManager.showToast(
         t("screenShare.webcamOverlay", "Webcam"),
         err?.message ||
-          t("screenShare.cameraPermissionError", "No se pudo acceder a la cámara web."),
-        "danger"
+          t(
+            "screenShare.cameraPermissionError",
+            "No se pudo acceder a la cámara web.",
+          ),
+        "danger",
       );
     } finally {
       setIsWebcamBusy(false);
@@ -1710,20 +2013,22 @@ export default function RoomView({
     const targetUser =
       typeof target === "object" && target !== null && target.nickname
         ? target
-        : (sanitizedMembersList?.find(
+        : sanitizedMembersList?.find(
             (m) =>
-              m.id === targetId || m.userId === targetId || m.peerId === targetId
+              m.id === targetId ||
+              m.userId === targetId ||
+              m.peerId === targetId,
           ) ||
           (Array.isArray(peers)
             ? peers.find(
                 (p) =>
                   p.id === targetId ||
                   p.userId === targetId ||
-                  p.peerId === targetId
+                  p.peerId === targetId,
               )
             : null) ||
           server?.savedMembers?.[targetId] ||
-          null);
+          null;
 
     if (targetUser) {
       setActiveDmUser(targetUser);
@@ -1748,14 +2053,14 @@ export default function RoomView({
     e.stopPropagation();
 
     const targetIds = new Set(
-      [targetUser?.id, targetUser?.userId, targetUser?.peerId].filter(Boolean)
+      [targetUser?.id, targetUser?.userId, targetUser?.peerId].filter(Boolean),
     );
     const matchesTarget = (entry) =>
       Boolean(
         entry &&
-          ((entry.id && targetIds.has(entry.id)) ||
-            (entry.userId && targetIds.has(entry.userId)) ||
-            (entry.peerId && targetIds.has(entry.peerId)))
+        ((entry.id && targetIds.has(entry.id)) ||
+          (entry.userId && targetIds.has(entry.userId)) ||
+          (entry.peerId && targetIds.has(entry.peerId))),
       );
 
     const memberMatch = Array.isArray(sanitizedMembersList)
@@ -1764,9 +2069,7 @@ export default function RoomView({
     const voiceMatch = Array.isArray(voiceMembersDisplay)
       ? voiceMembersDisplay.find(matchesTarget)
       : null;
-    const peerMatch = Array.isArray(peers)
-      ? peers.find(matchesTarget)
-      : null;
+    const peerMatch = Array.isArray(peers) ? peers.find(matchesTarget) : null;
 
     const enrichedUser = {
       ...(peerMatch || {}),
@@ -1806,12 +2109,12 @@ export default function RoomView({
         peerMatch?.verificationStatus,
       isSelf: Boolean(
         targetUser?.isSelf ||
-          memberMatch?.isSelf ||
-          voiceMatch?.isSelf ||
-          (profile?.id &&
-            (targetUser?.id === profile.id ||
-              targetUser?.userId === profile.id ||
-              memberMatch?.id === profile.id))
+        memberMatch?.isSelf ||
+        voiceMatch?.isSelf ||
+        (profile?.id &&
+          (targetUser?.id === profile.id ||
+            targetUser?.userId === profile.id ||
+            memberMatch?.id === profile.id)),
       ),
     };
 
@@ -1866,10 +2169,7 @@ export default function RoomView({
       />
 
       {/* Resizer Handle Izquierda */}
-      <div
-        onPointerDown={startResizeLeft}
-        className="onicord-resizer-handle"
-      />
+      <div onPointerDown={startResizeLeft} className="onicord-resizer-handle" />
 
       {/* Columna Central: Header + Main Stage + Thread Panel */}
       <div
@@ -1886,6 +2186,9 @@ export default function RoomView({
           setIsSearchFocused={setIsSearchFocused}
           searchInputRef={searchInputRef}
           onOpenPeerSecurity={setSecurityModalPeer}
+          showAiCopilotButton={Boolean(aiConfig?.enabled)}
+          isAiCopilotOpen={isCopilotActiveInRoom}
+          onToggleAiCopilot={handleToggleAiCopilot}
         />
 
         {/* Forum Channel Hashtag Filters Bar */}
@@ -1894,17 +2197,25 @@ export default function RoomView({
             <ForumTagsBar
               messages={channelMessages}
               activeTag={selectedTagFilter}
-              onSelectTag={(tag) => setSelectedTagFilter((prev) => (prev === tag ? null : tag))}
+              onSelectTag={(tag) =>
+                setSelectedTagFilter((prev) => (prev === tag ? null : tag))
+              }
             />
           </div>
         )}
 
         {/* Central Container: ChatPanel + StreamStage + ThreadSidePanel */}
-        <div ref={centralContainerRef} className="flex-1 min-h-0 flex gap-1 overflow-x-clip overflow-y-hidden">
+        <div
+          ref={centralContainerRef}
+          className="flex-1 min-h-0 flex gap-1 overflow-x-clip overflow-y-hidden"
+        >
           <div className="flex-1 min-w-0 h-full flex flex-col relative overflow-hidden bg-onicord-base rounded-onicord-outer-p4 border border-onicord-island">
             <div
               className={`flex-1 h-full min-h-0 flex flex-col ${
-                ((localStream || remoteStream || (isMultiStreamMode && multiStreamEntries.length > 0)) && !isStreamFloating) ||
+                ((localStream ||
+                  remoteStream ||
+                  (isMultiStreamMode && multiStreamEntries.length > 0)) &&
+                  !isStreamFloating) ||
                 (activeAddonStage && !isStageFloating) ||
                 (hasActiveWatchParty && !isWatchPartyFloating)
                   ? "hidden"
@@ -1924,9 +2235,17 @@ export default function RoomView({
                     server={server}
                     channel={activeTextChannel}
                     profile={profile}
-                    canEdit={canSpeakInChannel(server, activeTextChannel, profile?.id)}
+                    canEdit={canSpeakInChannel(
+                      server,
+                      activeTextChannel,
+                      profile?.id,
+                    )}
                     onFlameInteraction={() =>
-                      triggerServerFlameInteraction(profile, server, onProfileChange)
+                      triggerServerFlameInteraction(
+                        profile,
+                        server,
+                        onProfileChange,
+                      )
                     }
                   />
                 </Suspense>
@@ -1938,7 +2257,10 @@ export default function RoomView({
                     resolvedDmUser
                       ? resolvedDmUser.nickname
                       : activeTextChannel?.name === "general"
-                        ? t("serverSettings.channels.defaultTextChannelName", "general")
+                        ? t(
+                            "serverSettings.channels.defaultTextChannelName",
+                            "general",
+                          )
                         : activeTextChannel?.name || "general"
                   }
                   profile={profile}
@@ -1947,7 +2269,9 @@ export default function RoomView({
                   onProfileChange={onProfileChange}
                   searchQuery={searchQuery}
                   tagFilter={selectedTagFilter}
-                  onSelectTag={(tag) => setSelectedTagFilter((prev) => (prev === tag ? null : tag))}
+                  onSelectTag={(tag) =>
+                    setSelectedTagFilter((prev) => (prev === tag ? null : tag))
+                  }
                   onOpenThread={handleOpenThread}
                   onMessagesUpdate={handleMessagesUpdate}
                   onSelectChannel={selectTextChannel}
@@ -2001,17 +2325,24 @@ export default function RoomView({
               setIsStageFullscreen={setIsStageFullscreen}
               onShareToChat={(customUrl, gameContext) => {
                 const effectiveStage = gameContext || activeAddonStage;
-                if (!effectiveStage || !window.electronAPI?.sendChatMessage) return;
+                if (!effectiveStage || !window.electronAPI?.sendChatMessage)
+                  return;
                 const joinUrl =
                   typeof customUrl === "string" && customUrl.startsWith("http")
                     ? customUrl
                     : effectiveStage.url;
 
-                const queryParam = effectiveStage.shareCapture?.queryParam || "sala";
-                let roomCode = effectiveStage.roomCode || server?.roomCode?.slice(0, 6) || "P2P";
+                const queryParam =
+                  effectiveStage.shareCapture?.queryParam || "sala";
+                let roomCode =
+                  effectiveStage.roomCode ||
+                  server?.roomCode?.slice(0, 6) ||
+                  "P2P";
                 try {
                   const parsed = new URL(joinUrl);
-                  const cleanParam = queryParam.replace("=", "").replace("?", "");
+                  const cleanParam = queryParam
+                    .replace("=", "")
+                    .replace("?", "");
                   const roomValue =
                     (cleanParam ? parsed.searchParams.get(cleanParam) : null) ||
                     parsed.searchParams.get("sala") ||
@@ -2027,7 +2358,9 @@ export default function RoomView({
                       roomCode = rawSearch;
                     }
                   } else if (parsed.pathname && parsed.pathname.length > 1) {
-                    const pathParts = parsed.pathname.split("/").filter(Boolean);
+                    const pathParts = parsed.pathname
+                      .split("/")
+                      .filter(Boolean);
                     const lastPart = pathParts[pathParts.length - 1];
                     if (lastPart && /^[a-zA-Z0-9]{6,12}$/.test(lastPart)) {
                       roomCode = lastPart;
@@ -2035,15 +2368,21 @@ export default function RoomView({
                   }
                 } catch (_) {}
 
-                const isCinema = effectiveStage.pluginId === "onicord-cinema" || effectiveStage.type === "movie";
-                const authorName = profile?.nickname || profile?.username || "Anfitrión";
+                const isCinema =
+                  effectiveStage.pluginId === "onicord-cinema" ||
+                  effectiveStage.type === "movie";
+                const authorName =
+                  profile?.nickname || profile?.username || "Anfitrión";
 
                 const activityData = isCinema
                   ? {
                       title: effectiveStage.title || "Cinema",
                       subtitle: `${authorName} te invita a ver una película`,
                       details: effectiveStage.details || "Película / Serie",
-                      coverUrl: effectiveStage.cover || effectiveStage.activity?.cover || null,
+                      coverUrl:
+                        effectiveStage.cover ||
+                        effectiveStage.activity?.cover ||
+                        null,
                       icon: "movie",
                       providerName: "Cinema",
                       roomCode: null,
@@ -2052,14 +2391,21 @@ export default function RoomView({
                       actionType: "stage",
                       actionPayload: {
                         pluginId: effectiveStage.pluginId || "onicord-cinema",
-                        title: typeof effectiveStage.title === "string" ? effectiveStage.title.trim().slice(0, 100) : "Cinema",
+                        title:
+                          typeof effectiveStage.title === "string"
+                            ? effectiveStage.title.trim().slice(0, 100)
+                            : "Cinema",
                         icon: "movie",
                         url: effectiveStage.streamUrl || effectiveStage.url,
-                        streamUrl: effectiveStage.streamUrl || effectiveStage.url,
+                        streamUrl:
+                          effectiveStage.streamUrl || effectiveStage.url,
                         infoHash: effectiveStage.infoHash || null,
                         fileIdx: effectiveStage.fileIdx ?? 0,
                         trackers: effectiveStage.trackers || [],
-                        cover: effectiveStage.cover || effectiveStage.activity?.cover || null,
+                        cover:
+                          effectiveStage.cover ||
+                          effectiveStage.activity?.cover ||
+                          null,
                         logo: effectiveStage.logo || null,
                         banner: effectiveStage.banner || null,
                         subtitles: effectiveStage.subtitles || [],
@@ -2073,7 +2419,10 @@ export default function RoomView({
                           name: effectiveStage.title || "Película",
                           details: effectiveStage.details || "Cinema",
                           state: "Viendo con el canal",
-                          cover: effectiveStage.cover || effectiveStage.activity?.cover || null,
+                          cover:
+                            effectiveStage.cover ||
+                            effectiveStage.activity?.cover ||
+                            null,
                           type: "movie",
                           isCatalog: false,
                           startTime: Date.now(),
@@ -2093,30 +2442,41 @@ export default function RoomView({
                       actionType: "stage",
                       actionPayload: {
                         pluginId: effectiveStage.pluginId,
-                        title: typeof effectiveStage.title === "string" ? effectiveStage.title.trim().slice(0, 100) : "Juego Online",
-                        icon: typeof effectiveStage.icon === "string" ? effectiveStage.icon.trim().slice(0, 50) : "sports_esports",
+                        title:
+                          typeof effectiveStage.title === "string"
+                            ? effectiveStage.title.trim().slice(0, 100)
+                            : "Juego Online",
+                        icon:
+                          typeof effectiveStage.icon === "string"
+                            ? effectiveStage.icon.trim().slice(0, 50)
+                            : "sports_esports",
                         url: joinUrl,
-                        roomCode: typeof roomCode === "string" ? roomCode.trim().slice(0, 50) : null,
+                        roomCode:
+                          typeof roomCode === "string"
+                            ? roomCode.trim().slice(0, 50)
+                            : null,
                         shareCapture: effectiveStage.shareCapture,
                         activity: effectiveStage.activity,
                       },
                     };
 
                 const embedPayload = {
-                  pluginId: effectiveStage.pluginId || (isCinema ? "onicord-cinema" : "onicord-arcade"),
+                  pluginId:
+                    effectiveStage.pluginId ||
+                    (isCinema ? "onicord-cinema" : "onicord-arcade"),
                   type: "activity_invite",
                   data: activityData,
                 };
                 window.electronAPI.sendChatMessage(
                   server.roomCode,
                   textChannelId,
-                  `[PLUGIN_EMBED]:${JSON.stringify(embedPayload)}`
+                  `[PLUGIN_EMBED]:${JSON.stringify(embedPayload)}`,
                 );
 
                 notificationManager.showToast(
                   "Invitación enviada",
                   `Se ha compartido la invitación de ${effectiveStage.title || (isCinema ? "Cinema" : "la actividad")} en el chat.`,
-                  "success"
+                  "success",
                 );
               }}
             />
@@ -2130,7 +2490,7 @@ export default function RoomView({
               onPointerDown={startResizeThread}
               className={cn(
                 "onicord-resizer-handle cursor-col-resize shrink-0 z-10 transition-opacity duration-fast",
-                isThreadClosing && "opacity-0 pointer-events-none"
+                isThreadClosing && "opacity-0 pointer-events-none",
               )}
             />
           )}
@@ -2143,28 +2503,91 @@ export default function RoomView({
                 maxWidth: `${threadWidth}px`,
               }}
               className={cn(
-                "h-full shrink-0 flex flex-col relative overflow-hidden bg-onicord-base rounded-onicord-outer-p4 border border-onicord-island shadow-xl",
-                isThreadClosing ? "onicord-animate-thread-out" : "onicord-animate-thread-in"
+                "h-full shrink-0 flex flex-col relative overflow-hidden bg-onicord-base rounded-onicord-outer-p4 border border-onicord-island",
+                isThreadClosing
+                  ? "onicord-animate-thread-out"
+                  : "onicord-animate-thread-in",
               )}
             >
               <Suspense fallback={null}>
                 <ThreadSidePanel
                   parentMessage={displayedThreadMsg}
-                messages={threadMessages}
-                currentUserId={profile?.id}
-                profile={profile}
-                peers={sanitizedMembersList}
-                server={server}
-                searchQuery={searchQuery}
-                isForum={activeTextChannel?.type === "forum"}
-                onClose={() => {
-                  soundEngine.playNav("close");
-                  setActiveThreadMessage(null);
-                }}
-                onSendThreadReply={handleSendThreadReply}
-                onToggleReaction={(msgId, emoji) =>
-                  handleToggleReactionFromAnywhere(msgId, emoji, displayedThreadMsg?.channelId || textChannelId)
-                }
+                  messages={threadMessages}
+                  currentUserId={profile?.id}
+                  profile={profile}
+                  peers={sanitizedMembersList}
+                  server={server}
+                  searchQuery={searchQuery}
+                  isForum={activeTextChannel?.type === "forum"}
+                  onClose={() => {
+                    soundEngine.playNav("close");
+                    setActiveThreadMessage(null);
+                  }}
+                  onSendThreadReply={handleSendThreadReply}
+                  onToggleReaction={(msgId, emoji) =>
+                    handleToggleReactionFromAnywhere(
+                      msgId,
+                      emoji,
+                      displayedThreadMsg?.channelId || textChannelId,
+                    )
+                  }
+                />
+              </Suspense>
+            </div>
+          )}
+
+          {/* Private AI Copilot Side Panel */}
+          {shouldRenderCopilot && (
+            <div
+              onPointerDown={startResizeThread}
+              className={cn(
+                "onicord-resizer-handle cursor-col-resize shrink-0 z-10 transition-opacity duration-fast",
+                isThreadClosing && "opacity-0 pointer-events-none",
+              )}
+            />
+          )}
+          {shouldRenderCopilot && (
+            <div
+              style={{
+                width: `${threadWidth}px`,
+                minWidth: `${threadWidth}px`,
+                maxWidth: `${threadWidth}px`,
+              }}
+              className={cn(
+                "h-full shrink-0 flex flex-col relative overflow-hidden bg-onicord-base rounded-onicord-outer-p4 border border-onicord-island",
+                isThreadClosing
+                  ? "onicord-animate-thread-out"
+                  : "onicord-animate-thread-in",
+              )}
+            >
+              <Suspense fallback={null}>
+                <AiCopilotSidePanel
+                  scopeKey={`${server.roomCode}:${textChannelId}`}
+                  roomContext={createAiCopilotRoomContext({
+                    server,
+                    textChannelId,
+                    activeTextChannel,
+                    resolvedDmUser,
+                    profile,
+                    sanitizedMembersList,
+                    voiceMembersDisplay,
+                    voice,
+                    roomMessagesRef,
+                    onSendChatMessage: (text) =>
+                      window.electronAPI?.sendChatMessage?.(
+                        server.roomCode,
+                        textChannelId,
+                        text,
+                      ),
+                    onToggleReaction: (msgId, emoji) =>
+                      handleToggleReactionFromAnywhere(
+                        msgId,
+                        emoji,
+                        textChannelId,
+                      ),
+                    onProfileChange,
+                  })}
+                  onOpenSettings={() => onOpenAppSettings?.("aiCopilot")}
                 />
               </Suspense>
             </div>

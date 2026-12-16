@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, useCallback } from "react";
-import { mergeWhiteboardElements } from "./whiteboardConstants";
+import { mergeWhiteboardElements, WB_COLORS } from "./whiteboardConstants";
 
 export function useWhiteboardSync({
   roomCode,
@@ -485,6 +485,98 @@ export function useWhiteboardSync({
     }, 1000);
     return () => clearInterval(timer);
   }, []);
+
+  // Copilot live whiteboard bridge (preserves Undo stack, locked guard, and connector cascade)
+  useEffect(() => {
+    const handleCopilotOp = (event) => {
+      const detail = event?.detail;
+      if (!detail || detail.roomCode !== roomCode || detail.channelId !== channelId) {
+        return;
+      }
+
+      if (detail.op === "read") {
+        const list = Array.from(elementsMapRef.current.values()).filter((el) => el && !el.deleted);
+        detail.resolve?.(list);
+        return;
+      }
+
+      if (detail.op === "upsert_batch") {
+        const items = Array.isArray(detail.elements) ? detail.elements : [];
+        const inserted = upsertBatch(items, { recordUndo: true, broadcast: true });
+        detail.resolve?.({ ok: true, count: inserted.length });
+        return;
+      }
+
+      if (detail.op === "update_elements") {
+        const updates = Array.isArray(detail.updates) ? detail.updates : [];
+        const deleteIds = Array.isArray(detail.deleteIds) ? detail.deleteIds : [];
+        const toUpsert = [];
+        let skippedLocked = 0;
+
+        for (const u of updates) {
+          if (!u?.id) continue;
+          const existing = elementsMapRef.current.get(u.id);
+          if (!existing || existing.deleted) continue;
+          if (existing.locked) {
+            skippedLocked++;
+            continue;
+          }
+          const nextStyle = { ...(existing.style || {}) };
+          if (u.color) {
+            const paletteColor = WB_COLORS.find((c) => c.id === u.color);
+            if (paletteColor) {
+              nextStyle.fill = paletteColor.fill;
+              nextStyle.stroke = paletteColor.stroke;
+            }
+          }
+          toUpsert.push({
+            ...existing,
+            ...(typeof u.text === "string" ? { text: u.text.slice(0, 500) } : {}),
+            ...(Number.isFinite(Number(u.x)) ? { x: Number(u.x) } : {}),
+            ...(Number.isFinite(Number(u.y)) ? { y: Number(u.y) } : {}),
+            ...(Number.isFinite(Number(u.w)) ? { w: Math.max(40, Number(u.w)) } : {}),
+            ...(Number.isFinite(Number(u.h)) ? { h: Math.max(32, Number(u.h)) } : {}),
+            style: nextStyle,
+          });
+        }
+
+        if (toUpsert.length > 0) {
+          upsertBatch(toUpsert, { recordUndo: true, broadcast: true });
+        }
+
+        const deletableIds = [];
+        for (const id of deleteIds) {
+          const existing = elementsMapRef.current.get(id);
+          if (!existing || existing.deleted) continue;
+          if (existing.locked) {
+            skippedLocked++;
+            continue;
+          }
+          deletableIds.push(id);
+        }
+
+        if (deletableIds.length > 0) {
+          deleteElementsByIds(deletableIds, { recordUndo: true, broadcast: true });
+        }
+
+        detail.resolve?.({
+          ok: true,
+          updatedCount: toUpsert.length,
+          deletedCount: deletableIds.length,
+          skippedLocked,
+        });
+        return;
+      }
+
+      if (detail.op === "clear") {
+        clearBoard();
+        detail.resolve?.({ ok: true });
+      }
+    };
+
+    window.addEventListener("onicord:whiteboard-copilot-op", handleCopilotOp);
+    return () => window.removeEventListener("onicord:whiteboard-copilot-op", handleCopilotOp);
+  }, [roomCode, channelId, upsertBatch, deleteElementsByIds, clearBoard]);
 
   return {
     elementsMap,
