@@ -175,13 +175,31 @@ export default function AppSettingsModal({
       },
       {
         id: "aiCopilot",
-        label: t("settings.tabs.aiCopilot", "Copiloto IA"),
+        label: t("settings.tabs.aiCopilot", "Onicord Agent"),
         icon: "auto_awesome",
-        keywords: ["ia", "ai", "copiloto", "copilot", "ollama", "lm studio", "chatbot", "llm", "modelo"],
+        keywords: [
+          "ia",
+          "ai",
+          "agent",
+          "onicord agent",
+          "copiloto",
+          "copilot",
+          "ollama",
+          "lm studio",
+          "llama.cpp",
+          "bigmoe",
+          "gemini",
+          "claude",
+          "openai",
+          "meta",
+          "chatbot",
+          "llm",
+          "modelo",
+        ],
         features: [
-          { id: "aiEnable", label: t("settings.aiCopilot.enableTitle", "Habilitar Copiloto IA en Salas"), keywords: ["ia", "copiloto", "activar", "privado"] },
-          { id: "aiProvider", label: t("settings.aiCopilot.providerTitle", "Proveedor y Conexión"), keywords: ["ollama", "lm studio", "llamacpp", "openai", "api", "endpoint"] },
-          { id: "aiBehavior", label: t("settings.aiCopilot.behaviorTitle", "Comportamiento y Permisos del Agente"), keywords: ["prompt", "temperatura", "herramientas", "reacciones"] },
+          { id: "aiEnable", label: t("settings.aiCopilot.enableTitle", "Activar Onicord Agent en canales"), keywords: ["ia", "agent", "activar", "privado"] },
+          { id: "aiProvider", label: t("settings.aiCopilot.providerTitle", "Proveedor y Conexión"), keywords: ["ollama", "lm studio", "llamacpp", "bigmoe", "gemini", "claude", "openai", "meta", "api", "endpoint"] },
+          { id: "aiBehavior", label: t("settings.aiCopilot.behaviorTitle", "Comportamiento y Permisos"), keywords: ["prompt", "temperatura", "herramientas", "reacciones"] },
         ],
       },
       {
@@ -549,6 +567,7 @@ export default function AppSettingsModal({
       }
       if (JSON.stringify(aiCopilot) !== JSON.stringify(aiCopilotBaseline)) {
         const savedAi = await saveAiConfig(aiCopilot);
+        setAiCopilot({ ...savedAi });
         setAiCopilotBaseline({ ...savedAi });
       }
       onSaved(saved);

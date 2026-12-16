@@ -165,6 +165,7 @@ test("canSendAttachmentToEndpoint blocks other users attachments on external API
 
 test("containsReservedProtocolPrefix detects internal Onicord message prefixes", () => {
   assert.equal(containsReservedProtocolPrefix("[EDIT_MESSAGE]:{}"), true);
+  assert.equal(containsReservedProtocolPrefix("[PIN_ACTION]:{}"), true);
   assert.equal(containsReservedProtocolPrefix("Hola\n[REACTION_ACTION]:{}"), true);
   assert.equal(containsReservedProtocolPrefix("[plugin_embed]:{}"), true);
   assert.equal(containsReservedProtocolPrefix("Prueba de IA normal"), false);

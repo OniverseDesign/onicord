@@ -570,6 +570,65 @@ html[data-continuous-animations="false"] .onicord-skeleton-breath {
 .onicord-skeleton-stagger-7 { animation-delay: -2.10s; }
 .onicord-skeleton-stagger-8 { animation-delay: -2.45s; }
 
+/* ==========================================================
+   ONICORD AGENT THINKING & SHIMMER ANIMATION
+   ========================================================== */
+@keyframes onicord-thinking-enter {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes onicord-thinking-shimmer {
+  0% {
+    background-position: 100% 0;
+  }
+  100% {
+    background-position: -100% 0;
+  }
+}
+
+@keyframes onicord-agent-sparkle {
+  0%, 100% {
+    transform: scale(0.9) rotate(-8deg);
+    opacity: 0.78;
+  }
+  50% {
+    transform: scale(1.1) rotate(8deg);
+    opacity: 1;
+  }
+}
+
+.onicord-thinking-enter {
+  animation: onicord-thinking-enter 0.22s ease-out forwards;
+}
+
+.onicord-thinking-shimmer {
+  background: linear-gradient(
+    90deg,
+    var(--onicord-muted) 0%,
+    var(--onicord-muted) 35%,
+    var(--onicord-text) 50%,
+    var(--onicord-muted) 65%,
+    var(--onicord-muted) 100%
+  );
+  background-size: 220% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: onicord-thinking-shimmer 1.8s ease-in-out infinite;
+}
+
+.onicord-agent-sparkle {
+  animation: onicord-agent-sparkle 2s ease-in-out infinite;
+}
+
+
 
 
 

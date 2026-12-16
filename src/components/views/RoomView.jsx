@@ -2572,6 +2572,10 @@ export default function RoomView({
                     sanitizedMembersList,
                     voiceMembersDisplay,
                     voice,
+                    selectedVoiceChannelId,
+                    onSelectVoiceChannel: selectVoiceChannel,
+                    onSelectTextChannel: selectTextChannel,
+                    onSendThreadReply: handleSendThreadReply,
                     roomMessagesRef,
                     onSendChatMessage: (text) =>
                       window.electronAPI?.sendChatMessage?.(

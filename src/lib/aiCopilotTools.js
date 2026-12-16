@@ -8,6 +8,7 @@ import {
 export const INTERNAL_PROTOCOL_PREFIXES = [
   "[REACTION_ACTION]:",
   "[EDIT_MESSAGE]:",
+  "[PIN_ACTION]:",
   "[FORWARD_MESSAGE]:",
   "[PLUGIN_EMBED]:",
   "[PLUGIN_ACTION]:",
@@ -21,13 +22,29 @@ export const TOOL_RISK_LEVELS = {
   get_room_members: "read",
   get_room_overview: "read",
   inspect_message: "read",
+  read_thread_replies: "read",
+  list_custom_emojis_and_stickers: "read",
   whiteboard_read_elements: "read",
   get_safe_app_settings: "read",
+  get_drafted_message: "read",
   send_chat_message: "write",
+  draft_chat_message: "write",
+  clear_drafted_message: "write",
+  send_drafted_message: "write",
   react_to_message: "write",
   invoke_addon_command: "write",
+  reply_to_thread: "write",
+  create_forum_post: "write",
+  send_sticker: "write",
+  create_poll: "write",
+  edit_own_message: "write",
+  toggle_pin_message: "write",
   whiteboard_create_diagram: "write",
   whiteboard_update_elements: "write",
+  join_voice_channel: "write",
+  leave_voice_channel: "write",
+  switch_channel: "write",
+  delete_message: "sensitive",
   whiteboard_clear: "sensitive",
   update_app_setting: "sensitive",
 };
@@ -500,13 +517,17 @@ export const COPILOT_TOOLS = [
     function: {
       name: "send_chat_message",
       description:
-        "Sends a plain text message to the active Onicord channel on behalf of the user (internal protocol prefixes are blocked).",
+        "Sends a message to the active Onicord channel on behalf of the user. Supports Markdown (**bold**, *italic*, ***bold italic***, ~~strikethrough~~, `inline code`, ```code blocks```), :emoji_shortcodes:, and optional quote-replying to a message ID (internal protocol prefixes are blocked).",
       parameters: {
         type: "object",
         properties: {
           text: {
             type: "string",
-            description: "The exact message text to post in the channel.",
+            description: "The message text (Markdown and :shortcodes: supported) to post in the channel.",
+          },
+          replyToMessageId: {
+            type: "string",
+            description: "Optional message ID to quote/reply to.",
           },
         },
         required: ["text"],
@@ -719,6 +740,330 @@ export const COPILOT_TOOLS = [
           },
         },
         required: ["key", "value"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "join_voice_channel",
+      description:
+        "Connects the user to a voice channel in the current server if they have channel access and connect_voice permission.",
+      parameters: {
+        type: "object",
+        properties: {
+          channelId: {
+            type: "string",
+            description: "Voice channel ID (preferred if known from get_room_overview).",
+          },
+          channelName: {
+            type: "string",
+            description: "Voice channel name (used when channelId is not provided).",
+          },
+        },
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "leave_voice_channel",
+      description: "Disconnects the user from the currently joined voice channel.",
+      parameters: { type: "object", properties: {} },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "switch_channel",
+      description:
+        "Switches the active view to another text, forum, or whiteboard channel in the current server if the user has access.",
+      parameters: {
+        type: "object",
+        properties: {
+          channelId: {
+            type: "string",
+            description: "Target channel ID (preferred if known from get_room_overview).",
+          },
+          channelName: {
+            type: "string",
+            description: "Target channel name (used when channelId is not provided).",
+          },
+        },
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "draft_chat_message",
+      description:
+        "Drafts a formatted message (and optional forum post title/tags or quote reply) directly into the active text/forum channel input box WITHOUT sending it, so the user can review, edit, or press Enter to send. Supports Markdown (**bold**, *italic*, ***bold italic***, ~~strikethrough~~, `inline code`, ```code blocks```) and :emoji_shortcodes:.",
+      parameters: {
+        type: "object",
+        properties: {
+          text: {
+            type: "string",
+            description: "The formatted draft text to place in the channel composer input.",
+          },
+          title: {
+            type: "string",
+            description: "Optional post title if the active channel is a forum channel.",
+          },
+          tags: {
+            type: "array",
+            items: { type: "string" },
+            description: "Optional forum hashtag labels (without #) if the active channel is a forum.",
+          },
+          replyToMessageId: {
+            type: "string",
+            description: "Optional message ID to attach as a quote reply in the composer.",
+          },
+          mode: {
+            type: "string",
+            enum: ["replace", "append"],
+            description: "Whether to replace the current composer text or append to it (default: replace).",
+          },
+        },
+        required: ["text"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "get_drafted_message",
+      description:
+        "Reads the current draft text (and optional forum post title, quote reply target, and pending attachment count) currently in the active channel's composer input box so you can inspect or edit it with draft_chat_message.",
+      parameters: {
+        type: "object",
+        properties: {},
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "clear_drafted_message",
+      description:
+        "Clears/deletes the current draft in the active channel's composer input box (including text, forum post title, quote reply target, and pending attachments).",
+      parameters: {
+        type: "object",
+        properties: {},
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "send_drafted_message",
+      description:
+        "Sends whatever draft message (and forum title/tags/quote reply) is currently written in the active channel's composer input box.",
+      parameters: {
+        type: "object",
+        properties: {},
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "read_thread_replies",
+      description:
+        "Reads replies inside a specific message thread or forum post in the active channel.",
+      parameters: {
+        type: "object",
+        properties: {
+          parentMessageId: {
+            type: "string",
+            description: "ID of the parent message or forum post.",
+          },
+          limit: {
+            type: "integer",
+            description: "Maximum number of thread replies to return (1-100, default 30).",
+          },
+        },
+        required: ["parentMessageId"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "reply_to_thread",
+      description:
+        "Posts a formatted reply inside an existing message thread or forum post (supports Markdown and :emoji_shortcodes:).",
+      parameters: {
+        type: "object",
+        properties: {
+          parentMessageId: {
+            type: "string",
+            description: "ID of the parent message or forum post.",
+          },
+          text: {
+            type: "string",
+            description: "The reply text (Markdown and :shortcodes: supported).",
+          },
+          replyToMessageId: {
+            type: "string",
+            description: "Optional specific reply ID within the thread to quote.",
+          },
+        },
+        required: ["parentMessageId", "text"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "create_forum_post",
+      description:
+        "Creates a new forum post with a title, formatted body, and optional tags in the active forum channel.",
+      parameters: {
+        type: "object",
+        properties: {
+          title: {
+            type: "string",
+            description: "Title of the forum post.",
+          },
+          body: {
+            type: "string",
+            description: "Body content of the post (Markdown and :shortcodes: supported).",
+          },
+          tags: {
+            type: "array",
+            items: { type: "string" },
+            description: "Optional forum tags (without #) matching the forum's tags.",
+          },
+        },
+        required: ["title", "body"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "list_custom_emojis_and_stickers",
+      description:
+        "Lists available custom emojis (with :shortcode:) and local stickers so you can use them in messages, reactions, or send_sticker.",
+      parameters: {
+        type: "object",
+        properties: {
+          query: {
+            type: "string",
+            description: "Optional search filter for emoji/sticker names.",
+          },
+        },
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "send_sticker",
+      description:
+        "Sends a sticker from the user's available stickers to the active channel (or inside a thread).",
+      parameters: {
+        type: "object",
+        properties: {
+          stickerId: {
+            type: "string",
+            description: "Exact sticker ID from list_custom_emojis_and_stickers.",
+          },
+          stickerName: {
+            type: "string",
+            description: "Sticker name (used when stickerId is omitted).",
+          },
+          threadParentId: {
+            type: "string",
+            description: "Optional thread parent message ID to post the sticker inside a thread.",
+          },
+        },
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "create_poll",
+      description:
+        "Creates an interactive poll in the active channel using the Quick Polls plugin (/p) when enabled in the server.",
+      parameters: {
+        type: "object",
+        properties: {
+          question: {
+            type: "string",
+            description: "The poll question.",
+          },
+          options: {
+            type: "array",
+            items: { type: "string" },
+            description: "List of 2 to 10 answer options.",
+          },
+        },
+        required: ["question", "options"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "edit_own_message",
+      description:
+        "Edits the text of an existing message previously sent by the current user in the active channel.",
+      parameters: {
+        type: "object",
+        properties: {
+          messageId: {
+            type: "string",
+            description: "ID of the user's message to edit.",
+          },
+          newText: {
+            type: "string",
+            description: "Replacement message text (Markdown and :shortcodes: supported).",
+          },
+        },
+        required: ["messageId", "newText"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "delete_message",
+      description:
+        "Deletes a message in the active channel (only own messages or when user is admin). Sensitive: always requires user confirmation.",
+      parameters: {
+        type: "object",
+        properties: {
+          messageId: {
+            type: "string",
+            description: "ID of the message to delete.",
+          },
+        },
+        required: ["messageId"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "toggle_pin_message",
+      description:
+        "Pins or unpins a message in the active channel.",
+      parameters: {
+        type: "object",
+        properties: {
+          messageId: {
+            type: "string",
+            description: "ID of the message to pin or unpin.",
+          },
+          pin: {
+            type: "boolean",
+            description: "Optional explicit state (true to pin, false to unpin). Omit to toggle.",
+          },
+        },
+        required: ["messageId"],
       },
     },
   },

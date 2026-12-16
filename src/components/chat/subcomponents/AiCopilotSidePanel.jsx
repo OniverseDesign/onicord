@@ -1,8 +1,9 @@
 import { useState, useRef, useEffect, useMemo } from "react";
+import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import MaterialIcon from "../../icons/MaterialIcon";
 import Tooltip from "../../ui/Tooltip";
-import { useAiCopilotStore } from "../../../stores/useAiCopilotStore";
+import { useAiCopilotStore, AI_PROVIDER_PRESETS } from "../../../stores/useAiCopilotStore";
 import {
   isLocalEndpoint,
   summarizeMessageForAi,
@@ -49,6 +50,120 @@ function getActiveMentionMatch(text, cursorPos) {
   };
 }
 
+function InlineFormattedText({ text }) {
+  const parts = useMemo(() => {
+    const raw = String(text || "");
+    const tokens = [];
+    const regex = /(\*\*\*[^*\n]+\*\*\*|\*\*[^*\n]+\*\*|\*[^*\n]+\*|~~[^~\n]+~~|`[^`\n]+`)/g;
+    let last = 0;
+    let match;
+    while ((match = regex.exec(raw)) !== null) {
+      if (match.index > last) {
+        tokens.push({ type: "plain", value: raw.slice(last, match.index) });
+      }
+      const token = match[0];
+      if (token.startsWith("***") && token.endsWith("***") && token.length > 6) {
+        tokens.push({ type: "bold_italic", value: token.slice(3, -3) });
+      } else if (token.startsWith("**") && token.endsWith("**") && token.length > 4) {
+        tokens.push({ type: "bold", value: token.slice(2, -2) });
+      } else if (token.startsWith("*") && token.endsWith("*") && token.length > 2) {
+        tokens.push({ type: "italic", value: token.slice(1, -1) });
+      } else if (token.startsWith("~~") && token.endsWith("~~") && token.length > 4) {
+        tokens.push({ type: "strike", value: token.slice(2, -2) });
+      } else if (token.startsWith("`") && token.endsWith("`") && token.length > 2) {
+        tokens.push({ type: "inlineCode", value: token.slice(1, -1) });
+      } else {
+        tokens.push({ type: "plain", value: token });
+      }
+      last = regex.lastIndex;
+    }
+    if (last < raw.length) {
+      tokens.push({ type: "plain", value: raw.slice(last) });
+    }
+    return tokens;
+  }, [text]);
+
+  return (
+    <>
+      {parts.map((part, idx) => {
+        if (part.type === "bold_italic") {
+          return (
+            <strong key={idx} className="font-semibold italic text-onicord-text">
+              {part.value}
+            </strong>
+          );
+        }
+        if (part.type === "bold") {
+          return (
+            <strong key={idx} className="font-semibold text-onicord-text">
+              {part.value}
+            </strong>
+          );
+        }
+        if (part.type === "italic") {
+          return (
+            <em key={idx} className="italic text-onicord-text">
+              {part.value}
+            </em>
+          );
+        }
+        if (part.type === "strike") {
+          return (
+            <del key={idx} className="line-through text-onicord-muted">
+              {part.value}
+            </del>
+          );
+        }
+        if (part.type === "inlineCode") {
+          return (
+            <code
+              key={idx}
+              className="px-1.5 py-0.5 rounded-md bg-onicord-surface border border-onicord-border font-mono text-xs text-onicord-text"
+            >
+              {part.value}
+            </code>
+          );
+        }
+        return <span key={idx}>{part.value}</span>;
+      })}
+    </>
+  );
+}
+
+function CodeBlock({ lang, content }) {
+  const { t } = useTranslation();
+  const [copied, setCopied] = useState(false);
+
+  const handleCopy = async () => {
+    try {
+      await navigator.clipboard?.writeText?.(content);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1600);
+    } catch (_) {}
+  };
+
+  return (
+    <div className="rounded-onicord-inner bg-onicord-surface/85 border border-onicord-border overflow-hidden my-1">
+      <div className="px-3 py-1.5 border-b border-onicord-border flex items-center justify-between gap-2 bg-onicord-base/40">
+        <span className="text-2xs font-mono uppercase tracking-wider text-onicord-muted truncate">
+          {lang || "code"}
+        </span>
+        <button
+          type="button"
+          onClick={handleCopy}
+          className="h-6 px-1.5 rounded-md flex items-center gap-1 text-2xs text-onicord-muted hover:text-onicord-text hover:bg-onicord-hover transition-colors duration-fast cursor-pointer shrink-0"
+          aria-label={t("common.copy", "Copiar")}
+        >
+          <MaterialIcon name={copied ? "check" : "content_copy"} size={13} className={copied ? "text-onicord-success" : ""} />
+        </button>
+      </div>
+      <pre className="p-3 overflow-x-auto text-xs font-mono text-onicord-text whitespace-pre minimal-scrollbar">
+        {content}
+      </pre>
+    </div>
+  );
+}
+
 function FormattedContent({ text }) {
   const blocks = useMemo(() => {
     const raw = String(text || "");
@@ -59,7 +174,10 @@ function FormattedContent({ text }) {
 
     while ((match = codeFenceRegex.exec(raw)) !== null) {
       if (match.index > lastIndex) {
-        parts.push({ type: "text", content: raw.slice(lastIndex, match.index) });
+        const prose = raw.slice(lastIndex, match.index).replace(/^\n+|\n+$/g, "");
+        if (prose) {
+          parts.push({ type: "text", content: prose });
+        }
       }
       parts.push({
         type: "code",
@@ -70,7 +188,10 @@ function FormattedContent({ text }) {
     }
 
     if (lastIndex < raw.length) {
-      parts.push({ type: "text", content: raw.slice(lastIndex) });
+      const prose = raw.slice(lastIndex).replace(/^\n+|\n+$/g, "");
+      if (prose) {
+        parts.push({ type: "text", content: prose });
+      }
     }
     return parts;
   }, [text]);
@@ -78,25 +199,13 @@ function FormattedContent({ text }) {
   if (!text) return null;
 
   return (
-    <div className="space-y-2 text-sm leading-relaxed break-words">
+    <div className="space-y-2.5 text-sm leading-[1.6] break-words text-onicord-text">
       {blocks.map((block, idx) =>
         block.type === "code" ? (
-          <div
-            key={idx}
-            className="rounded-onicord-inner bg-onicord-base border border-onicord-border overflow-hidden"
-          >
-            {block.lang && (
-              <div className="px-3 py-1.5 border-b border-onicord-border text-2xs font-mono uppercase text-onicord-muted">
-                {block.lang}
-              </div>
-            )}
-            <pre className="p-3 overflow-x-auto text-xs font-mono text-onicord-text whitespace-pre minimal-scrollbar">
-              {block.content}
-            </pre>
-          </div>
+          <CodeBlock key={idx} lang={block.lang} content={block.content} />
         ) : (
           <p key={idx} className="whitespace-pre-wrap text-onicord-text">
-            {block.content}
+            <InlineFormattedText text={block.content} />
           </p>
         )
       )}
@@ -173,11 +282,75 @@ function ToolCallCard({ toolCall, approvalEntry, roomContext, onApprove, onRejec
     const currentSnapshot = roomContext?.settings?.getSafeSettingsSnapshot?.();
     const prevVal = currentSnapshot && args.key in currentSnapshot ? currentSnapshot[args.key] : "?";
     summary = `${spec?.label || args.key || ""}: ${String(prevVal)} → ${String(args.value)}`;
+  } else if (toolCall?.name === "join_voice_channel") {
+    icon = "volume_up";
+    label = t("aiCopilot.tools.joinVoice", "Unirse a canal de voz");
+    summary = args.channelName || args.channelId || "";
+  } else if (toolCall?.name === "leave_voice_channel") {
+    icon = "call_end";
+    label = t("aiCopilot.tools.leaveVoice", "Salir del canal de voz");
+  } else if (toolCall?.name === "switch_channel") {
+    icon = "tag";
+    label = t("aiCopilot.tools.switchChannel", "Cambiar de canal");
+    summary = args.channelName || args.channelId || "";
+  } else if (toolCall?.name === "draft_chat_message") {
+    icon = "edit";
+    label = t("aiCopilot.tools.draftMessage", "Redactar borrador en el input");
+    summary = args.title ? `${args.title}\n${args.text || ""}` : args.text || "";
+  } else if (toolCall?.name === "get_drafted_message") {
+    icon = "visibility";
+    label = t("aiCopilot.tools.getDraft", "Leer borrador del input");
+  } else if (toolCall?.name === "clear_drafted_message") {
+    icon = "delete_sweep";
+    label = t("aiCopilot.tools.clearDraft", "Eliminar borrador del input");
+  } else if (toolCall?.name === "send_drafted_message") {
+    icon = "send";
+    label = t("aiCopilot.tools.sendDraft", "Enviar borrador del input");
+  } else if (toolCall?.name === "read_thread_replies") {
+    icon = "forum";
+    label = t("aiCopilot.tools.readThread", "Leer respuestas del hilo");
+    summary = args.parentMessageId || "";
+  } else if (toolCall?.name === "reply_to_thread") {
+    icon = "reply";
+    label = t("aiCopilot.tools.replyThread", "Responder en hilo");
+    summary = args.text || "";
+  } else if (toolCall?.name === "create_forum_post") {
+    icon = "post_add";
+    label = t("aiCopilot.tools.createForumPost", "Crear publicación en foro");
+    summary = `${args.title || ""}\n${args.body || ""}`.trim();
+  } else if (toolCall?.name === "list_custom_emojis_and_stickers") {
+    icon = "emoji_emotions";
+    label = t("aiCopilot.tools.listEmojisStickers", "Consultar emojis y stickers");
+    summary = args.query || "";
+  } else if (toolCall?.name === "send_sticker") {
+    icon = "sticky_note_2";
+    label = t("aiCopilot.tools.sendSticker", "Enviar sticker");
+    summary = args.stickerName || args.stickerId || "";
+  } else if (toolCall?.name === "create_poll") {
+    icon = "poll";
+    label = t("aiCopilot.tools.createPoll", "Crear encuesta");
+    summary = `${args.question || ""}${Array.isArray(args.options) ? `\n${args.options.join(" · ")}` : ""}`;
+  } else if (toolCall?.name === "edit_own_message") {
+    icon = "edit_note";
+    label = t("aiCopilot.tools.editOwnMessage", "Editar mensaje propio");
+    summary = args.newText || "";
+  } else if (toolCall?.name === "delete_message") {
+    icon = "delete";
+    label = t("aiCopilot.tools.deleteMessage", "Eliminar mensaje");
+    summary = args.messageId || "";
+    isSensitive = true;
+    isDanger = true;
+  } else if (toolCall?.name === "toggle_pin_message") {
+    icon = "push_pin";
+    label = t("aiCopilot.tools.togglePin", "Fijar / desfijar mensaje");
+    summary = args.messageId || "";
   }
+
+  const isFailedOrBlocked = status === "approved" && approvalEntry?.result?.ok === false;
 
   return (
     <div
-      className={`mt-2.5 p-3 rounded-onicord-inner bg-onicord-base border space-y-2.5 ${
+      className={`p-3 rounded-onicord-inner bg-onicord-surface/75 border space-y-2.5 ${
         isDanger ? "border-onicord-danger/40" : "border-onicord-island"
       }`}
     >
@@ -196,9 +369,16 @@ function ToolCallCard({ toolCall, approvalEntry, roomContext, onApprove, onRejec
           )}
         </div>
 
-        {status === "approved" && (
+        {status === "approved" && !isFailedOrBlocked && (
           <span className="px-2 py-0.5 rounded-full bg-onicord-success/15 text-onicord-success border border-onicord-success/30 text-2xs font-semibold shrink-0">
             {t("aiCopilot.tools.executed", "Ejecutado")}
+          </span>
+        )}
+        {isFailedOrBlocked && (
+          <span className="px-2 py-0.5 rounded-full bg-onicord-danger/15 text-onicord-danger border border-onicord-danger/30 text-2xs font-semibold shrink-0">
+            {approvalEntry?.result?.blocked
+              ? t("aiCopilot.tools.denied", "Denegado")
+              : t("aiCopilot.tools.failed", "Error")}
           </span>
         )}
         {status === "rejected" && (
@@ -217,6 +397,12 @@ function ToolCallCard({ toolCall, approvalEntry, roomContext, onApprove, onRejec
           }`}
         >
           {summary}
+        </div>
+      )}
+
+      {isFailedOrBlocked && approvalEntry?.result?.error && (
+        <div className="p-2.5 rounded-onicord-button border bg-onicord-danger/10 border-onicord-danger/30 text-xs text-onicord-danger break-words">
+          {approvalEntry.result.error}
         </div>
       )}
 
@@ -255,11 +441,15 @@ export default function AiCopilotSidePanel({
   const { t } = useTranslation();
   const [inputText, setInputText] = useState("");
   const [openMenu, setOpenMenu] = useState(null); // "model" | "approval" | "mention" | "history" | null
+  const [activeFlyoutProviderId, setActiveFlyoutProviderId] = useState(null);
+  const [modelMenuRect, setModelMenuRect] = useState(null);
   const [mentionMatch, setMentionMatch] = useState(null);
   const listEndRef = useRef(null);
   const scrollContainerRef = useRef(null);
   const headerMenuRef = useRef(null);
   const composerRef = useRef(null);
+  const modelTriggerRef = useRef(null);
+  const modelPortalRef = useRef(null);
   const textareaRef = useRef(null);
   const isNearBottomRef = useRef(true);
 
@@ -277,7 +467,7 @@ export default function AiCopilotSidePanel({
   const availableModels = useAiCopilotStore((s) => s.availableModels);
   const isLoadingModels = useAiCopilotStore((s) => s.isLoadingModels);
   const fetchAvailableModels = useAiCopilotStore((s) => s.fetchAvailableModels);
-  const setModel = useAiCopilotStore((s) => s.setModel);
+  const switchProviderModel = useAiCopilotStore((s) => s.switchProviderModel);
   const setApprovalMode = useAiCopilotStore((s) => s.setApprovalMode);
   const sendMessage = useAiCopilotStore((s) => s.sendMessage);
   const resolveToolApproval = useAiCopilotStore((s) => s.resolveToolApproval);
@@ -290,11 +480,15 @@ export default function AiCopilotSidePanel({
   const isLocal = isLocalEndpoint(config?.baseUrl);
 
   useEffect(() => {
+    if (openMenu !== "model") {
+      setActiveFlyoutProviderId(null);
+    }
     if (!openMenu) return;
     const handlePointerDown = (e) => {
       const inComposer = composerRef.current && composerRef.current.contains(e.target);
       const inHeader = headerMenuRef.current && headerMenuRef.current.contains(e.target);
-      if (!inComposer && !inHeader) {
+      const inModelPortal = modelPortalRef.current && modelPortalRef.current.contains(e.target);
+      if (!inComposer && !inHeader && !inModelPortal) {
         setOpenMenu(null);
       }
     };
@@ -311,13 +505,69 @@ export default function AiCopilotSidePanel({
     };
   }, [openMenu]);
 
-  const modelChoices = useMemo(() => {
-    const set = new Set(availableModels);
-    if (config?.model?.trim()) {
-      set.add(config.model.trim());
+  const activeProviderPreset = AI_PROVIDER_PRESETS[config?.provider] || AI_PROVIDER_PRESETS.custom;
+  const activeModelLabel = config?.model
+    ? `${activeProviderPreset.shortLabel || activeProviderPreset.label} › ${config.model}`
+    : t("aiCopilot.noModel", "Sin modelo configurado");
+
+  const providerModelGroups = useMemo(() => {
+    const profiles = config?.providerProfiles || {};
+    const activePid = config?.provider || "ollama";
+    const groupMap = new Map();
+
+    const addGroup = (pid, entry) => {
+      const preset = AI_PROVIDER_PRESETS[pid] || AI_PROVIDER_PRESETS.custom;
+      const isCurrent = pid === activePid;
+      const modelSet = new Set();
+      if (Array.isArray(entry?.models)) {
+        for (const m of entry.models) {
+          const trimmed = String(m || "").trim();
+          if (trimmed) modelSet.add(trimmed);
+        }
+      }
+      if (entry?.model?.trim()) {
+        modelSet.add(entry.model.trim());
+      }
+      if (isCurrent) {
+        if (Array.isArray(availableModels)) {
+          for (const m of availableModels) {
+            const trimmed = String(m || "").trim();
+            if (trimmed) modelSet.add(trimmed);
+          }
+        }
+        if (config?.model?.trim()) {
+          modelSet.add(config.model.trim());
+        }
+      }
+
+      groupMap.set(pid, {
+        providerId: pid,
+        label:
+          pid === "custom"
+            ? t("settings.aiCopilot.presetCustom", "Custom / API")
+            : preset.label,
+        shortLabel: preset.shortLabel || preset.label,
+        isCurrent,
+        models: Array.from(modelSet),
+      });
+    };
+
+    for (const [pid, entry] of Object.entries(profiles)) {
+      if (!entry) continue;
+      if (entry.baseUrl || entry.model || (Array.isArray(entry.models) && entry.models.length > 0)) {
+        addGroup(pid, entry);
+      }
     }
-    return Array.from(set);
-  }, [availableModels, config?.model]);
+
+    if (!groupMap.has(activePid)) {
+      addGroup(activePid, profiles[activePid] || null);
+    }
+
+    return Array.from(groupMap.values()).sort((a, b) => {
+      if (a.isCurrent !== b.isCurrent) return a.isCurrent ? -1 : 1;
+      return a.label.localeCompare(b.label);
+    });
+  }, [config?.provider, config?.model, config?.providerProfiles, availableModels, t]);
 
   const approvalMode = config?.approvalMode || "auto";
   const approvalMeta = useMemo(() => {
@@ -455,14 +705,29 @@ export default function AiCopilotSidePanel({
   }, [openMenu, mentionMatch?.query, roomContext, isLocal, t]);
 
   const handleToggleModelMenu = () => {
-    setOpenMenu((prev) => {
-      const next = prev === "model" ? null : "model";
-      if (next === "model" && availableModels.length === 0 && !isLoadingModels) {
+    const next = openMenu === "model" ? null : "model";
+    if (next === "model") {
+      const rect = modelTriggerRef.current?.getBoundingClientRect();
+      if (rect) {
+        setModelMenuRect({
+          top: rect.top,
+          left: rect.left,
+          right: rect.right,
+          bottom: rect.bottom,
+        });
+      }
+      setActiveFlyoutProviderId(null);
+      if (availableModels.length === 0 && !isLoadingModels) {
         fetchAvailableModels();
       }
-      return next;
-    });
+    }
+    setOpenMenu(next);
   };
+
+  const activeFlyoutGroup = useMemo(
+    () => providerModelGroups.find((g) => g.providerId === activeFlyoutProviderId) || null,
+    [providerModelGroups, activeFlyoutProviderId]
+  );
 
   const activeSessionId = activeSessionByScope?.[scopeKey] || null;
   const rawMessages = useMemo(
@@ -583,10 +848,10 @@ export default function AiCopilotSidePanel({
           <MaterialIcon name="auto_awesome" size={20} className="text-onicord-accent shrink-0" />
           <div className="flex flex-col min-w-0">
             <h3 className="text-sm font-bold text-onicord-text truncate leading-snug">
-              {t("aiCopilot.title", "Copiloto IA")}
+              {t("aiCopilot.title", "Onicord Agent")}
             </h3>
             <span className="text-xs text-onicord-muted truncate font-mono">
-              {config?.model || t("aiCopilot.noModel", "Sin modelo configurado")}
+              {activeModelLabel}
             </span>
           </div>
         </div>
@@ -709,7 +974,7 @@ export default function AiCopilotSidePanel({
             onClick={onOpenSettings}
             className="onicord-btn-primary w-full"
           >
-            {t("aiCopilot.goToSettings", "Ir a Configuración del Copiloto")}
+            {t("aiCopilot.goToSettings", "Configurar Onicord Agent")}
           </button>
         </div>
       )}
@@ -721,7 +986,7 @@ export default function AiCopilotSidePanel({
         <div
           ref={scrollContainerRef}
           onScroll={handleScroll}
-          className="w-full h-full overflow-y-auto minimal-scrollbar px-4 py-4 space-y-3 select-text relative"
+          className="w-full h-full overflow-y-auto minimal-scrollbar px-4 py-4 space-y-5 select-text relative"
         >
           {messages.length === 0 ? (
             <div className="h-full flex flex-col items-center justify-center text-center px-2 py-6 space-y-4">
@@ -730,12 +995,12 @@ export default function AiCopilotSidePanel({
               </div>
               <div className="space-y-1 max-w-xs">
                 <p className="text-sm font-bold text-onicord-text">
-                  {t("aiCopilot.emptyTitle", "Asistente Privado del Canal")}
+                  {t("aiCopilot.emptyTitle", "Onicord Agent")}
                 </p>
                 <p className="text-xs text-onicord-muted leading-relaxed">
                   {t(
                     "aiCopilot.emptyDesc",
-                    "Solo tú ves este panel. Usa @ para linkear mensajes, archivos o canales, o pídele ayuda sobre el chat."
+                    "Tu asistente privado en el canal. Usa @ para vincular mensajes, archivos o canales, o pídele ayuda con el chat y la pizarra."
                   )}
                 </p>
               </div>
@@ -759,122 +1024,138 @@ export default function AiCopilotSidePanel({
           ) : (
             messages.map((msg) => {
               const isUser = msg.role === "user";
-              return (
-                <div
-                  key={msg.id}
-                  className={`flex flex-col ${isUser ? "items-end" : "items-start"}`}
-                >
-                  <div
-                    className={`rounded-2xl text-sm ${
-                      isUser
-                        ? "max-w-[90%] px-3.5 py-2.5 bg-onicord-accent/15 border border-onicord-accent/30 text-onicord-text"
-                        : "w-full px-3.5 py-3 bg-onicord-surface/80 border border-onicord-border text-onicord-text"
-                    }`}
-                  >
-                    {isUser && Array.isArray(msg.chips) && msg.chips.length > 0 && (
-                      <div className="flex flex-wrap gap-1 mb-2">
-                        {msg.chips.map((chip) => (
-                          <span
-                            key={chip.id}
-                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-onicord-base/70 border border-onicord-border text-2xs text-onicord-muted max-w-full"
-                          >
-                            <MaterialIcon
-                              name={
-                                chip.type === "channel"
-                                  ? "tag"
-                                  : chip.type === "attachment"
-                                    ? "attach_file"
-                                    : chip.type === "member"
-                                      ? "person"
-                                      : "chat_bubble_outline"
-                              }
-                              size={12}
-                              className="text-onicord-accent shrink-0"
-                            />
-                            <span className="truncate">{chip.label}</span>
-                          </span>
-                        ))}
-                      </div>
-                    )}
-
-                    {isUser && Array.isArray(msg.warnings) && msg.warnings.length > 0 && (
-                      <div className="mb-2 space-y-1">
-                        {msg.warnings.map((warn, wIdx) => (
-                          <div
-                            key={wIdx}
-                            className="p-2 rounded-lg bg-onicord-warning/10 border border-onicord-warning/30 text-2xs text-onicord-warning flex items-start gap-1.5"
-                          >
-                            <MaterialIcon name="lock" size={13} className="shrink-0 mt-0.5" />
-                            <span>{warn}</span>
-                          </div>
-                        ))}
-                      </div>
-                    )}
-
-                    {!isUser && msg.reasoning && (
-                      <details className="mb-2.5 rounded-onicord-button bg-onicord-base/60 border border-onicord-border px-3 py-2">
-                        <summary className="text-xs font-semibold text-onicord-muted cursor-pointer select-none">
-                          {t("aiCopilot.reasoningLabel", "Razonamiento del modelo")}
-                        </summary>
-                        <p className="mt-2 text-xs text-onicord-muted whitespace-pre-wrap break-words font-mono leading-relaxed">
-                          {msg.reasoning}
-                        </p>
-                      </details>
-                    )}
-
-                    {msg.content ? (
-                      <FormattedContent text={msg.content} />
-                    ) : (
-                      msg.status === "streaming" && !(msg.toolCalls?.length > 0) && (
-                        <div className="flex items-center gap-2 text-xs text-onicord-muted">
-                          <MaterialIcon name="sync" size={16} className="animate-spin text-onicord-accent" />
-                          <span>{t("aiCopilot.thinking", "Pensando...")}</span>
+              if (isUser) {
+                return (
+                  <div key={msg.id} className="flex flex-col items-end">
+                    <div className="max-w-[88%] px-3.5 py-2.5 rounded-2xl bg-onicord-accent/15 border border-onicord-accent/25 text-sm text-onicord-text">
+                      {Array.isArray(msg.chips) && msg.chips.length > 0 && (
+                        <div className="flex flex-wrap gap-1 mb-2">
+                          {msg.chips.map((chip) => (
+                            <span
+                              key={chip.id}
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-onicord-base/70 border border-onicord-border text-2xs text-onicord-muted max-w-full"
+                            >
+                              <MaterialIcon
+                                name={
+                                  chip.type === "channel"
+                                    ? "tag"
+                                    : chip.type === "attachment"
+                                      ? "attach_file"
+                                      : chip.type === "member"
+                                        ? "person"
+                                        : "chat_bubble_outline"
+                                }
+                                size={12}
+                                className="text-onicord-accent shrink-0"
+                              />
+                              <span className="truncate">{chip.label}</span>
+                            </span>
+                          ))}
                         </div>
-                      )
-                    )}
+                      )}
 
-                    {Array.isArray(msg.toolCalls) &&
-                      msg.toolCalls.map((tc) => (
-                        <ToolCallCard
-                          key={tc.id}
-                          toolCall={tc}
-                          approvalEntry={
-                            pendingApprovals[tc.id] ||
-                            toolResultsByCallId[tc.id] || { status: "expired" }
-                          }
-                          roomContext={roomContext}
-                          onApprove={() =>
-                            resolveToolApproval({
-                              scopeKey,
-                              toolCallId: tc.id,
-                              approved: true,
-                              roomContext,
-                            })
-                          }
-                          onReject={() =>
-                            resolveToolApproval({
-                              scopeKey,
-                              toolCallId: tc.id,
-                              approved: false,
-                              roomContext,
-                            })
-                          }
-                        />
-                      ))}
+                      {Array.isArray(msg.warnings) && msg.warnings.length > 0 && (
+                        <div className="mb-2 space-y-1">
+                          {msg.warnings.map((warn, wIdx) => (
+                            <div
+                              key={wIdx}
+                              className="p-2 rounded-lg bg-onicord-warning/10 border border-onicord-warning/30 text-2xs text-onicord-warning flex items-start gap-1.5"
+                            >
+                              <MaterialIcon name="lock" size={13} className="shrink-0 mt-0.5" />
+                              <span>{warn}</span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
 
-                    {msg.status === "error" && msg.error && (
-                      <div className="mt-2.5 p-2.5 rounded-onicord-button bg-onicord-danger/10 border border-onicord-danger/30 text-xs text-onicord-danger flex items-start gap-2">
-                        <MaterialIcon name="error" size={16} className="shrink-0 mt-0.5" />
-                        <span className="break-words">{msg.error}</span>
-                      </div>
-                    )}
-
-                    {msg.status === "aborted" && (
-                      <p className="mt-2 text-xs text-onicord-muted italic">
-                        {t("aiCopilot.aborted", "Generación detenida")}
-                      </p>
-                    )}
+                      <FormattedContent text={msg.content} />
+                    </div>
                   </div>
+                );
+              }
+
+              const isThinkingNow =
+                msg.status === "streaming" && !msg.content && !(msg.toolCalls?.length > 0);
+
+              return (
+                <div key={msg.id} className="w-full space-y-2.5 text-sm text-onicord-text">
+                  {msg.reasoning ? (
+                    <details className="group onicord-thinking-enter">
+                      <summary className="list-none flex items-center gap-1.5 text-sm leading-[1.6] text-onicord-muted hover:text-onicord-text cursor-pointer select-none">
+                        <span
+                          className={
+                            isThinkingNow
+                              ? "font-medium onicord-thinking-shimmer"
+                              : "font-medium"
+                          }
+                        >
+                          {isThinkingNow
+                            ? t("aiCopilot.thinking", "Pensando...")
+                            : t("aiCopilot.reasoningLabel", "Razonamiento del modelo")}
+                        </span>
+                        <MaterialIcon
+                          name="expand_more"
+                          size={16}
+                          className="opacity-70 transition-transform duration-fast group-open:rotate-180"
+                        />
+                      </summary>
+                      <p className="mt-1.5 pl-3 border-l-2 border-onicord-border text-sm text-onicord-muted/90 whitespace-pre-wrap break-words leading-[1.6]">
+                        {msg.reasoning}
+                      </p>
+                    </details>
+                  ) : (
+                    isThinkingNow && (
+                      <div className="onicord-thinking-enter py-0.5">
+                        <span className="text-sm leading-[1.6] font-medium onicord-thinking-shimmer">
+                          {t("aiCopilot.thinking", "Pensando...")}
+                        </span>
+                      </div>
+                    )
+                  )}
+
+                  {msg.content && <FormattedContent text={msg.content} />}
+
+                  {Array.isArray(msg.toolCalls) &&
+                    msg.toolCalls.map((tc) => (
+                      <ToolCallCard
+                        key={tc.id}
+                        toolCall={tc}
+                        approvalEntry={
+                          pendingApprovals[tc.id] ||
+                          toolResultsByCallId[tc.id] || { status: "expired" }
+                        }
+                        roomContext={roomContext}
+                        onApprove={() =>
+                          resolveToolApproval({
+                            scopeKey,
+                            toolCallId: tc.id,
+                            approved: true,
+                            roomContext,
+                          })
+                        }
+                        onReject={() =>
+                          resolveToolApproval({
+                            scopeKey,
+                            toolCallId: tc.id,
+                            approved: false,
+                            roomContext,
+                          })
+                        }
+                      />
+                    ))}
+
+                  {msg.status === "error" && msg.error && (
+                    <div className="p-2.5 rounded-onicord-button bg-onicord-danger/10 border border-onicord-danger/30 text-xs text-onicord-danger flex items-start gap-2">
+                      <MaterialIcon name="error" size={16} className="shrink-0 mt-0.5" />
+                      <span className="break-words">{msg.error}</span>
+                    </div>
+                  )}
+
+                  {msg.status === "aborted" && (
+                    <p className="text-xs text-onicord-muted italic">
+                      {t("aiCopilot.aborted", "Generación detenida")}
+                    </p>
+                  )}
                 </div>
               );
             })
@@ -887,7 +1168,7 @@ export default function AiCopilotSidePanel({
 
       {/* Footer Composer (2-row Antigravity-style bar in Onicord styling) */}
       <div ref={composerRef} className="px-2.5 pb-2.5 pt-1 shrink-0 bg-onicord-base">
-        <div className="onicord-chat-input-bar focus-within:border-onicord-accent/50 transition-colors duration-fast px-3 pt-2.5 pb-2 gap-1.5 relative !overflow-visible">
+        <div className="onicord-chat-input-bar focus-within:border-onicord-accent/50 transition-colors duration-fast px-3 py-3 gap-1.5 relative !overflow-visible">
           {/* Upward @ Mention Popover */}
           {openMenu === "mention" && (
             <div className="absolute bottom-full left-0 right-0 mb-2 max-h-64 rounded-onicord-inner bg-onicord-base/95 backdrop-blur-onicord-popover border border-onicord-island shadow-2xl z-30 flex flex-col overflow-hidden onicord-animate-popup-in origin-bottom">
@@ -987,7 +1268,7 @@ export default function AiCopilotSidePanel({
             disabled={!isConfigured}
             placeholder={
               isConfigured
-                ? t("aiCopilot.inputPlaceholder", "Pregúntale al copiloto, usa @ para vincular...")
+                ? t("aiCopilot.inputPlaceholder", "Pregúntale a Onicord Agent, usa @ para vincular...")
                 : t("aiCopilot.inputDisabledPlaceholder", "Configura un modelo para escribir...")
             }
             className="w-full min-h-[36px] max-h-32 bg-transparent text-sm leading-5 text-onicord-text placeholder:text-onicord-muted outline-none resize-none minimal-scrollbar disabled:opacity-50"
@@ -1042,73 +1323,216 @@ export default function AiCopilotSidePanel({
 
               <div className="relative min-w-0">
                 <button
+                  ref={modelTriggerRef}
                   type="button"
                   onClick={handleToggleModelMenu}
                   className="h-7 px-2 rounded-lg text-xs font-medium text-onicord-muted hover:text-onicord-text hover:bg-onicord-hover transition-colors duration-fast cursor-pointer flex items-center gap-1 min-w-0 max-w-full"
                 >
                   <span className="truncate font-mono">
-                    {config?.model || t("aiCopilot.noModel", "Sin modelo configurado")}
+                    {activeModelLabel}
                   </span>
                   <MaterialIcon name="expand_more" size={16} className="shrink-0 opacity-75" />
                 </button>
 
-                {openMenu === "model" && (
-                  <div className="absolute bottom-full left-0 mb-2 w-60 max-h-60 rounded-onicord-inner bg-onicord-base/95 backdrop-blur-onicord-popover border border-onicord-island shadow-2xl z-30 flex flex-col overflow-hidden onicord-animate-popup-in origin-bottom-left">
-                    <div className="px-3 py-2 border-b border-onicord-border flex items-center justify-between gap-2 shrink-0">
-                      <span className="text-2xs font-bold uppercase tracking-wider text-onicord-muted">
-                        {t("aiCopilot.selectModel", "Modelo")}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => fetchAvailableModels()}
-                        disabled={isLoadingModels}
-                        className="w-6 h-6 rounded-full flex items-center justify-center text-onicord-muted hover:text-onicord-text hover:bg-onicord-hover transition-colors duration-fast cursor-pointer disabled:opacity-50"
-                        aria-label={t("aiCopilot.refreshModels", "Actualizar modelos")}
-                      >
-                        <MaterialIcon
-                          name="refresh"
-                          size={14}
-                          className={isLoadingModels ? "animate-spin text-onicord-accent" : ""}
-                        />
-                      </button>
-                    </div>
+                {openMenu === "model" &&
+                  modelMenuRect &&
+                  typeof document !== "undefined" &&
+                  createPortal(
+                    (() => {
+                      const mainWidth = 240;
+                      const subWidth = 256;
+                      const gap = 6;
+                      const mainLeft = Math.max(
+                        8,
+                        Math.min(modelMenuRect.left, window.innerWidth - mainWidth - 8)
+                      );
+                      const mainBottom = Math.max(
+                        8,
+                        window.innerHeight - modelMenuRect.top + 8
+                      );
+                      const subLeft =
+                        mainLeft - subWidth - gap >= 8
+                          ? mainLeft - subWidth - gap
+                          : Math.min(window.innerWidth - subWidth - 8, mainLeft + mainWidth + gap);
 
-                    <div className="p-1.5 overflow-y-auto minimal-scrollbar space-y-0.5">
-                      {isLoadingModels && modelChoices.length === 0 ? (
-                        <div className="px-2.5 py-2 text-xs text-onicord-muted flex items-center gap-2">
-                          <MaterialIcon name="sync" size={14} className="animate-spin text-onicord-accent" />
-                          <span>{t("aiCopilot.loadingModels", "Cargando modelos...")}</span>
-                        </div>
-                      ) : modelChoices.length === 0 ? (
-                        <div className="px-2.5 py-2 text-xs text-onicord-muted">
-                          {t("aiCopilot.noModelsFound", "No se detectaron modelos")}
-                        </div>
-                      ) : (
-                        modelChoices.map((modelId) => {
-                          const selected = modelId === config?.model;
-                          return (
-                            <button
-                              key={modelId}
-                              type="button"
-                              onClick={() => {
-                                setModel(modelId);
-                                setOpenMenu(null);
+                      return (
+                        <div ref={modelPortalRef}>
+                          <div
+                            style={{
+                              position: "fixed",
+                              bottom: `${mainBottom}px`,
+                              left: `${mainLeft}px`,
+                              width: `${mainWidth}px`,
+                            }}
+                            className="max-h-80 rounded-onicord-inner bg-onicord-base/95 backdrop-blur-onicord-popover border border-onicord-island shadow-2xl z-50 flex flex-col overflow-hidden onicord-animate-popup-in origin-bottom-left"
+                          >
+                            <div className="px-3 py-2 border-b border-onicord-border flex items-center justify-between gap-2 shrink-0">
+                              <span className="text-2xs font-bold uppercase tracking-wider text-onicord-muted">
+                                {t("aiCopilot.selectModel", "Modelo")}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  fetchAvailableModels(activeFlyoutProviderId || config?.provider)
+                                }
+                                disabled={isLoadingModels}
+                                className="w-6 h-6 rounded-full flex items-center justify-center text-onicord-muted hover:text-onicord-text hover:bg-onicord-hover transition-colors duration-fast cursor-pointer disabled:opacity-50"
+                                aria-label={t("aiCopilot.refreshModels", "Actualizar modelos")}
+                              >
+                                <MaterialIcon
+                                  name="refresh"
+                                  size={14}
+                                  className={isLoadingModels ? "animate-spin text-onicord-accent" : ""}
+                                />
+                              </button>
+                            </div>
+
+                            <div className="p-1.5 overflow-y-auto minimal-scrollbar space-y-0.5">
+                              {providerModelGroups.map((group) => {
+                                const isFlyoutOpen = activeFlyoutProviderId === group.providerId;
+                                return (
+                                  <button
+                                    key={group.providerId}
+                                    type="button"
+                                    onMouseEnter={() => setActiveFlyoutProviderId(group.providerId)}
+                                    onClick={() => setActiveFlyoutProviderId(group.providerId)}
+                                    className={`w-full px-2.5 py-2 rounded-lg text-left flex items-center justify-between gap-2 transition-colors duration-fast cursor-pointer ${
+                                      isFlyoutOpen
+                                        ? "bg-onicord-hover text-onicord-text"
+                                        : group.isCurrent
+                                          ? "bg-onicord-accent/15 text-onicord-accent"
+                                          : "text-onicord-text hover:bg-onicord-hover"
+                                    }`}
+                                  >
+                                    <div className="min-w-0 flex-1">
+                                      <div className="flex items-center gap-1.5 min-w-0">
+                                        <span
+                                          className={`text-xs truncate ${
+                                            group.isCurrent ? "font-semibold" : "font-medium"
+                                          }`}
+                                        >
+                                          {group.label}
+                                        </span>
+                                      </div>
+                                      {group.isCurrent && config?.model && (
+                                        <div className="text-2xs text-onicord-muted font-mono truncate mt-0.5">
+                                          {config.model}
+                                        </div>
+                                      )}
+                                    </div>
+
+                                    <div className="flex items-center gap-1 shrink-0">
+                                      {group.isCurrent && (
+                                        <MaterialIcon
+                                          name="check"
+                                          size={14}
+                                          className="text-onicord-accent"
+                                        />
+                                      )}
+                                      <MaterialIcon
+                                        name="chevron_right"
+                                        size={15}
+                                        className="text-onicord-muted"
+                                      />
+                                    </div>
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+
+                          {activeFlyoutGroup && (
+                            <div
+                              style={{
+                                position: "fixed",
+                                bottom: `${mainBottom}px`,
+                                left: `${subLeft}px`,
+                                width: `${subWidth}px`,
                               }}
-                              className={`w-full px-2.5 py-1.5 rounded-lg text-left text-xs font-mono flex items-center justify-between gap-2 transition-colors duration-fast cursor-pointer ${
-                                selected
-                                  ? "bg-onicord-accent/15 text-onicord-accent font-semibold"
-                                  : "text-onicord-text hover:bg-onicord-hover"
-                              }`}
+                              className="max-h-80 rounded-onicord-inner bg-onicord-base/95 backdrop-blur-onicord-popover border border-onicord-island shadow-2xl z-50 flex flex-col overflow-hidden onicord-animate-popup-in"
                             >
-                              <span className="truncate">{modelId}</span>
-                              {selected && <MaterialIcon name="check" size={14} className="shrink-0" />}
-                            </button>
-                          );
-                        })
-                      )}
-                    </div>
-                  </div>
-                )}
+                              <div className="px-3 py-2 border-b border-onicord-border flex items-center justify-between gap-2 shrink-0">
+                                <span className="text-2xs font-bold uppercase tracking-wider text-onicord-muted truncate">
+                                  {activeFlyoutGroup.label}
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    fetchAvailableModels(activeFlyoutGroup.providerId);
+                                  }}
+                                  disabled={isLoadingModels}
+                                  className="w-6 h-6 rounded-full flex items-center justify-center text-onicord-muted hover:text-onicord-text hover:bg-onicord-hover transition-colors duration-fast cursor-pointer disabled:opacity-50 shrink-0"
+                                  aria-label={t(
+                                    "aiCopilot.refreshProviderModels",
+                                    "Actualizar modelos del proveedor"
+                                  )}
+                                >
+                                  <MaterialIcon
+                                    name="refresh"
+                                    size={14}
+                                    className={isLoadingModels ? "animate-spin text-onicord-accent" : ""}
+                                  />
+                                </button>
+                              </div>
+
+                              <div className="p-1.5 overflow-y-auto minimal-scrollbar space-y-0.5">
+                                {activeFlyoutGroup.models.length === 0 ? (
+                                  <div className="px-2.5 py-2 text-xs text-onicord-muted flex items-center gap-2">
+                                    {isLoadingModels && activeFlyoutGroup.isCurrent ? (
+                                      <>
+                                        <MaterialIcon
+                                          name="sync"
+                                          size={14}
+                                          className="animate-spin text-onicord-accent"
+                                        />
+                                        <span>
+                                          {t("aiCopilot.loadingModels", "Cargando modelos...")}
+                                        </span>
+                                      </>
+                                    ) : (
+                                      <span>
+                                        {t("aiCopilot.noModelsFound", "Sin modelos detectados")}
+                                      </span>
+                                    )}
+                                  </div>
+                                ) : (
+                                  activeFlyoutGroup.models.map((modelId) => {
+                                    const selected =
+                                      activeFlyoutGroup.isCurrent && modelId === config?.model;
+                                    return (
+                                      <button
+                                        key={`${activeFlyoutGroup.providerId}:${modelId}`}
+                                        type="button"
+                                        onClick={() => {
+                                          switchProviderModel(
+                                            activeFlyoutGroup.providerId,
+                                            modelId
+                                          );
+                                          setOpenMenu(null);
+                                        }}
+                                        className={`w-full px-2.5 py-1.5 rounded-lg text-left text-xs font-mono flex items-center justify-between gap-2 transition-colors duration-fast cursor-pointer ${
+                                          selected
+                                            ? "bg-onicord-accent/15 text-onicord-accent font-semibold"
+                                            : "text-onicord-text hover:bg-onicord-hover"
+                                        }`}
+                                      >
+                                        <span className="truncate">{modelId}</span>
+                                        {selected && (
+                                          <MaterialIcon name="check" size={14} className="shrink-0" />
+                                        )}
+                                      </button>
+                                    );
+                                  })
+                                )}
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })(),
+                    document.body
+                  )}
               </div>
             </div>
 

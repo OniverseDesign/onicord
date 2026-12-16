@@ -1,8 +1,9 @@
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import MaterialIcon from "../icons/MaterialIcon";
 import Select from "../ui/Select";
 import SegmentedControl from "../ui/SegmentedControl";
+import Tooltip from "../ui/Tooltip";
 import { AI_PROVIDER_PRESETS } from "../../stores/useAiCopilotStore";
 
 export default function AiCopilotTab({ aiCopilot, setAiCopilot }) {
@@ -10,18 +11,23 @@ export default function AiCopilotTab({ aiCopilot, setAiCopilot }) {
   const [showApiKey, setShowApiKey] = useState(false);
   const [isTesting, setIsTesting] = useState(false);
   const [testResult, setTestResult] = useState(null);
-  const [detectedModels, setDetectedModels] = useState([]);
+  const activeProvider = aiCopilot?.provider || "ollama";
+  const [detectedModels, setDetectedModels] = useState(
+    () => aiCopilot?.providerProfiles?.[activeProvider]?.models || []
+  );
+
+  useEffect(() => {
+    const savedModels = aiCopilot?.providerProfiles?.[activeProvider]?.models;
+    setDetectedModels(Array.isArray(savedModels) ? savedModels : []);
+  }, [activeProvider, aiCopilot?.providerProfiles]);
 
   const providerOptions = useMemo(
-    () => [
-      { value: AI_PROVIDER_PRESETS.ollama.id, label: AI_PROVIDER_PRESETS.ollama.label },
-      { value: AI_PROVIDER_PRESETS.lmstudio.id, label: AI_PROVIDER_PRESETS.lmstudio.label },
-      { value: AI_PROVIDER_PRESETS.llamacpp.id, label: AI_PROVIDER_PRESETS.llamacpp.label },
-      {
-        value: AI_PROVIDER_PRESETS.custom.id,
-        label: t("settings.aiCopilot.presetCustom", "Custom / API"),
-      },
-    ],
+    () =>
+      Object.values(AI_PROVIDER_PRESETS).map((p) => ({
+        value: p.id,
+        label: p.id === "custom" ? t("settings.aiCopilot.presetCustom", "Custom / API") : p.label,
+        description: p.baseUrl || t("settings.aiCopilot.customUrlHint", "URL personalizada"),
+      })),
     [t]
   );
 
@@ -32,6 +38,13 @@ export default function AiCopilotTab({ aiCopilot, setAiCopilot }) {
       label: modelId,
     }));
   }, [detectedModels]);
+
+  const savedProfileEntries = useMemo(() => {
+    const profiles = aiCopilot?.providerProfiles || {};
+    return Object.entries(profiles)
+      .filter(([, entry]) => entry && (entry.model || entry.apiKey || entry.baseUrl))
+      .sort((a, b) => (b[1]?.updatedAt || 0) - (a[1]?.updatedAt || 0));
+  }, [aiCopilot?.providerProfiles]);
 
   const approvalModeOptions = useMemo(
     () => [
@@ -59,19 +72,119 @@ export default function AiCopilotTab({ aiCopilot, setAiCopilot }) {
     }));
   };
 
+  const upsertActiveProfile = (prev, patch) => {
+    const pid = prev?.provider || "ollama";
+    const preset = AI_PROVIDER_PRESETS[pid] || AI_PROVIDER_PRESETS.custom;
+    const prevProfiles = prev?.providerProfiles || {};
+    const prevEntry = prevProfiles[pid] || {};
+    const nextBaseUrl = patch.baseUrl !== undefined ? patch.baseUrl : prev?.baseUrl ?? prevEntry.baseUrl ?? preset.baseUrl;
+    const nextApiKey = patch.apiKey !== undefined ? patch.apiKey : prev?.apiKey ?? prevEntry.apiKey ?? "";
+    const nextModel = patch.model !== undefined ? patch.model : prev?.model ?? prevEntry.model ?? "";
+    const baseModels = Array.isArray(patch.models)
+      ? patch.models
+      : Array.isArray(prevEntry.models)
+        ? prevEntry.models
+        : [];
+    const nextModels = nextModel
+      ? Array.from(new Set([...baseModels, nextModel]))
+      : baseModels;
+
+    return {
+      ...prev,
+      ...patch,
+      providerProfiles: {
+        ...prevProfiles,
+        [pid]: {
+          baseUrl: nextBaseUrl,
+          apiKey: nextApiKey,
+          model: nextModel,
+          models: nextModels,
+          updatedAt: Date.now(),
+        },
+      },
+    };
+  };
+
   const updateField = (field, value) => {
+    if (field === "baseUrl" || field === "apiKey" || field === "model") {
+      setAiCopilot((prev) => upsertActiveProfile(prev, { [field]: value }));
+      return;
+    }
     setAiCopilot((prev) => ({ ...prev, [field]: value }));
   };
 
-  const handleSelectProvider = (providerId) => {
-    const preset = AI_PROVIDER_PRESETS[providerId] || AI_PROVIDER_PRESETS.custom;
-    const nextUrl = preset.id === "custom" ? aiCopilot?.baseUrl || "" : preset.baseUrl;
-    setAiCopilot((prev) => ({
-      ...prev,
-      provider: preset.id,
-      baseUrl: nextUrl,
-    }));
+  const handleSelectProvider = (nextProviderId) => {
+    const pid = nextProviderId?.target?.value ?? nextProviderId;
+    if (!pid) return;
+    const preset = AI_PROVIDER_PRESETS[pid] || AI_PROVIDER_PRESETS.custom;
+
+    setAiCopilot((prev) => {
+      const currentPid = prev?.provider || "ollama";
+      if (currentPid === pid) return prev;
+
+      const nextProfiles = { ...(prev?.providerProfiles || {}) };
+      const hadExisting = Boolean(nextProfiles[currentPid]);
+      const currentModel = String(prev?.model || "").trim();
+      const currentApiKey = String(prev?.apiKey || "");
+      const currentBaseUrl = String(prev?.baseUrl || "").trim();
+
+      if (currentModel || currentApiKey || (hadExisting && currentBaseUrl)) {
+        const existingModels = Array.isArray(nextProfiles[currentPid]?.models)
+          ? nextProfiles[currentPid].models
+          : [];
+        const mergedModels = currentModel
+          ? Array.from(new Set([...existingModels, currentModel]))
+          : existingModels;
+        nextProfiles[currentPid] = {
+          baseUrl: currentBaseUrl,
+          apiKey: currentApiKey,
+          model: currentModel,
+          models: mergedModels,
+          updatedAt: nextProfiles[currentPid]?.updatedAt || Date.now(),
+        };
+      }
+
+      const saved = nextProfiles[pid];
+      const nextUrl = saved?.baseUrl !== undefined ? saved.baseUrl : preset.baseUrl;
+      const nextKey = saved?.apiKey !== undefined ? saved.apiKey : "";
+      const nextModel = saved?.model !== undefined ? saved.model : "";
+      setDetectedModels(Array.isArray(saved?.models) ? saved.models : []);
+
+      return {
+        ...prev,
+        provider: preset.id,
+        baseUrl: nextUrl,
+        apiKey: nextKey,
+        model: nextModel,
+        providerProfiles: nextProfiles,
+      };
+    });
     setTestResult(null);
+  };
+
+  const handleDeleteSavedProfile = (profileId) => {
+    setAiCopilot((prev) => {
+      const nextProfiles = { ...(prev?.providerProfiles || {}) };
+      delete nextProfiles[profileId];
+
+      if (prev?.provider === profileId) {
+        const preset = AI_PROVIDER_PRESETS[profileId] || AI_PROVIDER_PRESETS.custom;
+        setDetectedModels([]);
+        setTestResult(null);
+        return {
+          ...prev,
+          baseUrl: preset.baseUrl,
+          apiKey: "",
+          model: "",
+          providerProfiles: nextProfiles,
+        };
+      }
+
+      return {
+        ...prev,
+        providerProfiles: nextProfiles,
+      };
+    });
   };
 
   const handleTestConnection = async () => {
@@ -98,9 +211,13 @@ export default function AiCopilotTab({ aiCopilot, setAiCopilot }) {
       setTestResult(res);
       if (res?.ok && Array.isArray(res.models)) {
         setDetectedModels(res.models);
-        if (!aiCopilot?.model && res.models.length > 0) {
-          updateField("model", res.models[0]);
-        }
+        setAiCopilot((prev) => {
+          const autoModel = !prev?.model && res.models.length > 0 ? res.models[0] : prev?.model;
+          return upsertActiveProfile(prev, {
+            model: autoModel,
+            models: res.models,
+          });
+        });
       }
     } catch (err) {
       setTestResult({
@@ -128,21 +245,21 @@ export default function AiCopilotTab({ aiCopilot, setAiCopilot }) {
 
   return (
     <div className="onicord-settings-container">
-      {/* SECTION 1: GENERAL STATUS */}
+      {/* SECTION 1: ONICORD AGENT GENERAL STATUS */}
       <div className="onicord-settings-card">
         <h3 className="onicord-settings-section-title">
-          <span>{t("settings.aiCopilot.title", "Copiloto IA Privado")}</span>
+          <span>{t("settings.aiCopilot.title", "Onicord Agent")}</span>
         </h3>
 
         <div className="onicord-settings-row">
           <div className="min-w-0 pr-4">
             <p className="onicord-settings-row-title">
-              {t("settings.aiCopilot.enableTitle", "Habilitar Copiloto IA en Salas")}
+              {t("settings.aiCopilot.enableTitle", "Activar Onicord Agent en canales")}
             </p>
             <p className="onicord-settings-row-desc">
               {t(
                 "settings.aiCopilot.enableDesc",
-                "Añade un panel lateral privado en los canales de texto para resumir conversaciones, redactar mensajes y sugerir reacciones con tus modelos locales o APIs."
+                "Muestra un panel lateral privado para resumir conversaciones, responder en el chat y dibujar diagramas en la pizarra usando tus modelos locales o APIs."
               )}
             </p>
           </div>
@@ -157,47 +274,64 @@ export default function AiCopilotTab({ aiCopilot, setAiCopilot }) {
           </label>
         </div>
 
-        <div className="mt-3 p-3 rounded-onicord-inner bg-onicord-base/40 border border-onicord-border flex items-start gap-2.5 text-xs text-onicord-muted">
+        <div className="mt-3 p-2.5 rounded-xl bg-onicord-base/40 border border-onicord-border flex items-start gap-2 text-xs text-onicord-muted">
           <MaterialIcon
             name="shield"
-            size={16}
+            size={15}
             className="text-onicord-accent shrink-0 mt-0.5"
           />
           <span>
             {t(
               "settings.aiCopilot.privacyNote",
-              "100% privado en tu cliente: las conversaciones del copiloto y tus claves locales nunca se envían a otros usuarios de la red P2P. Solo escribe o reacciona en el chat si lo apruebas."
+              "Privacidad local: tus chats con Onicord Agent y tus API keys permanecen en tu equipo y nunca se comparten con otros usuarios de la red P2P."
             )}
           </span>
         </div>
       </div>
 
       {/* SECTION 2: PROVIDER & CONNECTION */}
-      <div className={`onicord-settings-card transition-opacity duration-fast ${!enabled ? "opacity-55" : ""}`}>
+      <div className={`onicord-settings-card transition-opacity ${!enabled ? "opacity-40 pointer-events-none" : ""}`}>
         <h3 className="onicord-settings-section-title">
           <span>{t("settings.aiCopilot.providerTitle", "Proveedor y Conexión")}</span>
         </h3>
 
-        <div className="pt-2 space-y-2">
-          <p className="onicord-settings-row-title">
-            {t("settings.aiCopilot.presetLabel", "Motor / Servidor compatible con OpenAI")}
-          </p>
-          <SegmentedControl
-            playSound
-            size="md"
-            value={aiCopilot?.provider || "ollama"}
-            onChange={handleSelectProvider}
-            options={providerOptions}
-          />
-        </div>
+        <div>
+          {/* Motor o proveedor */}
+          <div className="onicord-settings-input-row">
+            <div className="min-w-0 pr-4">
+              <p className="onicord-settings-row-title">
+                {t("settings.aiCopilot.presetLabel", "Motor o proveedor")}
+              </p>
+              <p className="onicord-settings-row-desc">
+                {t(
+                  "settings.aiCopilot.presetDesc",
+                  "Selecciona un servidor local o servicio en la nube compatible con OpenAI para autocompletar su endpoint."
+                )}
+              </p>
+            </div>
+            <Select
+              size="md"
+              value={activeProvider}
+              onChange={handleSelectProvider}
+              options={providerOptions}
+              align="right"
+              className="w-[240px] shrink-0"
+            />
+          </div>
 
-        <div className="onicord-settings-divider" />
-
-        <div className="space-y-3">
-          <div>
-            <label className="block onicord-settings-row-title mb-1.5">
-              {t("settings.aiCopilot.baseUrlLabel", "URL del Endpoint (OpenAI-compatible /v1)")}
-            </label>
+          {/* URL del Endpoint */}
+          <div className="onicord-settings-slider-row">
+            <div className="min-w-0">
+              <p className="onicord-settings-row-title">
+                {t("settings.aiCopilot.baseUrlLabel", "URL del Endpoint")}
+              </p>
+              <p className="onicord-settings-row-desc">
+                {t(
+                  "settings.aiCopilot.baseUrlDesc",
+                  "Dirección base compatible con la API de OpenAI (/v1)."
+                )}
+              </p>
+            </div>
             <input
               type="text"
               value={aiCopilot?.baseUrl || ""}
@@ -207,19 +341,28 @@ export default function AiCopilotTab({ aiCopilot, setAiCopilot }) {
             />
           </div>
 
-          <div>
-            <label className="block onicord-settings-row-title mb-1.5">
-              {t("settings.aiCopilot.apiKeyLabel", "API Key (opcional para servidores locales)")}
-            </label>
+          {/* API Key */}
+          <div className="onicord-settings-slider-row">
+            <div className="min-w-0">
+              <p className="onicord-settings-row-title">
+                {t("settings.aiCopilot.apiKeyLabel", "API Key")}
+              </p>
+              <p className="onicord-settings-row-desc">
+                {t(
+                  "settings.aiCopilot.apiKeyDesc",
+                  "Obligatoria para servicios en la nube; opcional si ejecutas un servidor local."
+                )}
+              </p>
+            </div>
             <div className="relative flex items-center">
               <input
                 type={showApiKey ? "text" : "password"}
                 value={aiCopilot?.apiKey || ""}
                 onChange={(e) => updateField("apiKey", e.target.value)}
                 placeholder={
-                  aiCopilot?.provider === "custom"
+                  AI_PROVIDER_PRESETS[activeProvider]?.requiresApiKey
                     ? "sk-..."
-                    : t("settings.aiCopilot.apiKeyOptionalPlaceholder", "Opcional en local")
+                    : t("settings.aiCopilot.apiKeyOptionalPlaceholder", "Opcional en servidores locales")
                 }
                 className="onicord-input pr-10 font-mono"
               />
@@ -234,198 +377,322 @@ export default function AiCopilotTab({ aiCopilot, setAiCopilot }) {
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5 pt-1">
+          {/* Verificar conexión */}
+          <div className="onicord-settings-input-row">
+            <div className="min-w-0 pr-4">
+              <p className="onicord-settings-row-title">
+                {t("settings.aiCopilot.verifyConnectionTitle", "Verificar conexión")}
+              </p>
+              {testResult ? (
+                <p
+                  className={`text-xs font-medium mt-0.5 flex items-center gap-1.5 ${
+                    testResult.ok ? "text-onicord-success" : "text-onicord-danger"
+                  }`}
+                >
+                  <MaterialIcon
+                    name={testResult.ok ? "check_circle" : "error"}
+                    size={15}
+                    className="shrink-0"
+                  />
+                  <span className="truncate">
+                    {testResult.ok
+                      ? t("settings.aiCopilot.connectionOk", {
+                          count: testResult.models?.length || 0,
+                          ms: testResult.latencyMs || 0,
+                          defaultValue: `Conectado (${testResult.models?.length || 0} modelos · ${testResult.latencyMs || 0} ms)`,
+                        })
+                      : testResult.error}
+                  </span>
+                </p>
+              ) : (
+                <p className="onicord-settings-row-desc">
+                  {t(
+                    "settings.aiCopilot.verifyConnectionDesc",
+                    "Comprueba que el servidor responda y carga los modelos disponibles."
+                  )}
+                </p>
+              )}
+            </div>
             <button
               type="button"
               onClick={handleTestConnection}
               disabled={isTesting || !aiCopilot?.baseUrl?.trim()}
-              className="onicord-btn-secondary-outline !flex-none gap-2"
+              className="onicord-btn-secondary-outline !flex-none gap-2 shrink-0"
             >
               <MaterialIcon
                 name={isTesting ? "sync" : "cable"}
-                size={18}
+                size={16}
                 className={isTesting ? "animate-spin text-onicord-accent" : "text-onicord-accent"}
               />
               <span>
                 {isTesting
-                  ? t("settings.aiCopilot.testingConnection", "Probando conexión...")
-                  : t("settings.aiCopilot.testConnection", "Probar conexión y detectar modelos")}
+                  ? t("settings.aiCopilot.testingConnection", "Probando...")
+                  : t("settings.aiCopilot.testConnection", "Probar conexión")}
               </span>
             </button>
-
-            {testResult && (
-              <div
-                className={`h-9 px-3 rounded-onicord-button border text-xs font-medium flex items-center gap-2 ${
-                  testResult.ok
-                    ? "bg-onicord-success/10 border-onicord-success/30 text-onicord-success"
-                    : "bg-onicord-danger/10 border-onicord-danger/30 text-onicord-danger"
-                }`}
-              >
-                <MaterialIcon name={testResult.ok ? "check_circle" : "error"} size={16} />
-                <span>
-                  {testResult.ok
-                    ? t("settings.aiCopilot.connectionOk", {
-                        count: testResult.models?.length || 0,
-                        ms: testResult.latencyMs || 0,
-                        defaultValue: `Conectado (${testResult.models?.length || 0} modelos · ${testResult.latencyMs || 0} ms)`,
-                      })
-                    : testResult.error}
-                </span>
-              </div>
-            )}
           </div>
-        </div>
 
-        <div className="onicord-settings-divider" />
-
-        <div>
-          <label className="block onicord-settings-row-title mb-1.5">
-            {t("settings.aiCopilot.modelLabel", "Modelo activo")}
-          </label>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-            <input
-              type="text"
-              value={aiCopilot?.model || ""}
-              onChange={(e) => updateField("model", e.target.value)}
-              placeholder={t(
-                "settings.aiCopilot.modelPlaceholder",
-                "Ej: qwen2.5:7b, llama3.2, gpt-4o-mini"
-              )}
-              className="onicord-input font-mono"
-            />
-            <Select
-              size="md"
-              value={detectedModels.includes(aiCopilot?.model) ? aiCopilot.model : ""}
-              options={detectedModelOptions}
-              disabled={detectedModels.length === 0}
-              placeholder={
-                detectedModels.length > 0
-                  ? t("settings.aiCopilot.selectDetectedModel", "Elegir modelo detectado...")
-                  : t("settings.aiCopilot.noDetectedModels", "Detecta modelos para listar aquí")
-              }
-              onChange={(e) => {
-                const selected = e?.target?.value ?? e;
-                if (selected) {
-                  updateField("model", selected);
+          {/* Modelo activo */}
+          <div className="onicord-settings-slider-row">
+            <div className="min-w-0">
+              <p className="onicord-settings-row-title">
+                {t("settings.aiCopilot.modelLabel", "Modelo activo")}
+              </p>
+              <p className="onicord-settings-row-desc">
+                {t(
+                  "settings.aiCopilot.modelDesc",
+                  "Escribe el identificador del modelo o elige uno de los detectados."
+                )}
+              </p>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <input
+                type="text"
+                value={aiCopilot?.model || ""}
+                onChange={(e) => updateField("model", e.target.value)}
+                placeholder={t(
+                  "settings.aiCopilot.modelPlaceholder",
+                  "Ej: qwen2.5:7b, gemini-2.5-flash, gpt-4o-mini"
+                )}
+                className="onicord-input font-mono"
+              />
+              <Select
+                size="md"
+                value={detectedModels.includes(aiCopilot?.model) ? aiCopilot.model : ""}
+                options={detectedModelOptions}
+                disabled={detectedModels.length === 0}
+                placeholder={
+                  detectedModels.length > 0
+                    ? t("settings.aiCopilot.selectDetectedModel", "Elegir modelo detectado...")
+                    : t("settings.aiCopilot.noDetectedModels", "Detecta modelos para listar aquí")
                 }
-              }}
-            />
+                onChange={(e) => {
+                  const selected = e?.target?.value ?? e;
+                  if (selected) {
+                    updateField("model", selected);
+                  }
+                }}
+              />
+            </div>
           </div>
         </div>
       </div>
 
-      {/* SECTION 3: BEHAVIOR & AGENT TOOLS */}
-      <div className={`onicord-settings-card transition-opacity duration-fast ${!enabled ? "opacity-55" : ""}`}>
+      {/* SECTION 3: SAVED PROVIDERS */}
+      {savedProfileEntries.length > 0 && (
+        <div className={`onicord-settings-card transition-opacity ${!enabled ? "opacity-40 pointer-events-none" : ""}`}>
+          <h3 className="onicord-settings-section-title">
+            <span>{t("settings.aiCopilot.savedProvidersTitle", "Proveedores guardados")}</span>
+          </h3>
+
+          <p className="onicord-settings-row-desc mb-3">
+            {t(
+              "settings.aiCopilot.savedProvidersDesc",
+              "Cada proveedor conserva su endpoint, clave y modelos detectados para alternarlos rápidamente desde el panel de Onicord Agent."
+            )}
+          </p>
+
+          <div className="space-y-2">
+            {savedProfileEntries.map(([pid, entry]) => {
+              const preset = AI_PROVIDER_PRESETS[pid] || AI_PROVIDER_PRESETS.custom;
+              const isCurrent = pid === activeProvider;
+              const label =
+                pid === "custom"
+                  ? t("settings.aiCopilot.presetCustom", "Custom / API")
+                  : preset.label;
+              return (
+                <div
+                  key={pid}
+                  className={`group flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl border transition-colors duration-fast ${
+                    isCurrent
+                      ? "bg-onicord-accent/10 border-onicord-accent/40"
+                      : "bg-onicord-base/40 border-onicord-border hover:bg-onicord-hover"
+                  }`}
+                >
+                  <button
+                    type="button"
+                    onClick={() => handleSelectProvider(pid)}
+                    className="flex-1 min-w-0 text-left cursor-pointer"
+                  >
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className="text-xs font-semibold text-onicord-text truncate">
+                        {label}
+                      </span>
+                      {isCurrent && (
+                        <span className="px-1.5 py-0.5 rounded bg-onicord-accent/15 text-onicord-accent border border-onicord-accent/30 text-2xs font-semibold shrink-0">
+                          {t("settings.aiCopilot.activeProviderBadge", "Activo")}
+                        </span>
+                      )}
+                    </div>
+                    <div className="text-2xs text-onicord-muted font-mono truncate mt-0.5">
+                      {entry.model || entry.baseUrl || "—"}
+                    </div>
+                  </button>
+
+                  <Tooltip
+                    content={t("settings.aiCopilot.removeSavedProvider", "Eliminar configuración")}
+                    side="left"
+                  >
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleDeleteSavedProfile(pid);
+                      }}
+                      className="w-7 h-7 rounded-md flex items-center justify-center shrink-0 text-onicord-muted opacity-70 hover:opacity-100 hover:text-onicord-danger hover:bg-onicord-danger/10 transition-all duration-fast cursor-pointer"
+                      aria-label={t("settings.aiCopilot.removeSavedProvider", "Eliminar configuración")}
+                    >
+                      <MaterialIcon name="delete_outline" size={16} />
+                    </button>
+                  </Tooltip>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* SECTION 4: BEHAVIOR & PERMISSIONS */}
+      <div className={`onicord-settings-card transition-opacity ${!enabled ? "opacity-40 pointer-events-none" : ""}`}>
         <h3 className="onicord-settings-section-title">
-          <span>{t("settings.aiCopilot.behaviorTitle", "Comportamiento y Permisos del Agente")}</span>
+          <span>{t("settings.aiCopilot.behaviorTitle", "Comportamiento y Permisos")}</span>
         </h3>
 
-        <div className="pt-2 pb-1">
-          <label className="block onicord-settings-row-title mb-1.5">
-            {t("settings.aiCopilot.systemPromptLabel", "Instrucciones personalizadas (System Prompt)")}
-          </label>
-          <textarea
-            rows={3}
-            value={aiCopilot?.systemPrompt || ""}
-            onChange={(e) => updateField("systemPrompt", e.target.value)}
-            placeholder={t(
-              "settings.aiCopilot.systemPromptPlaceholder",
-              "Ej: Responde siempre en español de forma breve y técnica."
-            )}
-            className="onicord-input-base w-full !h-auto py-2.5 resize-y"
-          />
-        </div>
-
-        <div className="onicord-settings-divider" />
-
         <div>
+          {/* Instrucciones personalizadas */}
           <div className="onicord-settings-slider-row">
-            <div className="flex items-center justify-between gap-4">
-              <span className="onicord-settings-row-title">
+            <div className="min-w-0">
+              <p className="onicord-settings-row-title">
+                {t("settings.aiCopilot.systemPromptLabel", "Instrucciones personalizadas")}
+              </p>
+              <p className="onicord-settings-row-desc">
+                {t(
+                  "settings.aiCopilot.systemPromptDesc",
+                  "Define el tono, idioma o reglas adicionales que seguirá Onicord Agent en cada respuesta."
+                )}
+              </p>
+            </div>
+            <textarea
+              rows={3}
+              value={aiCopilot?.systemPrompt || ""}
+              onChange={(e) => updateField("systemPrompt", e.target.value)}
+              placeholder={t(
+                "settings.aiCopilot.systemPromptPlaceholder",
+                "Ej: Responde siempre en español de forma breve y clara."
+              )}
+              className="onicord-input-base w-full !h-auto py-2.5 resize-y"
+            />
+          </div>
+
+          {/* Mensajes de contexto */}
+          <div className="onicord-settings-slider-row">
+            <div className="min-w-0">
+              <p className="onicord-settings-row-title">
                 {t("settings.aiCopilot.contextLimitLabel", "Mensajes de contexto")}
+              </p>
+              <p className="onicord-settings-row-desc">
+                {t(
+                  "settings.aiCopilot.contextLimitDesc",
+                  "Cantidad máxima de mensajes recientes del canal que Onicord Agent leerá por consulta."
+                )}
+              </p>
+            </div>
+            <div className="flex items-center gap-3 bg-onicord-base/40 p-2.5 rounded-xl border border-onicord-border mt-1">
+              <span className="text-xs text-onicord-muted font-mono font-bold select-none min-w-[32px]">
+                5
               </span>
-              <span className="text-xs font-mono font-bold text-onicord-accent">
+              <input
+                type="range"
+                min={5}
+                max={100}
+                step={5}
+                value={aiCopilot?.contextMessageLimit ?? 25}
+                onChange={(e) => updateField("contextMessageLimit", Number(e.target.value))}
+                className="onicord-range-input flex-1"
+              />
+              <span className="text-xs text-onicord-accent font-mono font-bold select-none min-w-[36px] text-right">
                 {aiCopilot?.contextMessageLimit ?? 25}
               </span>
             </div>
-            <input
-              type="range"
-              min={5}
-              max={100}
-              step={5}
-              value={aiCopilot?.contextMessageLimit ?? 25}
-              onChange={(e) => updateField("contextMessageLimit", Number(e.target.value))}
-              className="onicord-range-input"
-            />
           </div>
 
+          {/* Creatividad (Temperatura) */}
           <div className="onicord-settings-slider-row">
-            <div className="flex items-center justify-between gap-4">
-              <span className="onicord-settings-row-title">
-                {t("settings.aiCopilot.temperatureLabel", "Temperatura")}
+            <div className="min-w-0">
+              <p className="onicord-settings-row-title">
+                {t("settings.aiCopilot.temperatureLabel", "Creatividad (Temperatura)")}
+              </p>
+              <p className="onicord-settings-row-desc">
+                {t(
+                  "settings.aiCopilot.temperatureDesc",
+                  "Valores bajos generan respuestas más precisas; valores altos permiten mayor variación."
+                )}
+              </p>
+            </div>
+            <div className="flex items-center gap-3 bg-onicord-base/40 p-2.5 rounded-xl border border-onicord-border mt-1">
+              <span className="text-xs text-onicord-muted font-mono font-bold select-none min-w-[32px]">
+                0.0
               </span>
-              <span className="text-xs font-mono font-bold text-onicord-accent">
+              <input
+                type="range"
+                min={0}
+                max={1.5}
+                step={0.1}
+                value={aiCopilot?.temperature ?? 0.7}
+                onChange={(e) => updateField("temperature", Number(e.target.value))}
+                className="onicord-range-input flex-1"
+              />
+              <span className="text-xs text-onicord-accent font-mono font-bold select-none min-w-[36px] text-right">
                 {Number(aiCopilot?.temperature ?? 0.7).toFixed(1)}
               </span>
             </div>
-            <input
-              type="range"
-              min={0}
-              max={1.5}
-              step={0.1}
-              value={aiCopilot?.temperature ?? 0.7}
-              onChange={(e) => updateField("temperature", Number(e.target.value))}
-              className="onicord-range-input"
-            />
           </div>
-        </div>
 
-        <div className="onicord-settings-divider" />
-
-        <div className="space-y-3">
-          <div>
-            <p className="onicord-settings-row-title mb-2">
-              {t("settings.aiCopilot.approvalModeLabel", "Modo de aprobación")}
-            </p>
-            <SegmentedControl
-              playSound
-              size="md"
-              value={approvalMode}
-              onChange={handleSelectApprovalMode}
-              options={approvalModeOptions}
-            />
-            <p className="onicord-settings-row-desc mt-2">
-              {approvalMode === "turbo"
-                ? t(
-                    "settings.aiCopilot.approvalModeTurboDesc",
-                    "Turbo: ejecuta automáticamente todas las herramientas (leer historial, enviar mensajes y reaccionar) sin pedir confirmación."
-                  )
-                : approvalMode === "request"
+          {/* Modo de aprobación */}
+          <div className="onicord-settings-input-row">
+            <div className="min-w-0 pr-4">
+              <p className="onicord-settings-row-title">
+                {t("settings.aiCopilot.approvalModeLabel", "Modo de aprobación")}
+              </p>
+              <p className="onicord-settings-row-desc">
+                {approvalMode === "turbo"
                   ? t(
-                      "settings.aiCopilot.approvalModeRequestDesc",
-                      "Request: pide confirmación manual antes de ejecutar cualquier herramienta en el canal."
+                      "settings.aiCopilot.approvalModeTurboDesc",
+                      "Turbo: ejecuta automáticamente todas las acciones en el canal sin pedir confirmación."
                     )
-                  : t(
-                      "settings.aiCopilot.approvalModeAutoDesc",
-                      "Auto: ejecuta automáticamente lecturas de contexto y pide confirmación antes de escribir o reaccionar (personalizable abajo)."
-                    )}
-            </p>
+                  : approvalMode === "request"
+                    ? t(
+                        "settings.aiCopilot.approvalModeRequestDesc",
+                        "Request: solicita tu confirmación antes de ejecutar cualquier herramienta."
+                      )
+                    : t(
+                        "settings.aiCopilot.approvalModeAutoDesc",
+                        "Auto: lee el contexto libremente y pide confirmación antes de enviar mensajes o reaccionar."
+                      )}
+              </p>
+            </div>
+            <div className="shrink-0">
+              <SegmentedControl
+                playSound
+                size="sm"
+                value={approvalMode}
+                onChange={handleSelectApprovalMode}
+                options={approvalModeOptions}
+              />
+            </div>
           </div>
 
-          <div
-            className={`space-y-1 transition-opacity duration-fast ${
-              approvalMode !== "auto" ? "opacity-45 pointer-events-none" : ""
-            }`}
-          >
-            <div className="onicord-settings-row">
+          {/* Permisos granulares en modo Auto */}
+          <div className={`transition-opacity ${approvalMode !== "auto" ? "opacity-40 pointer-events-none" : ""}`}>
+            <div className="onicord-settings-input-row">
               <div className="min-w-0 pr-4">
                 <p className="onicord-settings-row-title">
-                  {t("settings.aiCopilot.toolReadHistory", "Leer historial reciente del canal")}
+                  {t("settings.aiCopilot.toolReadHistory", "Leer historial del canal")}
                 </p>
                 <p className="onicord-settings-row-desc">
                   {t(
                     "settings.aiCopilot.toolReadHistoryDesc",
-                    "Permite al copiloto consultar mensajes anteriores del canal activo sin pedir confirmación."
+                    "Permite que Onicord Agent consulte mensajes recientes del canal sin pedir permiso."
                   )}
                 </p>
               </div>
@@ -446,15 +713,15 @@ export default function AiCopilotTab({ aiCopilot, setAiCopilot }) {
               </label>
             </div>
 
-            <div className="onicord-settings-row">
+            <div className="onicord-settings-input-row">
               <div className="min-w-0 pr-4">
                 <p className="onicord-settings-row-title">
-                  {t("settings.aiCopilot.toolSendMessage", "Enviar mensajes al canal automáticamente")}
+                  {t("settings.aiCopilot.toolSendMessage", "Enviar mensajes al canal")}
                 </p>
                 <p className="onicord-settings-row-desc">
                   {t(
                     "settings.aiCopilot.toolSendMessageDesc",
-                    "Si está desactivado (recomendado), verás una tarjeta para aprobar o rechazar antes de publicar en la sala."
+                    "Si está desactivado (recomendado), podrás revisar y aprobar el mensaje antes de enviarlo."
                   )}
                 </p>
               </div>
@@ -475,15 +742,15 @@ export default function AiCopilotTab({ aiCopilot, setAiCopilot }) {
               </label>
             </div>
 
-            <div className="onicord-settings-row">
+            <div className="onicord-settings-input-row">
               <div className="min-w-0 pr-4">
                 <p className="onicord-settings-row-title">
-                  {t("settings.aiCopilot.toolReact", "Reaccionar a mensajes automáticamente")}
+                  {t("settings.aiCopilot.toolReact", "Reaccionar a mensajes")}
                 </p>
                 <p className="onicord-settings-row-desc">
                   {t(
                     "settings.aiCopilot.toolReactDesc",
-                    "Si está desactivado, podrás confirmar qué emoji añadir y sobre qué mensaje antes de enviarlo."
+                    "Si está desactivado, podrás confirmar qué reacción añadir y sobre qué mensaje."
                   )}
                 </p>
               </div>

@@ -12,27 +12,115 @@ try {
 const PROVIDER_PRESETS = {
   ollama: {
     id: "ollama",
-    label: "Ollama",
+    label: "Ollama (Local)",
+    shortLabel: "Ollama",
     baseUrl: "http://127.0.0.1:11434/v1",
     requiresApiKey: false,
+    category: "local",
   },
   lmstudio: {
     id: "lmstudio",
-    label: "LM Studio",
+    label: "LM Studio (Local)",
+    shortLabel: "LM Studio",
     baseUrl: "http://127.0.0.1:1234/v1",
     requiresApiKey: false,
+    category: "local",
   },
   llamacpp: {
     id: "llamacpp",
-    label: "llama.cpp",
+    label: "llama.cpp (Local)",
+    shortLabel: "llama.cpp",
     baseUrl: "http://127.0.0.1:8080/v1",
     requiresApiKey: false,
+    category: "local",
+  },
+  bigmoe: {
+    id: "bigmoe",
+    label: "BigMoeOnEdge (Local)",
+    shortLabel: "BigMoe",
+    baseUrl: "http://127.0.0.1:8765/v1",
+    requiresApiKey: false,
+    category: "local",
+  },
+  gemini: {
+    id: "gemini",
+    label: "Google Gemini",
+    shortLabel: "Gemini",
+    baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai",
+    requiresApiKey: true,
+    category: "cloud",
+  },
+  openai: {
+    id: "openai",
+    label: "OpenAI",
+    shortLabel: "OpenAI",
+    baseUrl: "https://api.openai.com/v1",
+    requiresApiKey: true,
+    category: "cloud",
+  },
+  claude: {
+    id: "claude",
+    label: "Anthropic Claude",
+    shortLabel: "Claude",
+    baseUrl: "https://api.anthropic.com/v1",
+    requiresApiKey: true,
+    category: "cloud",
+  },
+  meta: {
+    id: "meta",
+    label: "Meta (Llama API)",
+    shortLabel: "Meta",
+    baseUrl: "https://api.llama.com/compat/v1",
+    requiresApiKey: true,
+    category: "cloud",
+  },
+  openrouter: {
+    id: "openrouter",
+    label: "OpenRouter",
+    shortLabel: "OpenRouter",
+    baseUrl: "https://openrouter.ai/api/v1",
+    requiresApiKey: true,
+    category: "cloud",
+  },
+  groq: {
+    id: "groq",
+    label: "Groq",
+    shortLabel: "Groq",
+    baseUrl: "https://api.groq.com/openai/v1",
+    requiresApiKey: true,
+    category: "cloud",
+  },
+  deepseek: {
+    id: "deepseek",
+    label: "DeepSeek",
+    shortLabel: "DeepSeek",
+    baseUrl: "https://api.deepseek.com/v1",
+    requiresApiKey: true,
+    category: "cloud",
+  },
+  xai: {
+    id: "xai",
+    label: "xAI (Grok)",
+    shortLabel: "Grok",
+    baseUrl: "https://api.x.ai/v1",
+    requiresApiKey: true,
+    category: "cloud",
+  },
+  mistral: {
+    id: "mistral",
+    label: "Mistral AI",
+    shortLabel: "Mistral",
+    baseUrl: "https://api.mistral.ai/v1",
+    requiresApiKey: true,
+    category: "cloud",
   },
   custom: {
     id: "custom",
-    label: "Custom / OpenAI-Compatible API",
+    label: "Custom / API",
+    shortLabel: "Custom",
     baseUrl: "",
     requiresApiKey: true,
+    category: "custom",
   },
 };
 
@@ -41,6 +129,7 @@ const VALID_APPROVAL_MODES = new Set(["request", "auto", "turbo"]);
 const INTERNAL_PROTOCOL_PREFIXES = [
   "[REACTION_ACTION]:",
   "[EDIT_MESSAGE]:",
+  "[PIN_ACTION]:",
   "[FORWARD_MESSAGE]:",
   "[PLUGIN_EMBED]:",
   "[PLUGIN_ACTION]:",
@@ -104,6 +193,7 @@ const DEFAULT_CONFIG = {
   baseUrl: "http://127.0.0.1:11434/v1",
   apiKey: "",
   model: "",
+  providerProfiles: {},
   systemPrompt: "",
   temperature: 0.7,
   contextMessageLimit: 25,
@@ -305,6 +395,55 @@ function clampNumber(value, min, max, fallback) {
   return Math.min(max, Math.max(min, num));
 }
 
+function sanitizeProviderProfiles(rawProfiles) {
+  if (!rawProfiles || typeof rawProfiles !== "object" || Array.isArray(rawProfiles)) {
+    return {};
+  }
+
+  const out = {};
+  for (const [id, rawEntry] of Object.entries(rawProfiles)) {
+    const preset = PROVIDER_PRESETS[id];
+    if (!preset || !rawEntry || typeof rawEntry !== "object" || Array.isArray(rawEntry)) {
+      continue;
+    }
+
+    let entryBaseUrl = preset.baseUrl;
+    if (rawEntry.baseUrl !== undefined) {
+      try {
+        entryBaseUrl = normalizeBaseUrl(rawEntry.baseUrl);
+      } catch (_) {
+        entryBaseUrl = preset.baseUrl;
+      }
+    }
+
+    const entryModel = typeof rawEntry.model === "string" ? rawEntry.model.trim() : "";
+    const entryApiKey = typeof rawEntry.apiKey === "string" ? rawEntry.apiKey : "";
+    const modelSet = new Set();
+    if (Array.isArray(rawEntry.models)) {
+      for (const m of rawEntry.models) {
+        const trimmed = String(m || "").trim();
+        if (trimmed) {
+          modelSet.add(trimmed);
+          if (modelSet.size >= 100) break;
+        }
+      }
+    }
+    if (entryModel && modelSet.size < 100) {
+      modelSet.add(entryModel);
+    }
+
+    const updatedAt = Number(rawEntry.updatedAt);
+    out[id] = {
+      baseUrl: entryBaseUrl,
+      apiKey: entryApiKey,
+      model: entryModel,
+      models: Array.from(modelSet),
+      updatedAt: Number.isFinite(updatedAt) && updatedAt > 0 ? updatedAt : Date.now(),
+    };
+  }
+  return out;
+}
+
 function mergeWithDefaults(raw = {}) {
   const provider = PROVIDER_PRESETS[raw.provider] ? raw.provider : DEFAULT_CONFIG.provider;
   let baseUrl = DEFAULT_CONFIG.baseUrl;
@@ -316,6 +455,20 @@ function mergeWithDefaults(raw = {}) {
     baseUrl = PROVIDER_PRESETS[provider].baseUrl;
   }
 
+  const apiKey = typeof raw.apiKey === "string" ? raw.apiKey : "";
+  const model = typeof raw.model === "string" ? raw.model.trim() : "";
+
+  let providerProfiles = sanitizeProviderProfiles(raw.providerProfiles);
+  if (Object.keys(providerProfiles).length === 0 && (model || apiKey)) {
+    providerProfiles[provider] = {
+      baseUrl,
+      apiKey,
+      model,
+      models: model ? [model] : [],
+      updatedAt: Date.now(),
+    };
+  }
+
   const approvalMode = VALID_APPROVAL_MODES.has(raw.approvalMode)
     ? raw.approvalMode
     : DEFAULT_CONFIG.approvalMode;
@@ -324,8 +477,9 @@ function mergeWithDefaults(raw = {}) {
     enabled: Boolean(raw.enabled),
     provider,
     baseUrl,
-    apiKey: typeof raw.apiKey === "string" ? raw.apiKey : "",
-    model: typeof raw.model === "string" ? raw.model.trim() : "",
+    apiKey,
+    model,
+    providerProfiles,
     systemPrompt: typeof raw.systemPrompt === "string" ? raw.systemPrompt : "",
     temperature: clampNumber(raw.temperature, 0, 2, DEFAULT_CONFIG.temperature),
     contextMessageLimit: Math.round(
@@ -354,9 +508,21 @@ function getConfig() {
   try {
     const rawText = fs.readFileSync(configPath, "utf8");
     const parsed = JSON.parse(rawText || "{}");
+    let decryptedProfiles = {};
+    if (parsed.providerProfiles && typeof parsed.providerProfiles === "object" && !Array.isArray(parsed.providerProfiles)) {
+      for (const [id, entry] of Object.entries(parsed.providerProfiles)) {
+        if (entry && typeof entry === "object") {
+          decryptedProfiles[id] = {
+            ...entry,
+            apiKey: decryptApiKey(entry.apiKey),
+          };
+        }
+      }
+    }
     const decrypted = {
       ...parsed,
       apiKey: decryptApiKey(parsed.apiKey),
+      providerProfiles: decryptedProfiles,
     };
     return mergeWithDefaults(decrypted);
   } catch (err) {
@@ -374,11 +540,43 @@ function saveConfig(partial = {}) {
   const rawBaseUrl = partial.baseUrl !== undefined ? partial.baseUrl : current.baseUrl;
   const normalizedBaseUrl = normalizeBaseUrl(rawBaseUrl);
 
+  const hasExplicitProfiles =
+    partial.providerProfiles &&
+    typeof partial.providerProfiles === "object" &&
+    !Array.isArray(partial.providerProfiles);
+
+  let nextProfiles = hasExplicitProfiles
+    ? sanitizeProviderProfiles(partial.providerProfiles)
+    : { ...(current.providerProfiles || {}) };
+
+  const nextApiKey = partial.apiKey !== undefined
+    ? (typeof partial.apiKey === "string" ? partial.apiKey : "")
+    : current.apiKey;
+  const nextModel = partial.model !== undefined
+    ? (typeof partial.model === "string" ? partial.model.trim() : "")
+    : current.model;
+
+  if (!hasExplicitProfiles) {
+    const existingEntry = nextProfiles[nextProvider] || {};
+    const modelSet = new Set(Array.isArray(existingEntry.models) ? existingEntry.models : []);
+    if (nextModel) modelSet.add(nextModel);
+    if (nextModel || nextApiKey || normalizedBaseUrl) {
+      nextProfiles[nextProvider] = {
+        baseUrl: normalizedBaseUrl,
+        apiKey: nextApiKey,
+        model: nextModel,
+        models: Array.from(modelSet),
+        updatedAt: Date.now(),
+      };
+    }
+  }
+
   const merged = mergeWithDefaults({
     ...current,
     ...partial,
     provider: nextProvider,
     baseUrl: normalizedBaseUrl,
+    providerProfiles: nextProfiles,
     autoApproveTools: {
       ...current.autoApproveTools,
       ...(partial.autoApproveTools || {}),
@@ -391,9 +589,17 @@ function saveConfig(partial = {}) {
     if (!fs.existsSync(dir)) {
       fs.mkdirSync(dir, { recursive: true });
     }
+    const encryptedProfiles = {};
+    for (const [id, entry] of Object.entries(merged.providerProfiles || {})) {
+      encryptedProfiles[id] = {
+        ...entry,
+        apiKey: encryptApiKey(entry.apiKey),
+      };
+    }
     const payloadToWrite = {
       ...merged,
       apiKey: encryptApiKey(merged.apiKey),
+      providerProfiles: encryptedProfiles,
     };
     const tmpPath = `${configPath}.${crypto.randomUUID()}.tmp`;
     fs.writeFileSync(tmpPath, JSON.stringify(payloadToWrite, null, 2), "utf8");

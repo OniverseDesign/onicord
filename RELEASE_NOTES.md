@@ -1,3 +1,10 @@
+# Onicord v0.4.7
+
+## Changes
+
+- **Onicord Agent Rebrand, Multi-Provider Profiles & Rich Formatting**: Rebranded the AI Copilot to **Onicord Agent** across `AiCopilotTab.jsx`, `AiCopilotSidePanel.jsx`, `AppSettingsModal.jsx`, `ChatPanel.jsx`, and locales (`en.json`, `es.json`, `pt.json`, 2,357 keys at 100% parity). Added 10 new provider presets (`bigmoe`, `gemini`, `openai`, `claude`, `meta`, `openrouter`, `groq`, `deepseek`, `xai`, `mistral`), per-provider persisted `providerProfiles` with encrypted API keys and model lists (`aiCopilotService.cjs`, `useAiCopilotStore.js`), an interactive flyout provider/model switcher, inline Markdown + copyable `CodeBlock` rendering, and animated thinking/shimmer states (`animations.css`).
+- **Expanded Agentic Room, Voice, Draft & Moderation Tools**: Extended `aiCopilotTools.js`, `aiCopilotRoomBridge.js`, `ChatPanel.jsx`, and `RoomView.jsx` with 16 new room-scoped tools covering voice channels (`join_voice_channel`, `leave_voice_channel`), channel switching (`switch_channel`), composer drafts (`draft_chat_message`, `get_drafted_message`, `clear_drafted_message`, `send_drafted_message`), threads and forum posts (`read_thread_replies`, `reply_to_thread`, `create_forum_post`), custom emojis/stickers & polls (`list_custom_emojis_and_stickers`, `send_sticker`, `create_poll`), and message management (`edit_own_message`, `delete_message`, `toggle_pin_message`).
+
 # Onicord v0.4.6
 
 ## Changes
