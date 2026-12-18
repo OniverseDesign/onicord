@@ -34,6 +34,7 @@ export function formatDateDivider(ts) {
 export default function ChatMessageList({
   mainStreamMessages = [],
   messages = [],
+  firstUnreadIndex = -1,
   loading = false,
   isForum = false,
   channelId,
@@ -291,6 +292,7 @@ export default function ChatMessageList({
                     const prevMsg = idx > 0 ? mainStreamMessages[idx - 1] : null;
                     const showDivider =
                       !isForum && (!prevMsg || !isSameDay(msg.timestamp, prevMsg.timestamp));
+                    const isUnreadStart = !isForum && idx === firstUnreadIndex;
 
                     return (
                       <li
@@ -306,14 +308,41 @@ export default function ChatMessageList({
                           transform: `translateY(${virtualRow.start}px)`,
                         }}
                       >
-                        {showDivider && (
-                          <div className="relative flex items-center justify-center my-4 select-none">
+                        {(showDivider || isUnreadStart) && (
+                          <div
+                            className={`relative flex items-center my-4 select-none ${
+                              showDivider ? "justify-center" : "justify-end"
+                            }`}
+                          >
                             <div className="absolute inset-0 flex items-center">
-                              <div className="w-full border-t border-onicord-accent/20" />
+                              <div
+                                className={
+                                  isUnreadStart
+                                    ? "w-full h-[2px] rounded-full bg-onicord-accent"
+                                    : "w-full border-t border-onicord-accent/20"
+                                }
+                              />
                             </div>
-                            <span className="relative bg-onicord-base px-3 text-2xs font-semibold text-onicord-accent/50 uppercase tracking-wider">
-                              {formatDateDivider(msg.timestamp)}
-                            </span>
+                            {showDivider && (
+                              <span
+                                className={`relative bg-onicord-base px-3 text-2xs font-semibold uppercase tracking-wider ${
+                                  isUnreadStart
+                                    ? "text-onicord-accent"
+                                    : "text-onicord-accent/50"
+                                }`}
+                              >
+                                {formatDateDivider(msg.timestamp)}
+                              </span>
+                            )}
+                            {isUnreadStart && (
+                              <span
+                                className={`${
+                                  showDivider ? "absolute right-0" : "relative"
+                                } bg-onicord-accent text-onicord-on-accent text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full leading-none shadow-xs`}
+                              >
+                                {t("chat.newMessagesBadge", "NUEVO")}
+                              </span>
+                            )}
                           </div>
                         )}
 

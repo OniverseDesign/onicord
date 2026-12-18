@@ -235,7 +235,7 @@ export default function MembersSidebar({
               </section>
             )}
           </>
-        ) : (
+        ) : justOnline.length > 0 ? (
           <section className="mb-4 px-2">
             <h3 className="onicord-sidebar-header text-onicord-muted">
               {t("sidebar.available")} — {justOnline.length}
@@ -244,7 +244,7 @@ export default function MembersSidebar({
               {renderUserList(justOnline, "online")}
             </ul>
           </section>
-        )}
+        ) : null}
 
         {}
         {offline.length > 0 && (

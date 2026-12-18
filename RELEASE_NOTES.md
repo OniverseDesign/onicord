@@ -1,3 +1,11 @@
+# Onicord v0.4.8
+
+## Changes
+
+- **Unread Message Watermark & New-Messages Divider**: Added persistent per-channel last-read tracking (`src/lib/unreadDividerUtils.js`, `useUnreadTracker.js`) and an inline `NEW` divider in `ChatPanel.jsx` and `ChatMessageList.jsx` that automatically marks incoming messages while scrolled up, clears on `Escape` or scrolling to bottom, and syncs `chat.newMessagesBadge` across `en`, `es`, and `pt` locales (2,358 keys at 100% parity).
+- **Voice-Scoped Member Activity Grouping & Presence Fixes**: Updated `memberActivityGrouping.js`, `MembersSidebar.jsx`, and `RoomView.jsx` to group shared Rich Presence activities (including `client`, `watching`/`Cinema` details, and normalized punctuation variants) strictly within the same voice channel, hide grouped members from the plain voice list and empty `Available` header, and preserve existing peer activities during partial presence updates.
+- **Automated Unit Tests**: Added `tests/unreadAndActivityGrouping.test.cjs` covering unread divider index calculation and voice-scoped activity grouping, bringing `npm test` to 75 passing tests across 17 suites.
+
 # Onicord v0.4.7
 
 ## Changes

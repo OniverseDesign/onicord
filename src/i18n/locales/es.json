@@ -1036,6 +1036,7 @@
     "deleteModalConfirm": "¿Estás seguro de que deseas eliminar este mensaje? Esta acción no se puede deshacer.",
     "jumpToOriginal": "Ir al mensaje original",
     "jumpToPresent": "Volver abajo",
+    "newMessagesBadge": "NUEVO",
     "dropFileHere": "¡Suelta tu archivo aquí!",
     "cancelSend": "Cancelar envío",
     "searchPlaceholder": "Buscar mensajes o archivos...",

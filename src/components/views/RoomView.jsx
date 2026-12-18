@@ -1399,6 +1399,7 @@ export default function RoomView({
               return {
                 ...p,
                 ...updatedPeer,
+                activity: updatedPeer.activity !== undefined ? updatedPeer.activity : p.activity,
                 status: nextStatus,
                 online: nextOnline,
               };
@@ -1470,6 +1471,7 @@ export default function RoomView({
           next[index] = {
             ...next[index],
             ...peer,
+            activity: peer.activity?.name ? peer.activity : (next[index].activity || peer.activity || null),
             id: uid,
             status: peerStatus,
             online: peerOnline,

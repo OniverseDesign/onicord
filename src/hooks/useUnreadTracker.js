@@ -3,6 +3,11 @@ import { notificationManager } from "../lib/notificationManager";
 import { updateAppBadge } from "../lib/badgeIconGenerator";
 import { hasChannelAccess } from "../lib/permissionsHelper";
 import { getNotificationAuthor } from "../lib/profileUtils";
+import {
+  clearAllLastRead,
+  getChannelLastRead,
+  setChannelLastRead,
+} from "../lib/unreadDividerUtils";
 import i18n from "../i18n/config";
 
 /**
@@ -125,6 +130,7 @@ export function useUnreadTracker(activeRoomCode, activeChannelId, profileOrId, s
         try {
           localStorage.removeItem("onicord_unreads");
           localStorage.setItem("onicord_unreads", "{}");
+          clearAllLastRead();
         } catch (_) {}
         setUnreads({});
         updateAppBadge(0);
@@ -323,6 +329,9 @@ export function useUnreadTracker(activeRoomCode, activeChannelId, profileOrId, s
 
   const markChannelAsRead = useCallback((roomCode, channelId) => {
     if (!roomCode || !channelId) return;
+    if (roomCode !== activeRoomCode || channelId !== activeChannelId) {
+      setChannelLastRead(roomCode, channelId, { timestamp: Date.now() });
+    }
     const key = `${roomCode}_${channelId}`;
     setUnreads((prev) => {
       if (!prev[key]) return prev;
@@ -330,7 +339,7 @@ export function useUnreadTracker(activeRoomCode, activeChannelId, profileOrId, s
       delete next[key];
       return next;
     });
-  }, []);
+  }, [activeRoomCode, activeChannelId]);
 
   const markServerAsRead = useCallback((roomCode) => {
     if (!roomCode) return;
@@ -367,5 +376,12 @@ export function useUnreadTracker(activeRoomCode, activeChannelId, profileOrId, s
     return () => window.removeEventListener("onicord:mark-as-read", handleGlobalMarkRead);
   }, [markChannelAsRead, markServerAsRead]);
 
-  return { getServerUnreadCount, getChannelUnreadCount, markChannelAsRead, markServerAsRead };
+  return {
+    getServerUnreadCount,
+    getChannelUnreadCount,
+    markChannelAsRead,
+    markServerAsRead,
+    getChannelLastRead,
+    updateChannelLastRead: setChannelLastRead,
+  };
 }

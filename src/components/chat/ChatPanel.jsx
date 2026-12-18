@@ -26,6 +26,12 @@ import { useChatComposer } from "./composer/useChatComposer";
 import { useQuickSuggestions } from "./composer/useQuickSuggestions";
 import { replaceShortcodesInText } from "../../lib/emojiData";
 import { useAiCopilotStore } from "../../stores/useAiCopilotStore";
+import {
+  getChannelLastRead,
+  getStoredChannelUnreadCount,
+  setChannelLastRead,
+  computeFirstUnreadIndex,
+} from "../../lib/unreadDividerUtils";
 
 function formatBytes(bytes) {
   if (!bytes) return "0 Bytes";
@@ -87,13 +93,27 @@ export default function ChatPanel({
   const isForum = isForumProp !== undefined ? isForumProp : currentChannel?.type === "forum";
 
   const [visibleCount, setVisibleCount] = useState(40);
+  const [unreadAnchor, setUnreadAnchor] = useState(null);
   const chatContainerRef = useRef(null);
   const bottomRef = useRef(null);
   const messagesCountRef = useRef(0);
   const virtualizerRef = useRef(null);
+  const prevStreamLengthRef = useRef(0);
 
   useEffect(() => {
     setPostTitle("");
+    prevStreamLengthRef.current = 0;
+    const lastRead = getChannelLastRead(roomCode, channelId);
+    const unreadCount = getStoredChannelUnreadCount(roomCode, channelId);
+    if (lastRead || unreadCount > 0) {
+      setUnreadAnchor({
+        lastReadTimestamp: lastRead?.timestamp || 0,
+        lastReadMessageId: lastRead?.messageId || null,
+        unreadCount,
+      });
+    } else {
+      setUnreadAnchor(null);
+    }
     if (messagesCountRef.current !== undefined) {
       messagesCountRef.current = 0;
     }
@@ -104,7 +124,7 @@ export default function ChatPanel({
         chatContainerRef.current.scrollTop = chatContainerRef.current.scrollHeight;
       }
     }
-  }, [channelId, isForum]);
+  }, [roomCode, channelId, isForum]);
 
   // Hook for P2P messages and real-time synchronization
   const {
@@ -185,6 +205,67 @@ export default function ChatPanel({
     }
     return source.slice(-visibleCount);
   }, [mainStreamMessages, filteredForumMessages, visibleCount, searchQuery, tagFilter, isForum]);
+
+  // Persist last-read watermark and detect new incoming messages while scrolled up
+  useEffect(() => {
+    if (loading || isForum || !roomCode || !channelId) return;
+    const len = mainStreamMessages.length;
+    if (len === 0) {
+      prevStreamLengthRef.current = 0;
+      return;
+    }
+    const latestMsg = mainStreamMessages[len - 1];
+    const prevLen = prevStreamLengthRef.current;
+
+    if (prevLen > 0 && len > prevLen && !isAtBottomRef.current) {
+      const prevLatest = mainStreamMessages[prevLen - 1];
+      const hasNewOtherMsg = mainStreamMessages
+        .slice(prevLen)
+        .some((m) => m && m.authorId !== "self" && m.authorId !== profile?.id);
+      if (hasNewOtherMsg) {
+        setUnreadAnchor((prev) =>
+          prev || {
+            lastReadTimestamp: Number(prevLatest?.timestamp) || 0,
+            lastReadMessageId: prevLatest?.id || prevLatest?.clientTempId || null,
+            unreadCount: len - prevLen,
+          }
+        );
+      }
+    } else if (isAtBottomRef.current && latestMsg) {
+      setChannelLastRead(roomCode, channelId, {
+        timestamp: latestMsg.timestamp,
+        messageId: latestMsg.id || latestMsg.clientTempId || null,
+      });
+    }
+
+    prevStreamLengthRef.current = len;
+  }, [loading, isForum, roomCode, channelId, mainStreamMessages, profile?.id, isAtBottomRef, showScrollBottom]);
+
+  // Update persisted watermark when scrolling to bottom or pressing Escape to clear divider
+  useEffect(() => {
+    const handleKeyDown = (e) => {
+      if (e.key === "Escape" && unreadAnchor && roomCode && channelId) {
+        const latestMsg = mainStreamMessages[mainStreamMessages.length - 1];
+        if (latestMsg) {
+          setChannelLastRead(roomCode, channelId, {
+            timestamp: latestMsg.timestamp,
+            messageId: latestMsg.id || latestMsg.clientTempId || null,
+          });
+        }
+        setUnreadAnchor(null);
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [unreadAnchor, roomCode, channelId, mainStreamMessages]);
+
+  const firstUnreadIndex = useMemo(() => {
+    if (isForum || !unreadAnchor) return -1;
+    return computeFirstUnreadIndex(visibleMainStreamMessages, {
+      ...unreadAnchor,
+      currentUserId: profile?.id,
+    });
+  }, [isForum, unreadAnchor, visibleMainStreamMessages, profile?.id]);
 
   const [previewMedia, setPreviewMedia] = useState({
     isOpen: false,
@@ -462,6 +543,14 @@ export default function ChatPanel({
     setInput("");
     setEmojiQuery(null);
     if (isForum) setPostTitle("");
+    if (unreadAnchor && roomCode && channelId) {
+      const latestMsg = mainStreamMessages[mainStreamMessages.length - 1];
+      setChannelLastRead(roomCode, channelId, {
+        timestamp: Math.max(Date.now(), Number(latestMsg?.timestamp) || 0),
+        messageId: latestMsg?.id || latestMsg?.clientTempId || null,
+      });
+      setUnreadAnchor(null);
+    }
 
     try {
       let replyData = null;
@@ -1299,6 +1388,7 @@ export default function ChatPanel({
       <ChatMessageList
         mainStreamMessages={visibleMainStreamMessages}
         messages={messages}
+        firstUnreadIndex={firstUnreadIndex}
         loading={loading}
         isForum={isForum}
         channelId={channelId}
