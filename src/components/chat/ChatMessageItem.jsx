@@ -464,7 +464,7 @@ const ChatMessageItem = memo(
 
       return (
         <div
-          id={`msg-${msg.id}`}
+          id={isReplyPreview ? undefined : `msg-${msg.id}`}
           className="flex items-center gap-3 px-4 py-2.5 my-1 mx-2 rounded-xl bg-onicord-accent/5 border border-onicord-accent/20 animate-fade-in text-left select-none group/welcome hover:bg-onicord-accent/10 transition-colors"
         >
           <div className="w-9 h-9 rounded-full bg-onicord-accent/20 border border-onicord-accent/40 flex items-center justify-center shrink-0 text-onicord-accent shadow-sm">
@@ -492,7 +492,7 @@ const ChatMessageItem = memo(
 
     return (
       <div
-        id={`msg-${msg.id}`}
+        id={isReplyPreview ? undefined : `msg-${msg.id}`}
         className="flex flex-col w-full relative group/row transition-all duration-relaxed"
       >
         {replyToData && (

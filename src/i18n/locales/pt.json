@@ -2618,5 +2618,17 @@
     "mentionTitle": "Vincular contexto (@)",
     "mentionEmpty": "Sem correspondências neste servidor",
     "externalBlockedTooltip": "Bloqueado em APIs externas (arquivo de outro usuário)"
+  },
+  "mediaPreview": {
+    "serverProfileContextTitle": "Definir como",
+    "setAsMenuLabel": "Definir como",
+    "setAsServerAvatar": "Foto de perfil",
+    "setAsServerBanner": "Banner",
+    "serverAvatarUpdated": "Foto de perfil atualizada",
+    "serverBannerUpdated": "Banner atualizado",
+    "imageTooLarge": "A imagem não deve ultrapassar 8 MB.",
+    "unsupportedImage": "Formato de imagem não suportado.",
+    "imageNotDownloaded": "Baixe a imagem primeiro para usá-la no seu perfil.",
+    "updateServerProfileError": "Não foi possível atualizar o perfil."
   }
 }

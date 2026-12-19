@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import { notificationManager } from "../lib/notificationManager";
 import i18n from "../i18n/config";
+import { setUpdateDownloaded } from "../lib/updateState";
 
 export function useAppUpdater() {
   const hasNotifiedAppRef = useRef(false);
@@ -14,6 +15,7 @@ export function useAppUpdater() {
     // 1. Listen for push events from Electron update service
     const unsubscribe = api.onUpdateStatus?.((data) => {
       if (data?.status === "downloaded" && data?.version) {
+        setUpdateDownloaded(data.version);
         if (!hasNotifiedDownloadedRef.current) {
           hasNotifiedDownloadedRef.current = true;
           notificationManager.notifyUpdateDownloaded(data.version);

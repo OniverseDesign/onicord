@@ -7,6 +7,7 @@ import SmartAnimatedImage from "../ui/SmartAnimatedImage";
 import Tooltip from "../ui/Tooltip";
 import { soundEngine } from "../../lib/soundEngine";
 import { useServerRailDnd } from "./useServerRailDnd";
+import { useUpdateDownloaded } from "../../lib/updateState";
 
 function ServerIcon({
   server,
@@ -367,6 +368,7 @@ export default function ServerRail({
   onUpdateRailLayout,
 }) {
   const { t } = useTranslation();
+  const hasUpdateDownloaded = Boolean(useUpdateDownloaded());
   const scrollContainerRef = useRef(null);
 
   const homeActive = activeView ? activeView === "home" : activeServerId === null;
@@ -657,9 +659,14 @@ export default function ServerRail({
             onClick={onOpenAppSettings}
             className="group relative flex w-full justify-center outline-none focus:outline-none"
           >
-            <span className="onicord-rail-btn onicord-rail-btn-accent">
-              <MaterialIcon name="settings" className="transition-transform duration-relaxed ease-in-out group-hover:rotate-180" />
-            </span>
+            <div className="relative flex items-center justify-center">
+              <span className="onicord-rail-btn onicord-rail-btn-accent">
+                <MaterialIcon name="settings" className="transition-transform duration-relaxed ease-in-out group-hover:rotate-180" />
+              </span>
+              {hasUpdateDownloaded && (
+                <div className="absolute -bottom-0 -right-0 bg-onicord-success w-3.5 h-3.5 rounded-full border-2 border-onicord-base z-10 animate-scale-up shadow-md pointer-events-none" />
+              )}
+            </div>
           </button>
         </Tooltip>
       </div>

@@ -205,6 +205,16 @@ export default function ChatMessageList({
     [channelId, mainStreamMessages, onJumpToMessage, rowVirtualizer]
   );
 
+  useEffect(() => {
+    const onJumpEvent = (e) => {
+      const { channelId: targetCh, messageId } = e.detail || {};
+      if (!messageId) return;
+      handleJumpToMessageLocal(targetCh || null, messageId);
+    };
+    window.addEventListener("onicord:jump-to-message", onJumpEvent);
+    return () => window.removeEventListener("onicord:jump-to-message", onJumpEvent);
+  }, [handleJumpToMessageLocal]);
+
   return (
     <div className="flex-1 min-h-0 relative flex w-full overflow-hidden">
       <div className="flex-1 min-h-0 relative flex flex-col w-full">

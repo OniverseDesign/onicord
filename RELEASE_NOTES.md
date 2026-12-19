@@ -1,3 +1,11 @@
+# Onicord v0.4.9
+
+## Changes
+
+- **Pinned Messages Side Panel & Thread/Chat UX**: Added `PinnedMessagesSidePanel.jsx` and upgraded `RoomView.jsx`, `RoomHeader.jsx`, `ChatPanel.jsx`, `ChatMessageItem.jsx`, `ChatMessageList.jsx`, and `ThreadSidePanel.jsx` with integrated pinned message browsing and thread reply improvements.
+- **Context Menu & Input Clipboard Improvements**: Added `src/lib/inputContextMenu.jsx` and refined `ContextMenu.jsx`, `FloatingFormattingBar.jsx`, `ChatInputArea.jsx`, `clipboard.js`, and `MediaPreviewModal.jsx` with improved context menu actions, text input clipboard handling, and media preview controls.
+- **Updater State, Profile Helpers & UI/Bridge Refinements**: Added `src/lib/updateState.js` connected to `useAppUpdater.js` and `ServerRail.jsx`, expanded `src/lib/profileUtils.js`, refined `AiCopilotSidePanel.jsx`, `DevSandboxTab.jsx`, `ServerStorageTab.jsx`, and `electron/services/mcpBridgeService.cjs`, and synced 10 new translation keys across `en`, `es`, and `pt` locales (2,368 keys at 100% parity).
+
 # Onicord v0.4.8
 
 ## Changes

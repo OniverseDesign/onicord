@@ -1,14 +1,56 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import MaterialIcon from "../icons/MaterialIcon";
 import { cn } from "../../lib/cn";
 import { soundEngine } from "../../lib/soundEngine";
 import { useInternalClose } from "../../hooks/useAnimatedMount";
 
-export default function ContextMenu({ x, y, title, items, onClose, className }) {
+export default function ContextMenu({
+  x,
+  y,
+  title,
+  items,
+  onClose,
+  className,
+  zIndex = "var(--z-popover, 50)",
+  openUpward = false,
+}) {
   const menuRef = useRef(null);
+  const submenuRef = useRef(null);
+  const submenuCloseTimerRef = useRef(null);
   const { isClosing, triggerClose } = useInternalClose(onClose, 110);
 
   const [coords, setCoords] = useState({ top: y, left: x });
+  const [activeSubmenu, setActiveSubmenu] = useState(null); // { idx, rect, item }
+  const [submenuCoords, setSubmenuCoords] = useState({ top: 0, left: 0 });
+
+  const clearSubmenuCloseTimer = () => {
+    if (submenuCloseTimerRef.current) {
+      clearTimeout(submenuCloseTimerRef.current);
+      submenuCloseTimerRef.current = null;
+    }
+  };
+
+  const openSubmenuForElement = (idx, item, el) => {
+    clearSubmenuCloseTimer();
+    if (!el || !Array.isArray(item?.submenu) || item.submenu.length === 0) {
+      setActiveSubmenu(null);
+      return;
+    }
+    const rect = el.getBoundingClientRect();
+    setActiveSubmenu({ idx, rect, item });
+  };
+
+  const scheduleCloseSubmenu = () => {
+    clearSubmenuCloseTimer();
+    submenuCloseTimerRef.current = setTimeout(() => {
+      setActiveSubmenu(null);
+    }, 120);
+  };
+
+  useEffect(() => {
+    return () => clearSubmenuCloseTimer();
+  }, []);
 
   useEffect(() => {
     soundEngine.playNav("open");
@@ -20,11 +62,17 @@ export default function ContextMenu({ x, y, title, items, onClose, className }) 
       if (menuRef.current && menuRef.current.contains(e.target)) {
         return;
       }
+      if (submenuRef.current && submenuRef.current.contains(e.target)) {
+        return;
+      }
       triggerClose();
     };
 
     const handleOutsideContextMenu = (e) => {
       if (menuRef.current && menuRef.current.contains(e.target)) {
+        return;
+      }
+      if (submenuRef.current && submenuRef.current.contains(e.target)) {
         return;
       }
       triggerClose();
@@ -60,93 +108,208 @@ export default function ContextMenu({ x, y, title, items, onClose, className }) 
     const windowHeight = window.innerHeight;
 
     let adjustedLeft = x;
-    let adjustedTop = y;
+    let adjustedTop = openUpward ? y - menuHeight - 8 : y;
 
-    if (x + menuWidth > windowWidth) {
-      adjustedLeft = windowWidth - menuWidth - 8; 
+    if (x + menuWidth > windowWidth - 8) {
+      adjustedLeft = windowWidth - menuWidth - 8;
     }
 
-    if (y + menuHeight > windowHeight) {
+    if (adjustedTop + menuHeight > windowHeight - 8) {
       adjustedTop = windowHeight - menuHeight - 8;
     }
 
-    if (adjustedLeft < 0) adjustedLeft = 8;
-    if (adjustedTop < 0) adjustedTop = 8;
+    if (adjustedLeft < 8) adjustedLeft = 8;
+    if (adjustedTop < 8) adjustedTop = 8;
 
     setCoords({ top: adjustedTop, left: adjustedLeft });
-  }, [x, y, items]);
+  }, [x, y, items, openUpward]);
+
+  useEffect(() => {
+    if (!activeSubmenu || !submenuRef.current) return;
+    const { rect } = activeSubmenu;
+    const subWidth = submenuRef.current.offsetWidth || 200;
+    const subHeight = submenuRef.current.offsetHeight || 100;
+    const windowWidth = window.innerWidth;
+    const windowHeight = window.innerHeight;
+
+    let left = rect.right + 6;
+    if (left + subWidth > windowWidth - 8) {
+      left = rect.left - subWidth - 6;
+    }
+    if (left < 8) left = 8;
+
+    let top = openUpward ? rect.bottom - subHeight : rect.top - 4;
+    if (top + subHeight > windowHeight - 8) {
+      top = windowHeight - subHeight - 8;
+    }
+    if (top < 8) top = 8;
+
+    setSubmenuCoords({ top, left });
+  }, [activeSubmenu, openUpward]);
 
   return createPortal(
-    <div
-      ref={menuRef}
-      style={{
-        position: "fixed",
-        top: `${coords.top}px`,
-        left: `${coords.left}px`,
-        zIndex: "var(--z-popover, 50)",
-      }}
-      className={cn(
-        "onicord-context-menu",
-        className,
-        isClosing && "onicord-animate-popup-out"
-      )}
-    >
-      {title && (
-        <>
-          <div className="onicord-context-menu-title">
-            {title}
-          </div>
-          <div className="h-[1px] bg-onicord-tint/5 my-1 mx-1 opacity-30" />
-        </>
-      )}
+    <>
+      <div
+        ref={menuRef}
+        style={{
+          position: "fixed",
+          top: `${coords.top}px`,
+          left: `${coords.left}px`,
+          zIndex,
+        }}
+        className={cn(
+          "onicord-context-menu",
+          className,
+          isClosing && "onicord-animate-popup-out"
+        )}
+      >
+        {title && (
+          <>
+            <div className="onicord-context-menu-title">
+              {title}
+            </div>
+            <div className="h-[1px] bg-onicord-tint/5 my-1 mx-1 opacity-30" />
+          </>
+        )}
 
-      <div className="space-y-0.5">
-        {items.map((item, idx) => {
-          if (item === "SEPARATOR") {
+        <div className="space-y-0.5">
+          {items.map((item, idx) => {
+            if (item === "SEPARATOR") {
+              return (
+                <div
+                  key={`sep-${idx}`}
+                  className="h-[1px] bg-onicord-tint/5 my-1 mx-1 opacity-30"
+                />
+              );
+            }
+
+            if (item && item.type === "custom" && typeof item.render === "function") {
+              return (
+                <div key={item.key || `custom-${idx}`}>
+                  {item.render()}
+                </div>
+              );
+            }
+
+            const hasSubmenu = Array.isArray(item?.submenu) && item.submenu.length > 0;
+            const isSubmenuOpen = hasSubmenu && activeSubmenu?.idx === idx;
+
             return (
-              <div
-                key={`sep-${idx}`}
-                className="h-[1px] bg-onicord-tint/5 my-1 mx-1 opacity-30"
-              />
+              <button
+                key={`item-${idx}`}
+                type="button"
+                disabled={item.disabled}
+                onMouseEnter={(e) => {
+                  if (hasSubmenu && !item.disabled) {
+                    openSubmenuForElement(idx, item, e.currentTarget);
+                  } else {
+                    scheduleCloseSubmenu();
+                  }
+                }}
+                onMouseLeave={() => {
+                  if (hasSubmenu) {
+                    scheduleCloseSubmenu();
+                  }
+                }}
+                onClick={(e) => {
+                  if (hasSubmenu) {
+                    e.stopPropagation();
+                    openSubmenuForElement(idx, item, e.currentTarget);
+                    return;
+                  }
+                  soundEngine.playNav("select");
+                  item.onClick();
+                  triggerClose();
+                }}
+                className={cn(
+                  "onicord-context-menu-item",
+                  item.disabled
+                    ? "opacity-40 cursor-not-allowed text-onicord-muted"
+                    : item.variant === "danger"
+                      ? "onicord-context-menu-item-danger"
+                      : "onicord-context-menu-item-default",
+                  isSubmenuOpen && "bg-onicord-hover text-onicord-text",
+                  item.active && !isSubmenuOpen && "bg-onicord-accent/15 text-onicord-accent font-semibold"
+                )}
+              >
+                <span className="truncate">{item.label}</span>
+                {hasSubmenu ? (
+                  <span className="w-[25px] h-[25px] flex justify-center items-center text-sm opacity-70">
+                    <MaterialIcon name="chevron_right" size="sm" />
+                  </span>
+                ) : item.icon ? (
+                  <span className="w-[25px] h-[25px] flex justify-center items-center text-sm opacity-70">{item.icon}</span>
+                ) : null}
+              </button>
             );
-          }
-
-          if (item && item.type === "custom" && typeof item.render === "function") {
-            return (
-              <div key={item.key || `custom-${idx}`}>
-                {item.render()}
-              </div>
-            );
-          }
-
-          return (
-            <button
-              key={`item-${idx}`}
-              type="button"
-              disabled={item.disabled}
-              onClick={() => {
-                soundEngine.playNav("select");
-                item.onClick();
-                triggerClose();
-              }}
-              className={cn(
-                "onicord-context-menu-item",
-                item.disabled
-                  ? "opacity-40 cursor-not-allowed text-onicord-muted"
-                  : item.variant === "danger"
-                    ? "onicord-context-menu-item-danger"
-                    : "onicord-context-menu-item-default",
-              )}
-            >
-              <span>{item.label}</span>
-              {item.icon && (
-                <span className="w-[25px] h-[25px] flex justify-center items-center text-sm opacity-70">{item.icon}</span>
-              )}
-            </button>
-          );
-        })}
+          })}
+        </div>
       </div>
-    </div>,
+
+      {activeSubmenu && !isClosing && (
+        <div
+          ref={submenuRef}
+          style={{
+            position: "fixed",
+            top: `${submenuCoords.top}px`,
+            left: `${submenuCoords.left}px`,
+            zIndex,
+          }}
+          className={cn("onicord-context-menu", className)}
+          onMouseEnter={clearSubmenuCloseTimer}
+          onMouseLeave={scheduleCloseSubmenu}
+        >
+          {activeSubmenu.item.submenuTitle && (
+            <>
+              <div className="onicord-context-menu-title">
+                {activeSubmenu.item.submenuTitle}
+              </div>
+              <div className="h-[1px] bg-onicord-tint/5 my-1 mx-1 opacity-30" />
+            </>
+          )}
+          <div className="space-y-0.5 max-h-80 overflow-y-auto minimal-scrollbar">
+            {activeSubmenu.item.submenu.map((subItem, subIdx) => {
+              if (subItem === "SEPARATOR") {
+                return (
+                  <div
+                    key={`sub-sep-${subIdx}`}
+                    className="h-[1px] bg-onicord-tint/5 my-1 mx-1 opacity-30"
+                  />
+                );
+              }
+              return (
+                <button
+                  key={`sub-item-${subIdx}`}
+                  type="button"
+                  disabled={subItem.disabled}
+                  onClick={() => {
+                    soundEngine.playNav("select");
+                    subItem.onClick();
+                    if (!subItem.keepOpen) {
+                      triggerClose();
+                    }
+                  }}
+                  className={cn(
+                    "onicord-context-menu-item",
+                    subItem.disabled
+                      ? "opacity-40 cursor-not-allowed text-onicord-muted"
+                      : subItem.variant === "danger"
+                        ? "onicord-context-menu-item-danger"
+                        : "onicord-context-menu-item-default",
+                    subItem.active && "bg-onicord-accent/15 text-onicord-accent font-semibold"
+                  )}
+                >
+                  <span className="truncate">{subItem.label}</span>
+                  {subItem.icon && (
+                    <span className="w-[25px] h-[25px] flex justify-center items-center text-sm opacity-70 shrink-0">{subItem.icon}</span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+    </>,
     document.body
   );
 }

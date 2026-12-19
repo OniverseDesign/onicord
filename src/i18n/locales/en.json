@@ -2618,5 +2618,17 @@
     "mentionTitle": "Link context (@)",
     "mentionEmpty": "No matches in this server",
     "externalBlockedTooltip": "Blocked on external APIs (other user attachment)"
+  },
+  "mediaPreview": {
+    "serverProfileContextTitle": "Set as",
+    "setAsMenuLabel": "Set as",
+    "setAsServerAvatar": "Profile picture",
+    "setAsServerBanner": "Banner",
+    "serverAvatarUpdated": "Profile picture updated",
+    "serverBannerUpdated": "Banner updated",
+    "imageTooLarge": "Image must be smaller than 8 MB.",
+    "unsupportedImage": "Unsupported image format.",
+    "imageNotDownloaded": "Download the image first to use it on your profile.",
+    "updateServerProfileError": "Could not update profile."
   }
 }

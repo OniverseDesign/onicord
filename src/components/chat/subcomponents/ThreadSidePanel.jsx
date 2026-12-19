@@ -24,9 +24,17 @@ import {
 } from "../../../lib/inputFormatter";
 import { soundEngine } from "../../../lib/soundEngine";
 import { triggerServerFlameInteraction } from "../../../lib/flameService";
+import { notificationManager } from "../../../lib/notificationManager";
+import { getMediaUrl } from "../../../lib/media";
+import {
+  extractImageAttachmentsFromMessage,
+  resolveMessageImageLocalPath,
+  applyServerProfileImageFromUrl,
+} from "../../../lib/profileUtils";
 import { normalizeChatMessage } from "../../../hooks/useChatMessages";
 import { useChatComposer } from "../composer/useChatComposer";
 import { useQuickSuggestions } from "../composer/useQuickSuggestions";
+import { buildInputContextMenuItems } from "../../../lib/inputContextMenu";
 import { replaceShortcodesInText } from "../../../lib/emojiData";
 
 export default function ThreadSidePanel({
@@ -897,6 +905,76 @@ export default function ThreadSidePanel({
           if (contextMenu.type === "message") {
             const { msg, isMyMessage, nickname, avatar, esUnSticker, clickedUrl } = contextMenu.data;
 
+            const serverScopeKey = String(server?.roomCode || server?.code || server?.id || "")
+              .trim()
+              .toUpperCase();
+            const singleImageAttachments = !esUnSticker && serverScopeKey
+              ? extractImageAttachmentsFromMessage(msg)
+              : [];
+
+            if (singleImageAttachments.length === 1) {
+              const targetImage = singleImageAttachments[0];
+              const handleSetFromThreadImage = async (field) => {
+                try {
+                  const diskPath = await resolveMessageImageLocalPath({
+                    imageAtt: targetImage,
+                    msg,
+                    isMyMessage,
+                  });
+                  if (!diskPath) {
+                    notificationManager.showToast(
+                      t("mediaPreview.imageNotDownloaded", "Descarga la imagen primero para usarla en tu perfil."),
+                      "",
+                      { type: "warning" }
+                    );
+                    return;
+                  }
+                  await applyServerProfileImageFromUrl({
+                    mediaUrl: getMediaUrl(diskPath),
+                    fileName: targetImage.name || "",
+                    server,
+                    roomCode: server?.roomCode,
+                    field,
+                    currentProfile: profile,
+                  });
+                  soundEngine.playCue("success");
+                  notificationManager.showToast(
+                    field === "avatar"
+                      ? t("mediaPreview.serverAvatarUpdated", "Imagen de perfil del servidor actualizada")
+                      : t("mediaPreview.serverBannerUpdated", "Banner del servidor actualizado"),
+                    server?.name || serverScopeKey,
+                    { type: "success" }
+                  );
+                } catch (err) {
+                  let errMsg = t("mediaPreview.updateServerProfileError", "No se pudo actualizar el perfil del servidor.");
+                  if (err?.message === "IMAGE_TOO_LARGE") {
+                    errMsg = t("mediaPreview.imageTooLarge", "La imagen no debe superar los 8 MB.");
+                  } else if (err?.message === "UNSUPPORTED_IMAGE") {
+                    errMsg = t("mediaPreview.unsupportedImage", "Formato de imagen no soportado.");
+                  }
+                  notificationManager.showToast(errMsg, "", { type: "error" });
+                }
+              };
+
+              menuItems.push({
+                label: t("mediaPreview.setAsMenuLabel", "Establecer como"),
+                submenuTitle: t("mediaPreview.serverProfileContextTitle", "Establecer como"),
+                submenu: [
+                  {
+                    label: t("mediaPreview.setAsServerAvatar", "Imagen de perfil"),
+                    icon: <MaterialIcon name="account_circle" size="sm" />,
+                    onClick: () => handleSetFromThreadImage("avatar"),
+                  },
+                  {
+                    label: t("mediaPreview.setAsServerBanner", "Banner"),
+                    icon: <MaterialIcon name="panorama" size="sm" />,
+                    onClick: () => handleSetFromThreadImage("banner"),
+                  },
+                ],
+              });
+              menuItems.push("SEPARATOR");
+            }
+
             if (esUnSticker) {
               try {
                 let parsedStk = JSON.parse(msg.text);
@@ -1048,15 +1126,15 @@ export default function ThreadSidePanel({
           }
 
           if (contextMenu.type === "input") {
-            menuItems.push({
-              label: t("contextMenu.pasteText", "Pegar texto"),
-              icon: <MaterialIcon name="content_paste" size="base" />,
-              onClick: async () => {
-                const text = await readTextFromClipboard();
-                if (text) setInput((prev) => prev + text);
-                tyrannyInputRef.current?.focus();
-              },
-            });
+            menuItems.push(
+              ...buildInputContextMenuItems({
+                t,
+                data: contextMenu.data,
+                input,
+                setInput,
+                inputRef: tyrannyInputRef,
+              }),
+            );
           }
 
           if (contextMenu.type === "quick-suggestion" && contextMenu.data) {
@@ -1190,6 +1268,9 @@ export default function ThreadSidePanel({
             formatBytes={formatBytes}
             filesList={previewMedia.filesList || []}
             currentIndex={previewMedia.currentIndex || 0}
+            server={server}
+            roomCode={server?.roomCode}
+            profile={profile}
             onNavigate={(newIdx) => {
               setPreviewMedia((prev) => {
                 const nextItem = prev.filesList?.[newIdx];

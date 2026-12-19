@@ -18,6 +18,9 @@ import MaterialIcon from "../icons/MaterialIcon";
 const ThreadSidePanel = lazy(
   () => import("../chat/subcomponents/ThreadSidePanel"),
 );
+const PinnedMessagesSidePanel = lazy(
+  () => import("../chat/subcomponents/PinnedMessagesSidePanel"),
+);
 const AiCopilotSidePanel = lazy(
   () => import("../chat/subcomponents/AiCopilotSidePanel"),
 );
@@ -140,6 +143,34 @@ export default function RoomView({
   }, [isAiCopilotLoaded, loadAiConfig]);
 
   const isCopilotActiveInRoom = Boolean(isAiCopilotOpen && aiConfig?.enabled);
+
+  const [showPinnedPanel, setShowPinnedPanel] = useState(false);
+  const [pinnedData, setPinnedData] = useState({ pinnedMessages: [], unpin: null });
+  const {
+    shouldRender: shouldRenderPinned,
+    isAnimatingOut: isPinnedClosing,
+  } = useAnimatedMount(showPinnedPanel, 160);
+  const handlePinnedChange = useCallback((data) => setPinnedData(data), []);
+  const aiCopilotOpenRef = useRef(false);
+  aiCopilotOpenRef.current = isAiCopilotOpen;
+  useEffect(() => {
+    const toggle = () => {
+      soundEngine.playNav("open");
+      setShowPinnedPanel((prev) => {
+        if (!prev) {
+          setActiveThreadMessage(null);
+          if (aiCopilotOpenRef.current) setAiCopilotOpen(false);
+        }
+        return !prev;
+      });
+    };
+    window.addEventListener("onicord:open-pinned-modal", toggle);
+    window.addEventListener("onicord:open-pinned", toggle);
+    return () => {
+      window.removeEventListener("onicord:open-pinned-modal", toggle);
+      window.removeEventListener("onicord:open-pinned", toggle);
+    };
+  }, [setAiCopilotOpen]);
   const {
     shouldRender: shouldRenderCopilot,
     isAnimatingOut: isCopilotClosing,
@@ -194,6 +225,7 @@ export default function RoomView({
     (msg) => {
       soundEngine.playNav("open");
       setAiCopilotOpen(false);
+      setShowPinnedPanel(false);
       activeThreadRef.current = msg;
       setThreadMessages(roomMessagesRef.current);
       setActiveThreadMessage(msg);
@@ -205,6 +237,7 @@ export default function RoomView({
     soundEngine.playNav(isAiCopilotOpen ? "close" : "open");
     if (!isAiCopilotOpen) {
       setActiveThreadMessage(null);
+      setShowPinnedPanel(false);
     }
     setAiCopilotOpen(!isAiCopilotOpen);
   }, [isAiCopilotOpen, setAiCopilotOpen]);
@@ -310,6 +343,7 @@ export default function RoomView({
       setActiveDmUser(null);
     }
     setActiveThreadMessage(null);
+    setShowPinnedPanel(false);
   }, [server.roomCode, textChannelId]);
 
   const handleSendThreadReply = useCallback(
@@ -2276,6 +2310,7 @@ export default function RoomView({
                   }
                   onOpenThread={handleOpenThread}
                   onMessagesUpdate={handleMessagesUpdate}
+                  onPinnedChange={handlePinnedChange}
                   onSelectChannel={selectTextChannel}
                   onToggleReactionReady={(fn) => {
                     toggleReactionRef.current = fn;
@@ -2533,6 +2568,46 @@ export default function RoomView({
                       displayedThreadMsg?.channelId || textChannelId,
                     )
                   }
+                />
+              </Suspense>
+            </div>
+          )}
+
+          {/* Pinned Messages Side Panel */}
+          {shouldRenderPinned && (
+            <div
+              onPointerDown={startResizeThread}
+              className={cn(
+                "onicord-resizer-handle cursor-col-resize shrink-0 z-10 transition-opacity duration-fast",
+                isPinnedClosing && "opacity-0 pointer-events-none",
+              )}
+            />
+          )}
+          {shouldRenderPinned && (
+            <div
+              style={{
+                width: `${threadWidth}px`,
+                minWidth: `${threadWidth}px`,
+                maxWidth: `${threadWidth}px`,
+              }}
+              className={cn(
+                "h-full shrink-0 flex flex-col relative overflow-hidden bg-onicord-base rounded-onicord-outer-p4 border border-onicord-island",
+                isPinnedClosing
+                  ? "onicord-animate-thread-out"
+                  : "onicord-animate-thread-in",
+              )}
+            >
+              <Suspense fallback={null}>
+                <PinnedMessagesSidePanel
+                  pinnedMessages={pinnedData.pinnedMessages}
+                  onUnpinMessage={(id) => pinnedData.unpin?.(id)}
+                  onClose={() => {
+                    soundEngine.playNav("close");
+                    setShowPinnedPanel(false);
+                  }}
+                  profile={profile}
+                  peers={sanitizedMembersList}
+                  server={server}
                 />
               </Suspense>
             </div>

@@ -52,7 +52,7 @@ export async function readTextFromClipboard() {
   if (window.electronAPI?.readClipboard) {
     try {
       const text = await window.electronAPI.readClipboard();
-      if (typeof text === "string") return text;
+      if (typeof text === "string" && text) return text;
     } catch (err) {
       console.warn("[Clipboard] Native Electron read failed, falling back:", err);
     }

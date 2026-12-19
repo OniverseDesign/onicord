@@ -199,11 +199,32 @@ class McpBridgeService {
         }
 
         const activeCode = global.roomManager?.roomCode || global.roomManager?.activeRoomCode || null;
+        const peerDetails = p2p?.peers
+          ? [...p2p.peers.entries()].map(([peerId, peer]) => ({
+              peerId,
+              userId: peer?.userId || null,
+              nickname: peer?.nickname || null,
+              status: peer?.status || "online",
+              protocolVersion: peer?.protocolVersion || 1,
+              isDirectTCP: Boolean(peer?.isDirectTCP),
+              sharedRooms: p2p.peerRooms?.get(peerId) ? [...p2p.peerRooms.get(peerId)] : [],
+            }))
+          : [];
+
         return {
           roomActive: Boolean(activeCode),
           roomCode: activeCode,
+          compatMode:
+            activeCode && typeof global.roomManager?.isRoomInLegacyCompatMode === "function"
+              ? global.roomManager.isRoomInLegacyCompatMode(activeCode)
+              : false,
+          v2EncryptionActive:
+            activeCode && typeof global.roomManager?.shouldUseV2RoomEncryption === "function"
+              ? global.roomManager.shouldUseV2RoomEncryption(activeCode)
+              : false,
           localProfile: p2p?.profile || null,
           connectedP2pPeers: p2p?.peers ? [...p2p.peers.keys()] : [],
+          peerDetails,
           voiceActive: rendererVoiceActive,
         };
       }

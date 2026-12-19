@@ -1,8 +1,15 @@
 import { useState, useRef, useEffect, useMemo } from "react";
-import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import MaterialIcon from "../../icons/MaterialIcon";
 import Tooltip from "../../ui/Tooltip";
+import ContextMenu from "../../ui/ContextMenu";
+import InlineCustomEmoji from "./InlineCustomEmoji";
+import { buildInputContextMenuItems } from "../../../lib/inputContextMenu";
+import {
+  CUSTOM_EMOJI_TOKEN_SOURCE,
+  parseCustomEmojiToken,
+  replaceShortcodesInText,
+} from "../../../lib/emojiData";
 import { useAiCopilotStore, AI_PROVIDER_PRESETS } from "../../../stores/useAiCopilotStore";
 import {
   isLocalEndpoint,
@@ -52,9 +59,12 @@ function getActiveMentionMatch(text, cursorPos) {
 
 function InlineFormattedText({ text }) {
   const parts = useMemo(() => {
-    const raw = String(text || "");
+    const raw = replaceShortcodesInText(String(text || ""));
     const tokens = [];
-    const regex = /(\*\*\*[^*\n]+\*\*\*|\*\*[^*\n]+\*\*|\*[^*\n]+\*|~~[^~\n]+~~|`[^`\n]+`)/g;
+    const regex = new RegExp(
+      `(${CUSTOM_EMOJI_TOKEN_SOURCE}|\\*\\*\\*[^*\\n]+\\*\\*\\*|\\*\\*[^*\\n]+\\*\\*|\\*[^*\\n]+\\*|~~[^~\\n]+~~|\`[^\`\\n]+\`)`,
+      "gi"
+    );
     let last = 0;
     let match;
     while ((match = regex.exec(raw)) !== null) {
@@ -62,7 +72,10 @@ function InlineFormattedText({ text }) {
         tokens.push({ type: "plain", value: raw.slice(last, match.index) });
       }
       const token = match[0];
-      if (token.startsWith("***") && token.endsWith("***") && token.length > 6) {
+      const customEmoji = parseCustomEmojiToken(token);
+      if (customEmoji) {
+        tokens.push({ type: "customEmoji", ...customEmoji });
+      } else if (token.startsWith("***") && token.endsWith("***") && token.length > 6) {
         tokens.push({ type: "bold_italic", value: token.slice(3, -3) });
       } else if (token.startsWith("**") && token.endsWith("**") && token.length > 4) {
         tokens.push({ type: "bold", value: token.slice(2, -2) });
@@ -86,6 +99,18 @@ function InlineFormattedText({ text }) {
   return (
     <>
       {parts.map((part, idx) => {
+        if (part.type === "customEmoji") {
+          return (
+            <InlineCustomEmoji
+              key={idx}
+              id={part.id}
+              shortcode={part.shortcode}
+              ext={part.ext}
+              animated={part.animated}
+              sizeClass="w-5 h-5 mx-0.5"
+            />
+          );
+        }
         if (part.type === "bold_italic") {
           return (
             <strong key={idx} className="font-semibold italic text-onicord-text">
@@ -441,15 +466,14 @@ export default function AiCopilotSidePanel({
   const { t } = useTranslation();
   const [inputText, setInputText] = useState("");
   const [openMenu, setOpenMenu] = useState(null); // "model" | "approval" | "mention" | "history" | null
-  const [activeFlyoutProviderId, setActiveFlyoutProviderId] = useState(null);
   const [modelMenuRect, setModelMenuRect] = useState(null);
+  const [textMenu, setTextMenu] = useState(null);
   const [mentionMatch, setMentionMatch] = useState(null);
   const listEndRef = useRef(null);
   const scrollContainerRef = useRef(null);
   const headerMenuRef = useRef(null);
   const composerRef = useRef(null);
   const modelTriggerRef = useRef(null);
-  const modelPortalRef = useRef(null);
   const textareaRef = useRef(null);
   const isNearBottomRef = useRef(true);
 
@@ -480,15 +504,12 @@ export default function AiCopilotSidePanel({
   const isLocal = isLocalEndpoint(config?.baseUrl);
 
   useEffect(() => {
-    if (openMenu !== "model") {
-      setActiveFlyoutProviderId(null);
-    }
-    if (!openMenu) return;
+    // ContextMenu manages its own outside-click and Escape handling
+    if (!openMenu || openMenu === "model") return;
     const handlePointerDown = (e) => {
       const inComposer = composerRef.current && composerRef.current.contains(e.target);
       const inHeader = headerMenuRef.current && headerMenuRef.current.contains(e.target);
-      const inModelPortal = modelPortalRef.current && modelPortalRef.current.contains(e.target);
-      if (!inComposer && !inHeader && !inModelPortal) {
+      if (!inComposer && !inHeader) {
         setOpenMenu(null);
       }
     };
@@ -716,7 +737,6 @@ export default function AiCopilotSidePanel({
           bottom: rect.bottom,
         });
       }
-      setActiveFlyoutProviderId(null);
       if (availableModels.length === 0 && !isLoadingModels) {
         fetchAvailableModels();
       }
@@ -724,10 +744,38 @@ export default function AiCopilotSidePanel({
     setOpenMenu(next);
   };
 
-  const activeFlyoutGroup = useMemo(
-    () => providerModelGroups.find((g) => g.providerId === activeFlyoutProviderId) || null,
-    [providerModelGroups, activeFlyoutProviderId]
-  );
+  const modelContextMenuItems = useMemo(() => {
+    return providerModelGroups.map((group) => {
+      const modelItems =
+        group.models.length === 0
+          ? [
+              {
+                label:
+                  isLoadingModels && group.isCurrent
+                    ? t("aiCopilot.loadingModels", "Cargando modelos...")
+                    : t("aiCopilot.noModelsFound", "Sin modelos detectados"),
+                disabled: true,
+                onClick: () => {},
+              },
+            ]
+          : group.models.map((modelId) => {
+              const selected = group.isCurrent && modelId === config?.model;
+              return {
+                label: modelId,
+                active: selected,
+                icon: selected ? <MaterialIcon name="check" size="sm" /> : null,
+                onClick: () => switchProviderModel(group.providerId, modelId),
+              };
+            });
+
+      return {
+        label: group.label,
+        active: group.isCurrent,
+        submenuTitle: group.label,
+        submenu: modelItems,
+      };
+    });
+  }, [providerModelGroups, config?.model, isLoadingModels, switchProviderModel, t]);
 
   const activeSessionId = activeSessionByScope?.[scopeKey] || null;
   const rawMessages = useMemo(
@@ -1265,6 +1313,16 @@ export default function AiCopilotSidePanel({
             value={inputText}
             onChange={handleTextChange}
             onKeyDown={handleKeyDown}
+            onContextMenu={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              setTextMenu({
+                x: e.clientX,
+                y: e.clientY,
+                start: e.currentTarget.selectionStart,
+                end: e.currentTarget.selectionEnd,
+              });
+            }}
             disabled={!isConfigured}
             placeholder={
               isConfigured
@@ -1273,6 +1331,24 @@ export default function AiCopilotSidePanel({
             }
             className="w-full min-h-[36px] max-h-32 bg-transparent text-sm leading-5 text-onicord-text placeholder:text-onicord-muted outline-none resize-none minimal-scrollbar disabled:opacity-50"
           />
+
+          {textMenu && (
+            <ContextMenu
+              x={textMenu.x}
+              y={textMenu.y}
+              zIndex="var(--z-popover, 50)"
+              title={t("contextMenu.editOptions", "Opciones de edición")}
+              items={buildInputContextMenuItems({
+                t,
+                data: { start: textMenu.start, end: textMenu.end },
+                input: inputText,
+                setInput: setInputText,
+                inputRef: textareaRef,
+                isTextarea: true,
+              })}
+              onClose={() => setTextMenu(null)}
+            />
+          )}
 
           <div className="flex items-center justify-between gap-1.5 pt-1">
             {/* Left controls: context toggle + @ trigger + model selector */}
@@ -1334,205 +1410,18 @@ export default function AiCopilotSidePanel({
                   <MaterialIcon name="expand_more" size={16} className="shrink-0 opacity-75" />
                 </button>
 
-                {openMenu === "model" &&
-                  modelMenuRect &&
-                  typeof document !== "undefined" &&
-                  createPortal(
-                    (() => {
-                      const mainWidth = 240;
-                      const subWidth = 256;
-                      const gap = 6;
-                      const mainLeft = Math.max(
-                        8,
-                        Math.min(modelMenuRect.left, window.innerWidth - mainWidth - 8)
-                      );
-                      const mainBottom = Math.max(
-                        8,
-                        window.innerHeight - modelMenuRect.top + 8
-                      );
-                      const subLeft =
-                        mainLeft - subWidth - gap >= 8
-                          ? mainLeft - subWidth - gap
-                          : Math.min(window.innerWidth - subWidth - 8, mainLeft + mainWidth + gap);
-
-                      return (
-                        <div ref={modelPortalRef}>
-                          <div
-                            style={{
-                              position: "fixed",
-                              bottom: `${mainBottom}px`,
-                              left: `${mainLeft}px`,
-                              width: `${mainWidth}px`,
-                            }}
-                            className="max-h-80 rounded-onicord-inner bg-onicord-base/95 backdrop-blur-onicord-popover border border-onicord-island shadow-2xl z-50 flex flex-col overflow-hidden onicord-animate-popup-in origin-bottom-left"
-                          >
-                            <div className="px-3 py-2 border-b border-onicord-border flex items-center justify-between gap-2 shrink-0">
-                              <span className="text-2xs font-bold uppercase tracking-wider text-onicord-muted">
-                                {t("aiCopilot.selectModel", "Modelo")}
-                              </span>
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  fetchAvailableModels(activeFlyoutProviderId || config?.provider)
-                                }
-                                disabled={isLoadingModels}
-                                className="w-6 h-6 rounded-full flex items-center justify-center text-onicord-muted hover:text-onicord-text hover:bg-onicord-hover transition-colors duration-fast cursor-pointer disabled:opacity-50"
-                                aria-label={t("aiCopilot.refreshModels", "Actualizar modelos")}
-                              >
-                                <MaterialIcon
-                                  name="refresh"
-                                  size={14}
-                                  className={isLoadingModels ? "animate-spin text-onicord-accent" : ""}
-                                />
-                              </button>
-                            </div>
-
-                            <div className="p-1.5 overflow-y-auto minimal-scrollbar space-y-0.5">
-                              {providerModelGroups.map((group) => {
-                                const isFlyoutOpen = activeFlyoutProviderId === group.providerId;
-                                return (
-                                  <button
-                                    key={group.providerId}
-                                    type="button"
-                                    onMouseEnter={() => setActiveFlyoutProviderId(group.providerId)}
-                                    onClick={() => setActiveFlyoutProviderId(group.providerId)}
-                                    className={`w-full px-2.5 py-2 rounded-lg text-left flex items-center justify-between gap-2 transition-colors duration-fast cursor-pointer ${
-                                      isFlyoutOpen
-                                        ? "bg-onicord-hover text-onicord-text"
-                                        : group.isCurrent
-                                          ? "bg-onicord-accent/15 text-onicord-accent"
-                                          : "text-onicord-text hover:bg-onicord-hover"
-                                    }`}
-                                  >
-                                    <div className="min-w-0 flex-1">
-                                      <div className="flex items-center gap-1.5 min-w-0">
-                                        <span
-                                          className={`text-xs truncate ${
-                                            group.isCurrent ? "font-semibold" : "font-medium"
-                                          }`}
-                                        >
-                                          {group.label}
-                                        </span>
-                                      </div>
-                                      {group.isCurrent && config?.model && (
-                                        <div className="text-2xs text-onicord-muted font-mono truncate mt-0.5">
-                                          {config.model}
-                                        </div>
-                                      )}
-                                    </div>
-
-                                    <div className="flex items-center gap-1 shrink-0">
-                                      {group.isCurrent && (
-                                        <MaterialIcon
-                                          name="check"
-                                          size={14}
-                                          className="text-onicord-accent"
-                                        />
-                                      )}
-                                      <MaterialIcon
-                                        name="chevron_right"
-                                        size={15}
-                                        className="text-onicord-muted"
-                                      />
-                                    </div>
-                                  </button>
-                                );
-                              })}
-                            </div>
-                          </div>
-
-                          {activeFlyoutGroup && (
-                            <div
-                              style={{
-                                position: "fixed",
-                                bottom: `${mainBottom}px`,
-                                left: `${subLeft}px`,
-                                width: `${subWidth}px`,
-                              }}
-                              className="max-h-80 rounded-onicord-inner bg-onicord-base/95 backdrop-blur-onicord-popover border border-onicord-island shadow-2xl z-50 flex flex-col overflow-hidden onicord-animate-popup-in"
-                            >
-                              <div className="px-3 py-2 border-b border-onicord-border flex items-center justify-between gap-2 shrink-0">
-                                <span className="text-2xs font-bold uppercase tracking-wider text-onicord-muted truncate">
-                                  {activeFlyoutGroup.label}
-                                </span>
-                                <button
-                                  type="button"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    fetchAvailableModels(activeFlyoutGroup.providerId);
-                                  }}
-                                  disabled={isLoadingModels}
-                                  className="w-6 h-6 rounded-full flex items-center justify-center text-onicord-muted hover:text-onicord-text hover:bg-onicord-hover transition-colors duration-fast cursor-pointer disabled:opacity-50 shrink-0"
-                                  aria-label={t(
-                                    "aiCopilot.refreshProviderModels",
-                                    "Actualizar modelos del proveedor"
-                                  )}
-                                >
-                                  <MaterialIcon
-                                    name="refresh"
-                                    size={14}
-                                    className={isLoadingModels ? "animate-spin text-onicord-accent" : ""}
-                                  />
-                                </button>
-                              </div>
-
-                              <div className="p-1.5 overflow-y-auto minimal-scrollbar space-y-0.5">
-                                {activeFlyoutGroup.models.length === 0 ? (
-                                  <div className="px-2.5 py-2 text-xs text-onicord-muted flex items-center gap-2">
-                                    {isLoadingModels && activeFlyoutGroup.isCurrent ? (
-                                      <>
-                                        <MaterialIcon
-                                          name="sync"
-                                          size={14}
-                                          className="animate-spin text-onicord-accent"
-                                        />
-                                        <span>
-                                          {t("aiCopilot.loadingModels", "Cargando modelos...")}
-                                        </span>
-                                      </>
-                                    ) : (
-                                      <span>
-                                        {t("aiCopilot.noModelsFound", "Sin modelos detectados")}
-                                      </span>
-                                    )}
-                                  </div>
-                                ) : (
-                                  activeFlyoutGroup.models.map((modelId) => {
-                                    const selected =
-                                      activeFlyoutGroup.isCurrent && modelId === config?.model;
-                                    return (
-                                      <button
-                                        key={`${activeFlyoutGroup.providerId}:${modelId}`}
-                                        type="button"
-                                        onClick={() => {
-                                          switchProviderModel(
-                                            activeFlyoutGroup.providerId,
-                                            modelId
-                                          );
-                                          setOpenMenu(null);
-                                        }}
-                                        className={`w-full px-2.5 py-1.5 rounded-lg text-left text-xs font-mono flex items-center justify-between gap-2 transition-colors duration-fast cursor-pointer ${
-                                          selected
-                                            ? "bg-onicord-accent/15 text-onicord-accent font-semibold"
-                                            : "text-onicord-text hover:bg-onicord-hover"
-                                        }`}
-                                      >
-                                        <span className="truncate">{modelId}</span>
-                                        {selected && (
-                                          <MaterialIcon name="check" size={14} className="shrink-0" />
-                                        )}
-                                      </button>
-                                    );
-                                  })
-                                )}
-                              </div>
-                            </div>
-                          )}
-                        </div>
-                      );
-                    })(),
-                    document.body
-                  )}
+                {openMenu === "model" && modelMenuRect && (
+                  <ContextMenu
+                    x={modelMenuRect.left}
+                    y={modelMenuRect.top}
+                    openUpward={true}
+                    zIndex="var(--z-popover, 50)"
+                    title={t("aiCopilot.selectModel", "Modelo")}
+                    items={modelContextMenuItems}
+                    className="w-60"
+                    onClose={() => setOpenMenu(null)}
+                  />
+                )}
               </div>
             </div>
 

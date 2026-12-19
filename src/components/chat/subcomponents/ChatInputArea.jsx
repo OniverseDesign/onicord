@@ -424,12 +424,20 @@ export default function ChatInputArea({
         onContextMenu={(e) => {
           e.preventDefault();
           e.stopPropagation();
+          let selData = {};
+          const inputEl = tyrannyInputRef.current;
+          if (inputEl && inputEl.contains(window.getSelection()?.anchorNode)) {
+            try {
+              const { start, end } = getSelectionCharacterOffsets(inputEl);
+              selData = { start, end };
+            } catch (_) {}
+          }
           setContextMenu({
             type: "input",
             x: e.clientX,
             y: e.clientY,
             title: t("contextMenu.editOptions"),
-            data: {},
+            data: selData,
           });
         }}
       >

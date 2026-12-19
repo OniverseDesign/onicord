@@ -3,9 +3,13 @@ import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import MaterialIcon from "../icons/MaterialIcon";
 import PdfViewer from "../viewers/PdfViewer";
+import ContextMenu from "../ui/ContextMenu";
 import { getMediaUrl } from "../../lib/media";
 import { cn } from "../../lib/cn";
 import { useInternalClose } from "../../hooks/useAnimatedMount";
+import { applyServerProfileImageFromUrl } from "../../lib/profileUtils";
+import { notificationManager } from "../../lib/notificationManager";
+import { soundEngine } from "../../lib/soundEngine";
 
 export default function MediaPreviewModal({
   isOpen,
@@ -20,11 +24,21 @@ export default function MediaPreviewModal({
   filesList = [],
   currentIndex = 0,
   onNavigate = null,
+  server = null,
+  roomCode = null,
+  profile = null,
+  onProfileChange = null,
 }) {
   const { t } = useTranslation();
   const { isClosing, triggerClose } = useInternalClose(onClose, 140);
   const [textContent, setTextContent] = useState(null);
   const [audioCover, setAudioCover] = useState(null);
+  const [contextMenu, setContextMenu] = useState(null);
+  const [isUpdatingProfile, setIsUpdatingProfile] = useState(false);
+
+  const serverScopeKey = String(server?.roomCode || server?.code || roomCode || server?.id || "")
+    .trim()
+    .toUpperCase();
 
   // If a filesList is provided, derive current active item from list
   const activeItem = filesList.length > 0 && filesList[currentIndex] ? filesList[currentIndex] : null;
@@ -40,6 +54,44 @@ export default function MediaPreviewModal({
   const isPdf = (activeItem?.type === "pdf") || ext === ".pdf";
 
   const formatMediaUrl = (pathStr) => getMediaUrl(pathStr);
+
+  useEffect(() => {
+    setContextMenu(null);
+  }, [isOpen, currentPath, currentIndex]);
+
+  const handleApplyServerImage = async (field) => {
+    if (isUpdatingProfile || !serverScopeKey || !currentPath) return;
+    setIsUpdatingProfile(true);
+    try {
+      const saved = await applyServerProfileImageFromUrl({
+        mediaUrl: formatMediaUrl(currentPath),
+        fileName: currentName,
+        server,
+        roomCode,
+        field,
+        currentProfile: profile,
+      });
+      soundEngine.playCue("success");
+      onProfileChange?.(saved);
+      notificationManager.showToast(
+        field === "avatar"
+          ? t("mediaPreview.serverAvatarUpdated", "Imagen de perfil del servidor actualizada")
+          : t("mediaPreview.serverBannerUpdated", "Banner del servidor actualizado"),
+        server?.name || serverScopeKey,
+        { type: "success" }
+      );
+    } catch (err) {
+      let msg = t("mediaPreview.updateServerProfileError", "No se pudo actualizar el perfil del servidor.");
+      if (err?.message === "IMAGE_TOO_LARGE") {
+        msg = t("mediaPreview.imageTooLarge", "La imagen no debe superar los 8 MB.");
+      } else if (err?.message === "UNSUPPORTED_IMAGE") {
+        msg = t("mediaPreview.unsupportedImage", "Formato de imagen no soportado.");
+      }
+      notificationManager.showToast(msg, "", { type: "error" });
+    } finally {
+      setIsUpdatingProfile(false);
+    }
+  };
 
   useEffect(() => {
     let isMounted = true;
@@ -92,7 +144,13 @@ export default function MediaPreviewModal({
         "onicord-modal-backdrop fixed inset-0 !z-modal-nested select-none pointer-events-auto bg-onicord-mantle/90 backdrop-blur-onicord-popover flex items-center justify-center p-4",
         isClosing && "onicord-animate-backdrop-out"
       )}
-      onClick={triggerClose}
+      onClick={() => {
+        if (contextMenu) {
+          setContextMenu(null);
+          return;
+        }
+        triggerClose();
+      }}
     >
       {/* Top right close button */}
       <button
@@ -160,6 +218,12 @@ export default function MediaPreviewModal({
               src={formatMediaUrl(currentPath)}
               alt={currentName}
               className="max-w-full max-h-[calc(90vh-110px)] w-auto h-auto object-contain rounded shadow-lg select-text"
+              onContextMenu={(e) => {
+                if (!serverScopeKey) return;
+                e.preventDefault();
+                e.stopPropagation();
+                setContextMenu({ x: e.clientX, y: e.clientY });
+              }}
             />
           )}
 
@@ -227,6 +291,30 @@ export default function MediaPreviewModal({
           </button>
         </div>
       </div>
+
+      {contextMenu && serverScopeKey && (
+        <ContextMenu
+          x={contextMenu.x}
+          y={contextMenu.y}
+          zIndex="var(--z-overlay-top, 100)"
+          title={t("mediaPreview.serverProfileContextTitle", "Establecer como")}
+          items={[
+            {
+              label: t("mediaPreview.setAsServerAvatar", "Imagen de perfil"),
+              icon: <MaterialIcon name="account_circle" size="sm" />,
+              disabled: isUpdatingProfile,
+              onClick: () => handleApplyServerImage("avatar"),
+            },
+            {
+              label: t("mediaPreview.setAsServerBanner", "Banner"),
+              icon: <MaterialIcon name="panorama" size="sm" />,
+              disabled: isUpdatingProfile,
+              onClick: () => handleApplyServerImage("banner"),
+            },
+          ]}
+          onClose={() => setContextMenu(null)}
+        />
+      )}
     </div>,
     document.body
   );

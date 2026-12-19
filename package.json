@@ -1,6 +1,6 @@
 {
   "name": "onicord",
-  "version": "0.4.8",
+  "version": "0.4.9",
   "description": "Onicord",
   "main": "electron/main.cjs",
   "type": "module",

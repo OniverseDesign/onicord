@@ -7,6 +7,7 @@ import Select from "../ui/Select";
 import { updateAppBadge } from "../../lib/badgeIconGenerator";
 import { resetV2All } from "../../lib/bento-v2/layoutStorage";
 import { triggerSupportToast, resetSupportPromptState } from "../../lib/supportPrompt";
+import { setUpdateDownloaded, clearUpdateDownloaded } from "../../lib/updateState";
 
 export default function DevSandboxTab({ profile, onProfileChange, servers = [], activeServerId = null }) {
   const { t } = useTranslation();
@@ -530,6 +531,39 @@ export default function DevSandboxTab({ profile, onProfileChange, servers = [], 
           >
             <MaterialIcon name="restart_alt" size={15} />
             <span>Reiniciar estado de donación</span>
+          </button>
+        </div>
+      </div>
+
+      {/* CARD 10: UPDATE DOWNLOADED INDICATOR */}
+      <div className="onicord-settings-card">
+        <h3 className="onicord-settings-section-title">
+          <span>Actualización descargada</span>
+        </h3>
+        <p className="onicord-settings-row-desc -mt-2">
+          Simula una actualización descargada: muestra el toast y el indicador en el botón de configuraciones de la barra de servidores.
+        </p>
+
+        <div className="flex flex-wrap items-center gap-2 pt-2">
+          <button
+            type="button"
+            onClick={() => {
+              setUpdateDownloaded("9.9.9-test");
+              notificationManager.notifyUpdateDownloaded("9.9.9-test");
+            }}
+            className="px-3.5 py-1.5 rounded-xl bg-onicord-accent/20 hover:bg-onicord-accent/30 text-onicord-accent border border-onicord-accent/50 text-xs font-bold cursor-pointer flex items-center gap-1.5 transition-all active:scale-95"
+          >
+            <MaterialIcon name="system_update_alt" size={15} />
+            <span>Simular actualización descargada</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={clearUpdateDownloaded}
+            className="px-3.5 py-1.5 rounded-xl bg-onicord-base hover:bg-onicord-hover text-onicord-text border border-onicord-border-strong text-xs font-bold cursor-pointer flex items-center gap-1.5 transition-all active:scale-95"
+          >
+            <MaterialIcon name="restart_alt" size={15} />
+            <span>Quitar indicador</span>
           </button>
         </div>
       </div>

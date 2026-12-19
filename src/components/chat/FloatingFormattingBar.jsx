@@ -2,10 +2,8 @@ import React, { memo, useRef, useLayoutEffect, useState } from "react";
 import { createPortal } from "react-dom";
 
 const FloatingFormattingBar = memo(({ selection, applyFormatting, t }) => {
-  if (!selection) return null;
-
   const barRef = useRef(null);
-  const targetX = selection.x ?? selection.left;
+  const targetX = selection?.x ?? selection?.left;
   const [adjustedX, setAdjustedX] = useState(targetX);
 
   useLayoutEffect(() => {
@@ -30,7 +28,9 @@ const FloatingFormattingBar = memo(({ selection, applyFormatting, t }) => {
     }
 
     setAdjustedX(clampedX);
-  }, [selection.x, selection.left, selection.containerBounds]);
+  }, [selection?.x, selection?.left, selection?.containerBounds]);
+
+  if (!selection) return null;
 
   const y = selection.y ?? selection.top;
   const placement = selection.placement || "top";

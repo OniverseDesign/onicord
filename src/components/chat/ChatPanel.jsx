@@ -1,7 +1,6 @@
 import { useState, useEffect, useRef, useCallback, useMemo, lazy, Suspense } from "react";
 import { useTranslation } from "react-i18next";
 const DeleteMessageModal = lazy(() => import("../modals/DeleteMessageModal"));
-const PinnedMessagesModal = lazy(() => import("../modals/PinnedMessagesModal"));
 import MaterialIcon from "../icons/MaterialIcon";
 import ContextMenu from "../ui/ContextMenu";
 import ConfirmDialogModal from "../modals/ConfirmDialogModal";
@@ -15,6 +14,12 @@ const MediaPreviewModal = lazy(() => import("../modals/MediaPreviewModal"));
 import { notificationManager } from "../../lib/notificationManager";
 import { soundEngine } from "../../lib/soundEngine";
 import { triggerServerFlameInteraction } from "../../lib/flameService";
+import { getMediaUrl } from "../../lib/media";
+import {
+  extractImageAttachmentsFromMessage,
+  resolveMessageImageLocalPath,
+  applyServerProfileImageFromUrl,
+} from "../../lib/profileUtils";
 
 import { useChatMessages, normalizeChatMessage } from "../../hooks/useChatMessages";
 import { useChatScroll } from "../../hooks/useChatScroll";
@@ -24,6 +29,7 @@ import ChatInputArea from "./subcomponents/ChatInputArea";
 import { useVoiceChannelInfo } from "../../context/VoiceContext";
 import { useChatComposer } from "./composer/useChatComposer";
 import { useQuickSuggestions } from "./composer/useQuickSuggestions";
+import { buildInputContextMenuItems } from "../../lib/inputContextMenu";
 import { replaceShortcodesInText } from "../../lib/emojiData";
 import { useAiCopilotStore } from "../../stores/useAiCopilotStore";
 import {
@@ -54,6 +60,7 @@ export default function ChatPanel({
   onSelectTag = () => {},
   onOpenThread,
   onMessagesUpdate,
+  onPinnedChange,
   onSelectChannel,
   onToggleReactionReady,
   isForum: isForumProp,
@@ -374,22 +381,11 @@ export default function ChatPanel({
   const [editInputText, setEditInputText] = useState("");
   const [forwardModalMsg, setForwardModalMsg] = useState(null);
   const [contextMenu, setContextMenu] = useState(null);
-  const [showPinnedModal, setShowPinnedModal] = useState(false);
 
   const emojiButtonRef = useRef(null);
   const stickerButtonRef = useRef(null);
   const focusTimeoutRef = useRef(null);
   const lastSentTypingRef = useRef(0);
-
-  useEffect(() => {
-    const handleOpenPinned = () => setShowPinnedModal(true);
-    window.addEventListener("onicord:open-pinned-modal", handleOpenPinned);
-    window.addEventListener("onicord:open-pinned", handleOpenPinned);
-    return () => {
-      window.removeEventListener("onicord:open-pinned-modal", handleOpenPinned);
-      window.removeEventListener("onicord:open-pinned", handleOpenPinned);
-    };
-  }, []);
 
   useEffect(() => {
     if ((visibleSuggestions.length > 0 || replyTarget) && isAtBottomRef.current) {
@@ -1303,10 +1299,29 @@ export default function ChatPanel({
         onSelectChannel?.(targetChannelId);
         setTimeout(performScroll, 250);
       } else {
+        const fullIdx = mainStreamMessages.findIndex(
+          (m) => (m.id && m.id === targetMsgId) || (m.clientTempId && m.clientTempId === targetMsgId)
+        );
+        if (fullIdx !== -1) {
+          const needed = isForum
+            ? fullIdx + 10
+            : mainStreamMessages.length - fullIdx + 10;
+          if (needed > visibleCount) {
+            setVisibleCount(needed);
+            setTimeout(() => {
+              window.dispatchEvent(
+                new CustomEvent("onicord:jump-to-message", {
+                  detail: { messageId: targetMsgId },
+                })
+              );
+            }, 100);
+            return;
+          }
+        }
         performScroll();
       }
     },
-    [channelId, onSelectChannel]
+    [channelId, onSelectChannel, mainStreamMessages, visibleCount, isForum]
   );
 
   const handleTogglePinMessage = useCallback(
@@ -1326,6 +1341,14 @@ export default function ChatPanel({
     },
     [roomCode, channelId, setPinnedMsgIds]
   );
+
+  useEffect(() => {
+    if (!onPinnedChange) return;
+    onPinnedChange({
+      pinnedMessages: messages.filter((m) => pinnedMsgIds.includes(m.id)),
+      unpin: handleTogglePinMessage,
+    });
+  }, [messages, pinnedMsgIds, handleTogglePinMessage, onPinnedChange]);
 
   const hasSendMessages =
     checkPermission(server, profile?.id, "send_messages") &&
@@ -1563,20 +1586,6 @@ export default function ChatPanel({
         setContextMenu={setContextMenu}
       />
 
-      {showPinnedModal && (
-        <Suspense fallback={null}>
-          <PinnedMessagesModal
-            isOpen={showPinnedModal}
-            onClose={() => setShowPinnedModal(false)}
-            pinnedMessages={messages.filter((m) => pinnedMsgIds.includes(m.id))}
-            onUnpinMessage={handleTogglePinMessage}
-            profile={profile}
-            peers={peers}
-            server={server}
-          />
-        </Suspense>
-      )}
-
       {messageToDelete && (
         <Suspense fallback={null}>
           <DeleteMessageModal
@@ -1725,6 +1734,78 @@ export default function ChatPanel({
                   e,
                 );
               }
+            }
+
+            const serverScopeKey = String(server?.roomCode || server?.code || roomCode || server?.id || "")
+              .trim()
+              .toUpperCase();
+            const singleImageAttachments = !esUnSticker && serverScopeKey
+              ? extractImageAttachmentsFromMessage(msg)
+              : [];
+
+            if (singleImageAttachments.length === 1) {
+              const targetImage = singleImageAttachments[0];
+              const handleSetFromChatImage = async (field) => {
+                try {
+                  const diskPath = await resolveMessageImageLocalPath({
+                    imageAtt: targetImage,
+                    msg,
+                    isMyMessage,
+                    fileProgress,
+                  });
+                  if (!diskPath) {
+                    notificationManager.showToast(
+                      t("mediaPreview.imageNotDownloaded", "Descarga la imagen primero para usarla en tu perfil."),
+                      "",
+                      { type: "warning" }
+                    );
+                    return;
+                  }
+                  const saved = await applyServerProfileImageFromUrl({
+                    mediaUrl: getMediaUrl(diskPath),
+                    fileName: targetImage.name || "",
+                    server,
+                    roomCode,
+                    field,
+                    currentProfile: profile,
+                  });
+                  soundEngine.playCue("success");
+                  onProfileChange?.(saved);
+                  notificationManager.showToast(
+                    field === "avatar"
+                      ? t("mediaPreview.serverAvatarUpdated", "Imagen de perfil del servidor actualizada")
+                      : t("mediaPreview.serverBannerUpdated", "Banner del servidor actualizado"),
+                    server?.name || serverScopeKey,
+                    { type: "success" }
+                  );
+                } catch (err) {
+                  let errMsg = t("mediaPreview.updateServerProfileError", "No se pudo actualizar el perfil del servidor.");
+                  if (err?.message === "IMAGE_TOO_LARGE") {
+                    errMsg = t("mediaPreview.imageTooLarge", "La imagen no debe superar los 8 MB.");
+                  } else if (err?.message === "UNSUPPORTED_IMAGE") {
+                    errMsg = t("mediaPreview.unsupportedImage", "Formato de imagen no soportado.");
+                  }
+                  notificationManager.showToast(errMsg, "", { type: "error" });
+                }
+              };
+
+              menuItems.push({
+                label: t("mediaPreview.setAsMenuLabel", "Establecer como"),
+                submenuTitle: t("mediaPreview.serverProfileContextTitle", "Establecer como"),
+                submenu: [
+                  {
+                    label: t("mediaPreview.setAsServerAvatar", "Imagen de perfil"),
+                    icon: <MaterialIcon name="account_circle" size="sm" />,
+                    onClick: () => handleSetFromChatImage("avatar"),
+                  },
+                  {
+                    label: t("mediaPreview.setAsServerBanner", "Banner"),
+                    icon: <MaterialIcon name="panorama" size="sm" />,
+                    onClick: () => handleSetFromChatImage("banner"),
+                  },
+                ],
+              });
+              menuItems.push("SEPARATOR");
             }
 
             if (clickedUrl && !esUnSticker) {
@@ -1890,15 +1971,15 @@ export default function ChatPanel({
           }
 
           if (contextMenu.type === "input") {
-            menuItems.push({
-              label: "Pegar texto",
-              icon: <MaterialIcon name="content_paste" size="base" />,
-              onClick: async () => {
-                const text = await readTextFromClipboard();
-                if (text) setInput((prev) => prev + text);
-                tyrannyInputRef.current?.focus();
-              },
-            });
+            menuItems.push(
+              ...buildInputContextMenuItems({
+                t,
+                data: contextMenu.data,
+                input,
+                setInput,
+                inputRef: tyrannyInputRef,
+              }),
+            );
           }
 
           if (contextMenu.type === "quick-suggestion" && contextMenu.data) {
@@ -2000,6 +2081,10 @@ export default function ChatPanel({
             formatBytes={formatBytes}
             filesList={previewMedia.filesList || []}
             currentIndex={previewMedia.currentIndex || 0}
+            server={server}
+            roomCode={roomCode}
+            profile={profile}
+            onProfileChange={onProfileChange}
             onNavigate={(newIdx) => {
               setPreviewMedia((prev) => {
                 const nextItem = prev.filesList?.[newIdx];

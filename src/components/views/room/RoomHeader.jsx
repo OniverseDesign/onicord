@@ -148,22 +148,22 @@ export default function RoomHeader({
         {isSearchFocused && !inputValue && (
           <div
             onMouseDown={(e) => e.preventDefault()}
-            className="absolute top-full left-0 right-0 mt-2 p-3 bg-onicord-base/95 backdrop-blur-onicord-popover rounded-2xl border border-onicord-island shadow-2xl z-50 onicord-animate-popup-in origin-top"
+            className="absolute top-full left-0 right-0 mt-2 p-1.5 bg-onicord-mantle rounded-onicord-inner border border-onicord-island z-50 onicord-animate-popup-in origin-top select-none"
           >
-            <div className="text-2xs font-semibold text-onicord-muted uppercase tracking-wider px-2 mb-2">
+            <div className="onicord-context-menu-title">
               {t("chat.searchFilterOptions", "Filtros de búsqueda disponibles")}
             </div>
-            <div className="grid grid-cols-2 gap-1.5 text-xs">
+            <div className="grid grid-cols-2 gap-0.5 text-xs">
               <button
                 type="button"
                 onClick={() => {
                   setInputValue("from:");
                   searchInputRef.current?.focus();
                 }}
-                className="flex items-center gap-2 p-2 rounded-xl hover:bg-onicord-hover transition-colors text-left group cursor-pointer"
+                className="onicord-context-menu-item onicord-context-menu-item-default justify-start gap-2 group"
               >
-                <code className="text-onicord-accent font-semibold bg-onicord-accent/10 px-1.5 py-0.5 rounded text-xs">from:</code>
-                <span className="text-onicord-text text-xs group-hover:text-onicord-accent truncate">{t("chat.searchFilterFrom", "Filtrar por autor o apodo")}</span>
+                <code className="text-onicord-accent group-hover:text-onicord-on-accent font-semibold bg-onicord-accent/10 group-hover:bg-onicord-on-accent/15 px-1.5 py-0.5 rounded text-xs">from:</code>
+                <span className="text-xs truncate">{t("chat.searchFilterFrom", "Filtrar por autor o apodo")}</span>
               </button>
 
               <button
@@ -172,10 +172,10 @@ export default function RoomHeader({
                   setInputValue("has:image ");
                   searchInputRef.current?.focus();
                 }}
-                className="flex items-center gap-2 p-2 rounded-xl hover:bg-onicord-hover transition-colors text-left group cursor-pointer"
+                className="onicord-context-menu-item onicord-context-menu-item-default justify-start gap-2 group"
               >
-                <code className="text-onicord-accent font-semibold bg-onicord-accent/10 px-1.5 py-0.5 rounded text-xs">has:image</code>
-                <span className="text-onicord-text text-xs group-hover:text-onicord-accent truncate">{t("chat.searchFilterImage", "Solo fotos e imágenes")}</span>
+                <code className="text-onicord-accent group-hover:text-onicord-on-accent font-semibold bg-onicord-accent/10 group-hover:bg-onicord-on-accent/15 px-1.5 py-0.5 rounded text-xs">has:image</code>
+                <span className="text-xs truncate">{t("chat.searchFilterImage", "Solo fotos e imágenes")}</span>
               </button>
 
               <button
@@ -184,10 +184,10 @@ export default function RoomHeader({
                   setInputValue("has:file ");
                   searchInputRef.current?.focus();
                 }}
-                className="flex items-center gap-2 p-2 rounded-xl hover:bg-onicord-hover transition-colors text-left group cursor-pointer"
+                className="onicord-context-menu-item onicord-context-menu-item-default justify-start gap-2 group"
               >
-                <code className="text-onicord-accent font-semibold bg-onicord-accent/10 px-1.5 py-0.5 rounded text-xs">has:file</code>
-                <span className="text-onicord-text text-xs group-hover:text-onicord-accent truncate">{t("chat.searchFilterFile", "Archivos y documentos")}</span>
+                <code className="text-onicord-accent group-hover:text-onicord-on-accent font-semibold bg-onicord-accent/10 group-hover:bg-onicord-on-accent/15 px-1.5 py-0.5 rounded text-xs">has:file</code>
+                <span className="text-xs truncate">{t("chat.searchFilterFile", "Archivos y documentos")}</span>
               </button>
 
               <button
@@ -196,10 +196,10 @@ export default function RoomHeader({
                   setInputValue("has:link ");
                   searchInputRef.current?.focus();
                 }}
-                className="flex items-center gap-2 p-2 rounded-xl hover:bg-onicord-hover transition-colors text-left group cursor-pointer"
+                className="onicord-context-menu-item onicord-context-menu-item-default justify-start gap-2 group"
               >
-                <code className="text-onicord-accent font-semibold bg-onicord-accent/10 px-1.5 py-0.5 rounded text-xs">has:link</code>
-                <span className="text-onicord-text text-xs group-hover:text-onicord-accent truncate">{t("chat.searchFilterLink", "Mensajes con enlaces web")}</span>
+                <code className="text-onicord-accent group-hover:text-onicord-on-accent font-semibold bg-onicord-accent/10 group-hover:bg-onicord-on-accent/15 px-1.5 py-0.5 rounded text-xs">has:link</code>
+                <span className="text-xs truncate">{t("chat.searchFilterLink", "Mensajes con enlaces web")}</span>
               </button>
 
               <button
@@ -208,10 +208,10 @@ export default function RoomHeader({
                   setInputValue("in:");
                   searchInputRef.current?.focus();
                 }}
-                className="flex items-center gap-2 p-2 rounded-xl hover:bg-onicord-hover transition-colors text-left group cursor-pointer"
+                className="onicord-context-menu-item onicord-context-menu-item-default justify-start gap-2 group"
               >
-                <code className="text-onicord-accent font-semibold bg-onicord-accent/10 px-1.5 py-0.5 rounded text-xs">in:</code>
-                <span className="text-onicord-text text-xs group-hover:text-onicord-accent truncate">{t("chat.searchFilterIn", "Buscar en canal específico")}</span>
+                <code className="text-onicord-accent group-hover:text-onicord-on-accent font-semibold bg-onicord-accent/10 group-hover:bg-onicord-on-accent/15 px-1.5 py-0.5 rounded text-xs">in:</code>
+                <span className="text-xs truncate">{t("chat.searchFilterIn", "Buscar en canal específico")}</span>
               </button>
 
               <button
@@ -220,10 +220,10 @@ export default function RoomHeader({
                   setInputValue('""');
                   searchInputRef.current?.focus();
                 }}
-                className="flex items-center gap-2 p-2 rounded-xl hover:bg-onicord-hover transition-colors text-left group cursor-pointer"
+                className="onicord-context-menu-item onicord-context-menu-item-default justify-start gap-2 group"
               >
-                <code className="text-onicord-accent font-semibold bg-onicord-accent/10 px-1.5 py-0.5 rounded text-xs">&quot;frase&quot;</code>
-                <span className="text-onicord-text text-xs group-hover:text-onicord-accent truncate">{t("chat.searchFilterPhrase", "Coincidencia exacta")}</span>
+                <code className="text-onicord-accent group-hover:text-onicord-on-accent font-semibold bg-onicord-accent/10 group-hover:bg-onicord-on-accent/15 px-1.5 py-0.5 rounded text-xs">&quot;frase&quot;</code>
+                <span className="text-xs truncate">{t("chat.searchFilterPhrase", "Coincidencia exacta")}</span>
               </button>
             </div>
           </div>

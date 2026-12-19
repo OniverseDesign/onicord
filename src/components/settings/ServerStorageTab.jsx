@@ -324,6 +324,7 @@ export default function ServerStorageTab({ server }) {
           currentIndex={previewIndex}
           onNavigate={(idx) => setPreviewIndex(idx)}
           formatBytes={formatBytes}
+          server={server}
         />
       )}
     </div>
