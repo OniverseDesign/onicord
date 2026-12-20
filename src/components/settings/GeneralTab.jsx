@@ -6,7 +6,7 @@ import { SUPPORTED_LANGUAGES } from "../../i18n/languages";
 import Select from "../ui/Select";
 import SegmentedControl from "../ui/SegmentedControl";
 import MaterialIcon from "../icons/MaterialIcon";
-import { useStreamerMode } from "../../context/StreamerModeContext";
+import { useStreamerModeStore } from "../../stores/useStreamerModeStore";
 
 const STORAGE_LINE_HEIGHT_KEY = "onicord_chat_line_height";
 
@@ -36,14 +36,12 @@ export default function GeneralTab({ general, setGeneral }) {
   const [suggestionsReindexing, setSuggestionsReindexing] = useState(false);
   const [suggestionsReindexed, setSuggestionsReindexed] = useState(false);
 
-  const {
-    isStreamerMode,
-    detectedApp,
-    autoEnabled,
-    manualActive,
-    setAutoEnabled,
-    toggleManual,
-  } = useStreamerMode();
+  const isStreamerMode = useStreamerModeStore((s) => s.isStreamerMode);
+  const detectedApp = useStreamerModeStore((s) => s.detectedApp);
+  const autoEnabled = useStreamerModeStore((s) => s.autoEnabled);
+  const manualActive = useStreamerModeStore((s) => s.manualActive);
+  const setAutoEnabled = useStreamerModeStore((s) => s.setAutoEnabled);
+  const toggleManual = useStreamerModeStore((s) => s.toggleManual);
 
   const [sfxLevel, setSfxLevel] = useState(() => {
     if (general?.sfxLevel !== undefined) return Number(general.sfxLevel);

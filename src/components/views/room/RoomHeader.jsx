@@ -92,16 +92,16 @@ export default function RoomHeader({
               )}
               <Tooltip
                 content={
-                  activeTextChannel?.name === "general"
-                    ? t("serverSettings.channels.defaultTextChannelName", "general")
-                    : activeTextChannel?.name || "general"
+                  activeTextChannel?.name === "general" || activeTextChannel?.name === "General"
+                    ? t("serverSettings.channels.defaultTextChannelName", "General")
+                    : activeTextChannel?.name || "General"
                 }
                 side="bottom"
               >
                 <h2 className="text-base font-semibold text-onicord-text truncate max-w-[200px] sm:max-w-[320px] md:max-w-[450px]">
-                  {activeTextChannel?.name === "general"
-                    ? t("serverSettings.channels.defaultTextChannelName", "general")
-                    : activeTextChannel?.name || "general"}
+                  {activeTextChannel?.name === "general" || activeTextChannel?.name === "General"
+                    ? t("serverSettings.channels.defaultTextChannelName", "General")
+                    : activeTextChannel?.name || "General"}
                 </h2>
               </Tooltip>
             </>

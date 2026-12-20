@@ -37,8 +37,10 @@ export function useVoiceAfkTracker({ server, channelId, voice, onMoveToAfk }) {
   const timeoutSec = Math.max(30, Number(afkSettings?.timeout) || 300);
 
   useEffect(() => {
-    // Only track if connected to voice, an AFK channel is designated, and current channel is NOT already the AFK channel
-    if (!voice.inVoice || !channelId || !afkChannelId || channelId === afkChannelId) {
+    // Only track if connected to voice, an AFK channel is designated,
+    // current channel is NOT already the AFK channel, and NOT in an ephemeral follow channel
+    const isFollowChannel = typeof channelId === "string" && channelId.startsWith("follow:");
+    if (!voice.inVoice || !channelId || !afkChannelId || channelId === afkChannelId || isFollowChannel) {
       hasWarnedRef.current = false;
       return;
     }

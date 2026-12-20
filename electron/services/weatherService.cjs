@@ -1,15 +1,4 @@
 class WeatherService {
-  async search(cityName) {
-    try {
-      const res = await fetch(
-        `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(cityName)}&count=5&language=es&format=json`
-      );
-      return await res.json();
-    } catch (err) {
-      return null;
-    }
-  }
-
   async searchCities(currentName) {
     try {
       const res = await fetch(

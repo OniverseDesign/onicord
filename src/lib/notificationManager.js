@@ -132,6 +132,7 @@ class NotificationManager {
           senderName: finalSenderName,
           icon: options?.icon || null,
           buttons: Array.isArray(options?.buttons) ? options.buttons : null,
+          persistent: Boolean(options?.persistent),
           onDismiss: typeof options?.onDismiss === "function" ? options.onDismiss : null,
         },
       }),

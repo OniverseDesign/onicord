@@ -572,10 +572,10 @@
       "makePrivate": "Hacer canal privado",
       "defaultCategoryName": "Categoría",
       "defaultVoiceChannelName": "Sala de voz",
-      "defaultTextChannelName": "general",
-      "defaultForumChannelName": "foro",
+      "defaultTextChannelName": "General",
+      "defaultForumChannelName": "Foro",
       "addForumChannel": "Añadir canal de foro",
-      "defaultWhiteboardChannelName": "pizarra",
+      "defaultWhiteboardChannelName": "Pizarra",
       "addWhiteboardChannel": "Añadir canal de pizarra",
       "whiteboard": "Pizarra",
       "dragHelp": "Organiza y arrastra tus canales de texto y voz. Administra permisos de privacidad por rol.",
@@ -1199,6 +1199,16 @@
     "afkMuteLockedDesc": "En el canal AFK solo se puede estar silenciado.",
     "movedTitle": "Canal de voz",
     "movedByAdmin": "Fuiste movido a #{{channel}} por {{admin}}.",
+    "followChannelName": "Esquina privada",
+    "followExitTooltip": "Salir y volver al canal anterior",
+    "followMeIncoming": "{{name}} te invita a seguirlo",
+    "followMeIncomingDesc": "Irán a una Esquina privada invisible. Al salir volverás automáticamente a tu canal anterior.",
+    "followInviteSentTitle": "Invitación enviada",
+    "followInviteSentDesc": "Invitaste a {{name}} a seguirte.",
+    "followRejectedTitle": "Invitación rechazada",
+    "followRejectedDesc": "{{name}} rechazó tu invitación.",
+    "followEndedTitle": "Esquina privada finalizada",
+    "followEndedDesc": "Volviste automáticamente a tu canal de voz anterior.",
     "watchAllStreams": "Ver todas las transmisiones en pantalla dividida ({{count}})",
     "multiStreamTitle": "Transmisiones del canal ({{count}})",
     "clickToListenStream": "Haz clic para escuchar esta transmisión",
@@ -2630,5 +2640,16 @@
     "unsupportedImage": "Formato de imagen no soportado.",
     "imageNotDownloaded": "Descarga la imagen primero para usarla en tu perfil.",
     "updateServerProfileError": "No se pudo actualizar el perfil."
+  },
+  "automod": {
+    "domainPlaceholder": "ejemplo.com",
+    "reasons": {
+      "forbiddenWords": "Palabra prohibida detectada",
+      "spam": "Demasiados mensajes en poco tiempo (spam)",
+      "duplicateSpam": "Mensajes repetidos detectados",
+      "links": "Enlace no permitido",
+      "mentions": "Exceso de menciones ({{count}}/{{max}})",
+      "caps": "Exceso de mayúsculas"
+    }
   }
 }

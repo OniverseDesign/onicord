@@ -31,7 +31,7 @@ Ensure dependencies inside `mcp-server/` are installed (`npm install` inside `mc
 | **`onicord_request_peer_logs`** | Remotely fetch OniDiag logs from another P2P peer over the encrypted mesh. | `target` (required), `user` |
 | **`onicord_clear_logs`** | Clear the in-memory OniDiag log buffer for clean test runs. | `user` |
 | **`onicord_get_webrtc_stats`** | Query live P2P WebRTC connection metrics (RX/TX bitrates, audio packets, transceivers). | `user`, `port` |
-| **`onicord_get_app_state`** | Inspect global application state (active P2P room, local user, connected peers, voice channel, media status). | `user`, `port` |
+| **`onicord_get_app_state`** | Inspect global application state (active P2P room, `compatMode` & `v2EncryptionActive` status, local profile, connected peers with `peerDetails` — `protocolVersion`, `isDirectTCP`, `sharedRooms` — and voice activity). | `user`, `port` |
 | **`onicord_trigger_action`** | Dispatch registered shortcuts and app actions (`toggle_mute`, `toggle_deafen`, `toggle_stream`, `disconnect_voice`, `switch_server_next`, `open_settings`). | `action` (required), `shortcut`, `user` |
 | **`onicord_send_input_event`** | Simulate native Chromium keyboard events (`keyDown`, `keyUp`, `char`) on the active window. | `type`, `keyCode`, `modifiers`, `user` |
 | **`onicord_join_voice_channel`** | Programmatically join a specific voice channel in the active room. | `channelId` (required), `user` |

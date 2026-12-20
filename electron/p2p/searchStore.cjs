@@ -1,21 +1,50 @@
-const path = require("path");
-const fs = require("fs/promises");
 const cryptoService = require("../services/cryptoService.cjs");
 
+const SEARCH_SCHEMA_SQL = `
+  CREATE TABLE IF NOT EXISTS search_docs (
+    message_id TEXT PRIMARY KEY,
+    room_code TEXT NOT NULL,
+    channel_id TEXT NOT NULL,
+    author_id TEXT,
+    author_name TEXT,
+    author_norm TEXT,
+    author_avatar TEXT,
+    text TEXT,
+    timestamp INTEGER NOT NULL DEFAULT 0,
+    file_path TEXT,
+    file_name TEXT,
+    is_file INTEGER NOT NULL DEFAULT 0,
+    is_image INTEGER NOT NULL DEFAULT 0,
+    has_link INTEGER NOT NULL DEFAULT 0,
+    is_system_message INTEGER NOT NULL DEFAULT 0,
+    is_complement INTEGER NOT NULL DEFAULT 0,
+    complement_name TEXT,
+    thread_parent_id TEXT
+  );
+  CREATE INDEX IF NOT EXISTS idx_search_docs_channel ON search_docs(channel_id);
+  CREATE VIRTUAL TABLE IF NOT EXISTS search_fts USING fts5(
+    message_id UNINDEXED,
+    channel_id UNINDEXED,
+    body,
+    author,
+    file_name,
+    tokenize = 'unicode61 remove_diacritics 2'
+  );
+`;
+
 /**
- * Normalizes and tokenizes text by stripping diacritics, removing punctuation,
- * and converting to lowercase. Supports full Unicode character sets (accents, umlauts, etc.).
+ * Normalizes text by stripping diacritics, removing punctuation, and lowercasing.
  *
  * @param {string} str - Raw input string.
- * @returns {string} Normalized string with punctuation replaced by single spaces.
+ * @returns {string}
  */
 function normalizeText(str) {
   if (!str || typeof str !== "string") return "";
   return str
     .toLowerCase()
     .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "") // Strip diacritics (á -> a, é -> e, etc.)
-    .replace(/[^\p{L}\p{N}_\s]+/gu, " ") // Convert punctuation symbols into spaces
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^\p{L}\p{N}_\s]+/gu, " ")
     .replace(/\s+/g, " ")
     .trim();
 }
@@ -24,28 +53,19 @@ function normalizeText(str) {
  * Splits normalized text into discrete word tokens.
  *
  * @param {string} text - Input text.
- * @returns {string[]} Array of non-empty tokens.
+ * @returns {string[]}
  */
 function tokenize(text) {
   const normalized = normalizeText(text);
   if (!normalized) return [];
-  // Split on non-alphanumeric unicode boundaries
-  return normalized
-    .split(/[^\p{L}\p{N}_]+/u)
-    .filter((t) => t.length > 0);
+  return normalized.split(/[^\p{L}\p{N}_]+/u).filter((t) => t.length > 0);
 }
 
 /**
- * Parses a search query that may contain free-form terms and special operators:
- * - from:<user>     (filters by message author)
- * - in:<channel>    (filters by channel ID)
- * - has:file        (matches messages with generic file attachments)
- * - has:image       (matches messages with images)
- * - has:link        (matches messages containing web URLs)
- * - "exact phrase"  (quoted substring match)
+ * Parses a search query with operators: from:, in:, has:file|image|link, and "exact phrase".
  *
- * @param {string} rawQuery - Raw query string entered by the user.
- * @returns {{ raw: string, terms: string[], phrases: string[], filters: object }}
+ * @param {string} rawQuery - Raw query string.
+ * @returns {{ raw?: string, terms: string[], phrases: string[], filters: object }}
  */
 function parseSearchQuery(rawQuery) {
   if (!rawQuery || typeof rawQuery !== "string") {
@@ -62,35 +82,33 @@ function parseSearchQuery(rawQuery) {
   };
   const phrases = [];
 
-  // Extract quoted exact phrases: "..."
   text = text.replace(/"([^"]+)"/g, (_match, phrase) => {
     const trimmed = phrase.trim();
     if (trimmed) phrases.push(trimmed);
     return " ";
   });
 
-  // Extract from:<author> filter
   text = text.replace(/(?:^|\s)from:(\S+)/gi, (_match, val) => {
     filters.from = normalizeText(val);
     return " ";
   });
 
-  // Extract in:<channel> filter
   text = text.replace(/(?:^|\s)in:(\S+)/gi, (_match, val) => {
     filters.in = String(val).toLowerCase().replace(/^#/, "").trim();
     return " ";
   });
 
-  // Extract has:<type> filter (file, image, link)
   text = text.replace(/(?:^|\s)has:(\S+)/gi, (match, val) => {
     const lower = val.toLowerCase();
     if (lower === "file" || lower === "attachment" || lower === "archivo" || lower === "adjunto" || lower.startsWith("fil")) {
       filters.hasFile = true;
       return " ";
-    } else if (lower === "image" || lower === "img" || lower === "foto" || lower === "imagen" || lower.startsWith("imag") || lower.startsWith("fot")) {
+    }
+    if (lower === "image" || lower === "img" || lower === "foto" || lower === "imagen" || lower.startsWith("imag") || lower.startsWith("fot")) {
       filters.hasImage = true;
       return " ";
-    } else if (lower === "link" || lower === "url" || lower === "enlace" || lower.startsWith("lin") || lower.startsWith("url")) {
+    }
+    if (lower === "link" || lower === "url" || lower === "enlace" || lower.startsWith("lin") || lower.startsWith("url")) {
       filters.hasLink = true;
       return " ";
     }
@@ -98,43 +116,94 @@ function parseSearchQuery(rawQuery) {
   });
 
   const terms = tokenize(text);
+  return { raw: rawQuery, terms, phrases, filters };
+}
 
+function escapeFtsToken(token) {
+  return String(token || "").replace(/"/g, '""').trim();
+}
+
+function buildFtsMatchExpression(terms, phrases) {
+  const parts = [];
+  for (const phrase of phrases) {
+    const norm = normalizeText(phrase);
+    if (norm) parts.push(`"${escapeFtsToken(norm)}"`);
+  }
+  if (terms.length > 0) {
+    const termExpr = terms
+      .map((t) => escapeFtsToken(t))
+      .filter(Boolean)
+      .map((t) => `"${t}"*`)
+      .join(" OR ");
+    if (termExpr) parts.push(`(${termExpr})`);
+  }
+  return parts.join(" AND ");
+}
+
+function mapRowToMessage(row) {
   return {
-    raw: rawQuery,
-    terms,
-    phrases,
-    filters,
+    id: row.message_id,
+    roomCode: row.room_code,
+    channelId: row.channel_id,
+    authorId: row.author_id,
+    authorNickname: row.author_name || "",
+    authorName: row.author_name || "",
+    authorAvatar: row.author_avatar || null,
+    text: row.text || "",
+    timestamp: row.timestamp || 0,
+    filePath: row.file_path || null,
+    fileName: row.file_name || null,
+    isSystemMessage: Boolean(row.is_system_message),
+    isComplement: Boolean(row.is_complement),
+    complementName: row.complement_name || null,
+    threadParentId: row.thread_parent_id || null,
   };
 }
 
 class SearchStore {
-  constructor(chatStore) {
+  constructor(chatStore, options = {}) {
     this.chatStore = chatStore;
-    // Map<roomCode, { indexed: boolean, docs: Map<messageId, Doc>, inverted: Map<token, Map<messageId, freq>>, avgdl: number }>
-    this.indices = new Map();
+    this._getDbOverride = typeof options.getDb === "function" ? options.getDb : null;
+    this._initializedRooms = new Map(); // roomCode -> { indexed, indexingPromise }
+    this._fallbackDbs = new Map();
+    this._schemaReady = new WeakSet();
   }
 
-  _getOrCreateIndex(roomCode) {
-    const safeCode = this.chatStore._safeCode(roomCode);
-    if (this.indices.has(safeCode)) {
-      const existing = this.indices.get(safeCode);
-      this.indices.delete(safeCode);
-      this.indices.set(safeCode, existing);
-      return existing;
+  _safeCode(roomCode) {
+    if (this.chatStore?._safeCode) return this.chatStore._safeCode(roomCode);
+    return String(roomCode || "").trim().toUpperCase();
+  }
+
+  _getDb(safeCode) {
+    let db = null;
+    if (this._getDbOverride) {
+      db = this._getDbOverride(safeCode);
+    } else if (typeof this.chatStore?._dbMgr === "function") {
+      try {
+        db = this.chatStore._dbMgr().getServerDb(safeCode, "messages");
+      } catch (_) {}
     }
-    this.indices.set(safeCode, {
-      indexed: false,
-      indexingPromise: null,
-      docs: new Map(),
-      inverted: new Map(),
-      totalTokens: 0,
-    });
-    while (this.indices.size > 5) {
-      const oldestKey = this.indices.keys().next().value;
-      if (oldestKey === undefined) break;
-      this.indices.delete(oldestKey);
+
+    if (!db) {
+      if (!this._fallbackDbs.has(safeCode)) {
+        const { DatabaseSync } = require("node:sqlite");
+        this._fallbackDbs.set(safeCode, new DatabaseSync(":memory:"));
+      }
+      db = this._fallbackDbs.get(safeCode);
     }
-    return this.indices.get(safeCode);
+
+    if (!this._schemaReady.has(db)) {
+      db.exec(SEARCH_SCHEMA_SQL);
+      this._schemaReady.add(db);
+    }
+    return db;
+  }
+
+  _getRoomState(safeCode) {
+    if (!this._initializedRooms.has(safeCode)) {
+      this._initializedRooms.set(safeCode, { indexed: false, indexingPromise: null });
+    }
+    return this._initializedRooms.get(safeCode);
   }
 
   _isSystemMessage(text) {
@@ -145,7 +214,6 @@ class SearchStore {
       trimmed.startsWith("[PIN_ACTION]:") ||
       trimmed.startsWith("[EDIT_MESSAGE]:") ||
       trimmed.startsWith("[PLUGIN_ACTION]:") ||
-      trimmed.startsWith("[NUDGE_MESSAGE]") ||
       trimmed.includes("[NUDGE_MESSAGE]")
     );
   }
@@ -187,131 +255,57 @@ class SearchStore {
       linkUrl = parts[1] ? parts[1].trim() : linkUrl;
     }
 
-    const hasLink = Boolean(linkUrl || (typeof cleanText === "string" && /https?:\/\/[^\s\)]+/i.test(cleanText)));
-    const isImage = Boolean(
-      fileName && /\.(png|jpe?g|gif|webp|svg|ico)$/i.test(fileName)
+    const hasLink = Boolean(
+      linkUrl || (typeof cleanText === "string" && /https?:\/\/[^\s\)]+/i.test(cleanText))
     );
+    const isImage = Boolean(fileName && /\.(png|jpe?g|gif|webp|svg|ico)$/i.test(fileName));
 
     return { cleanText, fileName, isFile, isImage, hasLink };
   }
 
-  _indexDocument(indexData, doc) {
-    // If document already exists, remove it before re-indexing
-    if (indexData.docs.has(doc.id)) {
-      this._removeDocument(indexData, doc.id);
-    }
-
-    const searchableText = `${doc.text || ""} ${doc.fileName || ""} ${doc.authorName || ""}`;
-    const tokens = tokenize(searchableText);
-    const tokenFreq = new Map();
-
-    for (const t of tokens) {
-      tokenFreq.set(t, (tokenFreq.get(t) || 0) + 1);
-    }
-
-    doc.tokenCount = tokens.length;
-    doc.tokens = new Set(tokens);
-    indexData.docs.set(doc.id, doc);
-    indexData.totalTokens += tokens.length;
-
-    for (const [token, freq] of tokenFreq) {
-      if (!indexData.inverted.has(token)) {
-        indexData.inverted.set(token, new Map());
-      }
-      indexData.inverted.get(token).set(doc.id, freq);
-    }
+  _upsertDoc(db, doc) {
+    db.prepare("DELETE FROM search_fts WHERE message_id = ?").run(doc.id);
+    db.prepare(`
+      INSERT OR REPLACE INTO search_docs (
+        message_id, room_code, channel_id, author_id, author_name, author_norm,
+        author_avatar, text, timestamp, file_path, file_name,
+        is_file, is_image, has_link, is_system_message, is_complement,
+        complement_name, thread_parent_id
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(
+      doc.id,
+      doc.roomCode,
+      doc.channelId,
+      doc.authorId || null,
+      doc.authorName || "",
+      normalizeText(doc.authorName || ""),
+      doc.authorAvatar || null,
+      doc.text || "",
+      Number(doc.timestamp) || 0,
+      doc.filePath || null,
+      doc.fileName || null,
+      doc.isFile ? 1 : 0,
+      doc.isImage ? 1 : 0,
+      doc.hasLink ? 1 : 0,
+      doc.isSystemMessage ? 1 : 0,
+      doc.isComplement ? 1 : 0,
+      doc.complementName || null,
+      doc.threadParentId || null
+    );
+    db.prepare(
+      "INSERT INTO search_fts (message_id, channel_id, body, author, file_name) VALUES (?, ?, ?, ?, ?)"
+    ).run(
+      doc.id,
+      doc.channelId,
+      doc.text || "",
+      doc.authorName || "",
+      doc.fileName || ""
+    );
   }
 
-  _removeDocument(indexData, messageId) {
-    const doc = indexData.docs.get(messageId);
-    if (!doc) return;
-
-    indexData.totalTokens = Math.max(0, indexData.totalTokens - (doc.tokenCount || 0));
-    indexData.docs.delete(messageId);
-
-    if (doc.tokens) {
-      for (const token of doc.tokens) {
-        const postings = indexData.inverted.get(token);
-        if (postings) {
-          postings.delete(messageId);
-          if (postings.size === 0) {
-            indexData.inverted.delete(token);
-          }
-        }
-      }
-    }
-  }
-
-  async ensureIndex(roomCode) {
-    const safeCode = this.chatStore._safeCode(roomCode);
-    const indexData = this._getOrCreateIndex(safeCode);
-
-    if (indexData.indexed) return indexData;
-    if (indexData.indexingPromise) return indexData.indexingPromise;
-
-    indexData.indexingPromise = (async () => {
-      try {
-        const tombstones = await this.chatStore.getTombstones(safeCode);
-        const channelIds = await this.chatStore.listChannelIds(safeCode);
-
-        for (const channelId of channelIds) {
-          const rawMessages = await this.chatStore.load(safeCode, channelId);
-          for (const msg of rawMessages) {
-            if (!msg?.id || tombstones.has(msg.id)) continue;
-            const meta = this._extractMessageMeta(msg.text, safeCode);
-            if (!meta && !msg.fileName) continue;
-
-            const finalFileName = meta?.fileName || msg.fileName || null;
-            const isFile = Boolean(meta?.isFile || msg.filePath || msg.fileName);
-            const isImage = Boolean(
-              meta?.isImage ||
-              (msg.fileType && msg.fileType.startsWith("image/")) ||
-              (finalFileName && /\.(png|jpe?g|gif|webp|svg|ico)$/i.test(finalFileName))
-            );
-            const hasLink = Boolean(meta?.hasLink || msg.linkUrl);
-
-            const doc = {
-              id: msg.id,
-              roomCode: safeCode,
-              channelId: msg.channelId || channelId,
-              authorId: msg.authorId,
-              authorName: msg.authorNickname || msg.authorName || "",
-              authorAvatar: msg.authorAvatar || null,
-              text: meta?.cleanText || "",
-              timestamp: msg.timestamp || 0,
-              filePath: msg.filePath || null,
-              fileName: finalFileName,
-              isFile,
-              isImage,
-              hasLink,
-              isSystemMessage: Boolean(msg.isSystemMessage),
-              isComplement: Boolean(msg.isComplement),
-              complementName: msg.complementName || null,
-              threadParentId: msg.threadParentId || null,
-            };
-            this._indexDocument(indexData, doc);
-          }
-        }
-
-        indexData.indexed = true;
-      } catch (err) {
-        console.error(`[SearchStore] Error building index for ${safeCode}:`, err);
-      } finally {
-        indexData.indexingPromise = null;
-      }
-      return indexData;
-    })();
-
-    return indexData.indexingPromise;
-  }
-
-  indexMessage(roomCode, msg) {
-    if (!roomCode || !msg?.id) return;
-    const safeCode = this.chatStore._safeCode(roomCode);
-    const indexData = this._getOrCreateIndex(safeCode);
-
+  _buildDoc(safeCode, msg, fallbackChannelId) {
     const meta = this._extractMessageMeta(msg.text, safeCode);
-    if (!meta && !msg.fileName) return;
+    if (!meta && !msg.fileName) return null;
 
     const finalFileName = meta?.fileName || msg.fileName || null;
     const isFile = Boolean(meta?.isFile || msg.filePath || msg.fileName);
@@ -322,15 +316,15 @@ class SearchStore {
     );
     const hasLink = Boolean(meta?.hasLink || msg.linkUrl);
 
-    const doc = {
+    return {
       id: msg.id,
       roomCode: safeCode,
-      channelId: msg.channelId || "general",
+      channelId: msg.channelId || fallbackChannelId || "general",
       authorId: msg.authorId,
       authorName: msg.authorNickname || msg.authorName || "",
       authorAvatar: msg.authorAvatar || null,
       text: meta?.cleanText || "",
-      timestamp: msg.timestamp || Date.now(),
+      timestamp: msg.timestamp || 0,
       filePath: msg.filePath || null,
       fileName: finalFileName,
       isFile,
@@ -341,20 +335,62 @@ class SearchStore {
       complementName: msg.complementName || null,
       threadParentId: msg.threadParentId || null,
     };
+  }
 
-    this._indexDocument(indexData, doc);
+  async ensureIndex(roomCode) {
+    const safeCode = this._safeCode(roomCode);
+    const state = this._getRoomState(safeCode);
+    const db = this._getDb(safeCode);
+
+    if (state.indexed) return db;
+    if (state.indexingPromise) return state.indexingPromise;
+
+    state.indexingPromise = (async () => {
+      try {
+        const existingCount = db.prepare("SELECT COUNT(*) AS cnt FROM search_docs WHERE room_code = ?").get(safeCode)?.cnt || 0;
+        if (existingCount === 0 && this.chatStore?.listChannelIds && this.chatStore?.load) {
+          const tombstones = (await this.chatStore.getTombstones?.(safeCode)) || new Set();
+          const channelIds = await this.chatStore.listChannelIds(safeCode);
+          for (const channelId of channelIds) {
+            const rawMessages = await this.chatStore.load(safeCode, channelId);
+            for (const msg of rawMessages) {
+              if (!msg?.id || tombstones.has(msg.id)) continue;
+              const doc = this._buildDoc(safeCode, msg, channelId);
+              if (doc) this._upsertDoc(db, doc);
+            }
+          }
+        }
+        state.indexed = true;
+      } catch (err) {
+        console.error(`[SearchStore] Error building FTS5 index for ${safeCode}:`, err);
+      } finally {
+        state.indexingPromise = null;
+      }
+      return db;
+    })();
+
+    return state.indexingPromise;
+  }
+
+  indexMessage(roomCode, msg) {
+    if (!roomCode || !msg?.id) return;
+    const safeCode = this._safeCode(roomCode);
+    const db = this._getDb(safeCode);
+    const doc = this._buildDoc(safeCode, { ...msg, timestamp: msg.timestamp || Date.now() }, msg.channelId || "general");
+    if (!doc) return;
+    this._upsertDoc(db, doc);
   }
 
   removeMessage(roomCode, messageId) {
     if (!roomCode || !messageId) return;
-    const safeCode = this.chatStore._safeCode(roomCode);
-    const indexData = this.indices.get(safeCode);
-    if (!indexData) return;
-    this._removeDocument(indexData, messageId);
+    const safeCode = this._safeCode(roomCode);
+    const db = this._getDb(safeCode);
+    db.prepare("DELETE FROM search_fts WHERE message_id = ?").run(messageId);
+    db.prepare("DELETE FROM search_docs WHERE message_id = ?").run(messageId);
   }
 
   /**
-   * Performs a full BM25 search ranking query with structured operator filters.
+   * Performs a SQLite FTS5 BM25 ranked search with structured operator filters.
    *
    * @param {string} roomCode - Target room code.
    * @param {string} queryString - Query string with optional filter operators.
@@ -362,187 +398,70 @@ class SearchStore {
    * @param {string} [options.channelId] - Scope search to this channel ID.
    * @param {boolean} [options.channelOnly] - Whether to enforce single channel search.
    * @param {number} [options.limit=50] - Maximum messages to return.
-   * @returns {Promise<Array<object>>} Ranked list of messages matching query.
+   * @returns {Promise<Array<object>>}
    */
   async search(roomCode, queryString, options = {}) {
     if (!roomCode || !queryString || typeof queryString !== "string") {
       return [];
     }
 
-    const safeCode = this.chatStore._safeCode(roomCode);
-    const indexData = await this.ensureIndex(safeCode);
+    const safeCode = this._safeCode(roomCode);
+    const db = await this.ensureIndex(safeCode);
+    const { terms, phrases, filters } = parseSearchQuery(queryString);
 
-    const parsed = parseSearchQuery(queryString);
-    const { terms, phrases, filters } = parsed;
-
-    // If no search terms, phrases, or active filters, return early
-    if (terms.length === 0 && phrases.length === 0 && !filters.from && !filters.in && !filters.hasFile && !filters.hasImage && !filters.hasLink) {
+    if (
+      terms.length === 0 &&
+      phrases.length === 0 &&
+      !filters.from &&
+      !filters.in &&
+      !filters.hasFile &&
+      !filters.hasImage &&
+      !filters.hasLink
+    ) {
       return [];
     }
 
-    const totalDocs = indexData.docs.size;
-    if (totalDocs === 0) return [];
-
-    const avgdl = (indexData.totalTokens / totalDocs) || 1;
-    const k1 = 1.2;
-    const b = 0.75;
-
-    // Explicit channel filter from options if not overridden by in:<channel>
-    const targetChannel = filters.in || (options.channelOnly ? options.channelId : null);
-
-    // Candidate message IDs to evaluate
-    let candidateIds = null;
-
-    if (terms.length > 0) {
-      // For term searches, compute candidate documents using inverted postings
-      candidateIds = new Set();
-      for (const term of terms) {
-        const postings = indexData.inverted.get(term);
-        if (postings) {
-          for (const msgId of postings.keys()) {
-            candidateIds.add(msgId);
-          }
-        } else {
-          // Prefix / substring match for partial terms when exact token postings miss
-          for (const [indexedToken, postingsMap] of indexData.inverted) {
-            if (indexedToken.startsWith(term) || (term.length >= 3 && indexedToken.includes(term))) {
-              for (const msgId of postingsMap.keys()) {
-                candidateIds.add(msgId);
-              }
-            }
-          }
-        }
-      }
-    } else {
-      // If query contains only phrases or filter operators (e.g. from:username or has:file), all documents are candidates
-      candidateIds = new Set(indexData.docs.keys());
-    }
-
-    const results = [];
-
-    for (const msgId of candidateIds) {
-      const doc = indexData.docs.get(msgId);
-      if (!doc) continue;
-
-      // 1. Channel filter
-      if (targetChannel && doc.channelId.toLowerCase() !== targetChannel.toLowerCase()) {
-        continue;
-      }
-
-      // 2. Author filter: from:<author>
-      if (filters.from) {
-        const normalizedAuthor = normalizeText(doc.authorName);
-        if (!normalizedAuthor.includes(filters.from)) {
-          continue;
-        }
-      }
-
-      // 3. File attachment filter: has:file
-      if (filters.hasFile && !doc.isFile) {
-        continue;
-      }
-
-      // 4. Image attachment filter: has:image
-      if (filters.hasImage && !doc.isImage) {
-        continue;
-      }
-
-      // 5. Web link filter: has:link
-      if (filters.hasLink && !doc.hasLink) {
-        continue;
-      }
-
-      // 6. Quoted exact phrase match ("phrase")
-      if (phrases.length > 0) {
-        const docNormalized = normalizeText(`${doc.text || ""} ${doc.fileName || ""}`);
-        const allPhrasesMatch = phrases.every((phrase) =>
-          docNormalized.includes(normalizeText(phrase))
-        );
-        if (!allPhrasesMatch) continue;
-      }
-
-      // 7. BM25 relevance score computation
-      let score = 0;
-      let matchedTermsCount = 0;
-      const docLen = doc.tokenCount || 1;
-
-      for (const term of terms) {
-        let tf = 0;
-        const postings = indexData.inverted.get(term);
-        if (postings && postings.has(msgId)) {
-          tf = postings.get(msgId);
-        } else {
-          // Soft substring match if term is not an exact token
-          const docNorm = normalizeText(`${doc.text || ""} ${doc.fileName || ""}`);
-          if (docNorm.includes(term)) {
-            tf = 1;
-          }
-        }
-
-        if (tf > 0) {
-          matchedTermsCount++;
-          const n = postings ? postings.size : 1;
-          const idf = Math.log(1 + (totalDocs - n + 0.5) / (n + 0.5));
-          const num = tf * (k1 + 1);
-          const den = tf + k1 * (1 - b + (b * docLen) / avgdl);
-          score += idf * (num / den);
-        }
-      }
-
-      // Skip message if query terms were specified but none matched
-      if (terms.length > 0 && matchedTermsCount === 0) {
-        continue;
-      }
-
-      // File name match relevance boost
-      if (doc.fileName && terms.some((t) => normalizeText(doc.fileName).includes(t))) {
-        score += 2.0;
-      }
-
-      // Exact phrase match relevance boost
-      if (phrases.length > 0) {
-        score += 5.0 * phrases.length;
-      }
-
-      // Subtle recency tiebreaker (more recent messages gain slight boost)
-      const ageHours = Math.max(0, (Date.now() - (doc.timestamp || 0)) / 3600000);
-      const recencyBonus = Math.max(0, 1.0 / (1.0 + ageHours * 0.05));
-      score += recencyBonus;
-
-      results.push({
-        score,
-        message: {
-          id: doc.id,
-          roomCode: doc.roomCode,
-          channelId: doc.channelId,
-          authorId: doc.authorId,
-          authorNickname: doc.authorName,
-          authorName: doc.authorName,
-          authorAvatar: doc.authorAvatar,
-          text: doc.text,
-          timestamp: doc.timestamp,
-          filePath: doc.filePath,
-          fileName: doc.fileName,
-          fileSize: doc.fileSize,
-          fileType: doc.fileType,
-          isSystemMessage: doc.isSystemMessage,
-          isComplement: doc.isComplement,
-          complementName: doc.complementName,
-          threadParentId: doc.threadParentId,
-        },
-      });
-    }
-
-    // Sort results by descending BM25 score, then by timestamp
-    results.sort((a, b) => {
-      if (Math.abs(b.score - a.score) > 0.001) {
-        return b.score - a.score;
-      }
-      return (b.message.timestamp || 0) - (a.message.timestamp || 0);
-    });
-
     const limit = Number.isInteger(options.limit) && options.limit > 0 ? options.limit : 50;
-    return results.slice(0, limit).map((r) => r.message);
+    const targetChannel = filters.in || (options.channelOnly ? options.channelId : null);
+    const whereClauses = ["d.room_code = ?"];
+    const params = [safeCode];
+
+    if (targetChannel) {
+      whereClauses.push("LOWER(d.channel_id) = ?");
+      params.push(targetChannel.toLowerCase());
+    }
+    if (filters.from) {
+      whereClauses.push("d.author_norm LIKE ?");
+      params.push(`%${filters.from}%`);
+    }
+    if (filters.hasFile) whereClauses.push("d.is_file = 1");
+    if (filters.hasImage) whereClauses.push("d.is_image = 1");
+    if (filters.hasLink) whereClauses.push("d.has_link = 1");
+
+    const ftsExpr = buildFtsMatchExpression(terms, phrases);
+    let rows;
+    if (ftsExpr) {
+      const sql = `
+        SELECT d.*, bm25(search_fts) AS rank
+        FROM search_fts
+        JOIN search_docs d ON d.message_id = search_fts.message_id
+        WHERE search_fts MATCH ? AND ${whereClauses.join(" AND ")}
+        ORDER BY rank ASC, d.timestamp DESC
+        LIMIT ?
+      `;
+      rows = db.prepare(sql).all(ftsExpr, ...params, limit);
+    } else {
+      const sql = `
+        SELECT d.*
+        FROM search_docs d
+        WHERE ${whereClauses.join(" AND ")}
+        ORDER BY d.timestamp DESC
+        LIMIT ?
+      `;
+      rows = db.prepare(sql).all(...params, limit);
+    }
+
+    return rows.map(mapRowToMessage);
   }
 }
 

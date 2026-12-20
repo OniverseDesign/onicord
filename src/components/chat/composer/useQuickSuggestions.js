@@ -21,6 +21,8 @@ const CONTROL_PATTERNS = [
 ];
 
 const BUILTIN_MENTION_HANDLES = new Set(["everyone", "here", "todos", "all"]);
+const CUSTOM_EMOJI_TOKEN_REGEX_GI = new RegExp(CUSTOM_EMOJI_TOKEN_SOURCE, "gi");
+const CUSTOM_EMOJI_TOKEN_REGEX_I = new RegExp(CUSTOM_EMOJI_TOKEN_SOURCE, "i");
 
 const QUESTION_START_REGEX =
   /^(?:qué|que|cómo|como|cuándo|cuando|dónde|donde|por qué|porque|quién|quien|cuál|cual|cuánto|cuanto|what|when|where|why|who|how|which|can|could|would|should|do|does|did|is|are|was|were|have|has|will|qual|quem|onde|como|quando|por que|você|voce|vc|pode)\b/i;
@@ -43,8 +45,7 @@ const SHORT_QUESTION_REPLY_REGEX =
 export function stripMarkdownFormatting(text) {
   if (!text || typeof text !== "string") return "";
   const tokens = [];
-  const tokenRegex = new RegExp(CUSTOM_EMOJI_TOKEN_SOURCE, "gi");
-  let stripped = text.replace(tokenRegex, (match) => {
+  let stripped = text.replace(CUSTOM_EMOJI_TOKEN_REGEX_GI, (match) => {
     const placeholder = `\uE000${tokens.length}\uE001`;
     tokens.push(match);
     return placeholder;
@@ -73,9 +74,8 @@ export function stripMarkdownFormatting(text) {
  */
 export function getReadableSuggestionText(text) {
   if (!text || typeof text !== "string") return "";
-  const regex = new RegExp(CUSTOM_EMOJI_TOKEN_SOURCE, "gi");
   return stripMarkdownFormatting(text).replace(
-    regex,
+    CUSTOM_EMOJI_TOKEN_REGEX_GI,
     (_, _animated, shortcode) => `:${shortcode}:`
   );
 }
@@ -91,11 +91,10 @@ function normalizePlainSegment(segment) {
 
 function normalizeSuggestionKey(text) {
   const unformatted = stripMarkdownFormatting(text);
-  const regex = new RegExp(CUSTOM_EMOJI_TOKEN_SOURCE, "gi");
   let result = "";
   let lastIndex = 0;
 
-  for (const match of unformatted.matchAll(regex)) {
+  for (const match of unformatted.matchAll(CUSTOM_EMOJI_TOKEN_REGEX_GI)) {
     const plain = unformatted.slice(lastIndex, match.index);
     result += normalizePlainSegment(plain);
     result += match[0].toLowerCase();
@@ -122,7 +121,7 @@ function extractEligibleTextFromMessage(message, userId) {
   if (/^https?:\/\/\S+$/i.test(text)) return null;
   if (CONTROL_PATTERNS.some((pattern) => text.includes(pattern))) return null;
 
-  const hasCustomEmoji = new RegExp(CUSTOM_EMOJI_TOKEN_SOURCE, "i").test(text);
+  const hasCustomEmoji = CUSTOM_EMOJI_TOKEN_REGEX_I.test(text);
   const readable = getReadableSuggestionText(text).trim();
   const visualLength = readable.length;
   if (visualLength < 1 || visualLength > MAX_VISUAL_LENGTH) return null;
@@ -139,7 +138,6 @@ function extractEligibleTextFromMessage(message, userId) {
 
 function extractWordsForFallback(text) {
   const results = [];
-  const tokenRegex = new RegExp(CUSTOM_EMOJI_TOKEN_SOURCE, "gi");
   let lastIndex = 0;
 
   const pushPlain = (plain) => {
@@ -154,7 +152,7 @@ function extractWordsForFallback(text) {
     }
   };
 
-  for (const match of text.matchAll(tokenRegex)) {
+  for (const match of text.matchAll(CUSTOM_EMOJI_TOKEN_REGEX_GI)) {
     if (match.index > lastIndex) pushPlain(text.slice(lastIndex, match.index));
     results.push({ normWord: match[0].toLowerCase(), word: match[0] });
     lastIndex = match.index + match[0].length;

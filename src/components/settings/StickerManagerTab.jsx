@@ -158,7 +158,7 @@ export default function StickerManagerTab() {
               const fileExt = file.name.split(".").pop().toLowerCase();
               const baseName = file.name.substring(0, file.name.lastIndexOf(".")) || `sticker_${Date.now()}`;
               const cleanId = baseName.replace(/[^a-zA-Z0-9_-]/g, "_");
-              const saveFn = window.electronAPI?.saveStickerLocally || window.electronAPI?.saveStickerLocal;
+              const saveFn = window.electronAPI?.saveStickerLocal;
               if (saveFn) {
                 await saveFn({
                   id: cleanId,

@@ -39,6 +39,7 @@ export default function RoomOverlays({
   setSecurityModalPeer,
 }) {
   const { t } = useTranslation();
+  const currentVoiceChannelId = voice?.currentVoiceChannelId || voice?.channelId || voice?.voiceChannelId || voice?.activeChannelId || null;
 
   return (
     <>
@@ -162,6 +163,34 @@ export default function RoomOverlays({
               });
 
               if (!isSelf) {
+                const targetVoiceChannel =
+                  targetUser.channelId ||
+                  (voice?.members || []).find(
+                    (m) =>
+                      !m.isSelf &&
+                      ((m.peerId && m.peerId === targetUser.peerId) ||
+                        (m.userId && m.userId === targetUser.userId) ||
+                        (m.id && m.id === targetId))
+                  )?.channelId ||
+                  null;
+                const canFollow =
+                  Boolean(currentVoiceChannelId) &&
+                  Boolean(targetVoiceChannel) &&
+                  (targetVoiceChannel === currentVoiceChannelId ||
+                    String(currentVoiceChannelId).startsWith("follow:")) &&
+                  targetVoiceChannel !== (String(currentVoiceChannelId).startsWith("follow:") ? currentVoiceChannelId : null);
+
+                if (canFollow) {
+                  menuItems.push({
+                    label: t("contextMenu.followMe", "Sígueme"),
+                    icon: <MaterialIcon name="directions_walk" size={16} />,
+                    onClick: () => {
+                      voice?.sendFollowInvite?.(targetUser.peerId || targetId, targetUser.nickname);
+                      setContextMenu(null);
+                    },
+                  });
+                }
+
                 menuItems.push({
                   label: t("contextMenu.sendDirectMessage", "Mensaje directo"),
                   icon: <MaterialIcon name="chat" size={16} />,

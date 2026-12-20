@@ -850,52 +850,60 @@ export default function ThreadSidePanel({
       </div>
 
       <ChatInputArea
-        channelName={parentMessage.authorName || "thread"}
-        placeholderOverride={t("chat.replyInThreadPlaceholder", "Responder en el hilo...")}
-        hasSendMessages={true}
-        input={input}
-        setInput={setInput}
-        pendingFile={null}
-        setPendingFile={() => {}}
-        previewUrl={null}
-        setPreviewUrl={() => {}}
-        replyTarget={replyTarget}
-        setReplyTarget={setReplyTarget}
-        typingUsers={{}}
-        visibleSuggestions={visibleSuggestions}
-        selection={selection}
-        isInputFocused={isInputFocused}
-        setIsInputFocused={setIsInputFocused}
-        applyFormatting={applyFormatting}
-        showCommandsPopup={showCommandsPopup}
-        setShowCommandsPopup={setShowCommandsPopup}
-        showMentionsPopup={showMentionsPopup}
-        setShowMentionsPopup={setShowMentionsPopup}
-        emojiQuery={emojiQuery}
-        setEmojiQuery={setEmojiQuery}
-        emojisTargetRect={emojisTargetRect}
-        setEmojisTargetRect={setEmojisTargetRect}
-        stickersTargetRect={stickersTargetRect}
-        setStickersTargetRect={setStickersTargetRect}
-        profile={profile}
-        peers={peers}
-        server={server}
-        tyrannyInputRef={tyrannyInputRef}
-        fileInputRef={fileInputRef}
-        emojiButtonRef={emojisBtnRef}
-        stickerButtonRef={stickersBtnRef}
-        handleSend={handleSend}
-        handleInputChange={handleInputChange}
-        handleKeyDown={handleKeyDown}
-        handlePaste={handlePaste}
-        handleInputSelection={handleInputSelection}
-        handleFileInputChange={handleFileChange}
-        handleAttachFileClick={() => fileInputRef.current?.click()}
-        handleSelectEmoji={handleSelectEmoji}
-        onSelectSticker={handleSendSticker}
-        setContextMenu={setContextMenu}
-        isEphemeralMode={isEphemeralMode}
-        onToggleEphemeralMode={() => setIsEphemeralMode((v) => !v)}
+        channel={{
+          channelName: parentMessage.authorName || "thread",
+          placeholderOverride: t("chat.replyInThreadPlaceholder", "Responder en el hilo..."),
+          hasSendMessages: true,
+          isEphemeralMode,
+          onToggleEphemeralMode: () => setIsEphemeralMode((v) => !v),
+        }}
+        composer={{
+          input,
+          setInput,
+          pendingFile: null,
+          setPendingFile: () => {},
+          previewUrl: null,
+          setPreviewUrl: () => {},
+          replyTarget,
+          setReplyTarget,
+          typingUsers: {},
+          visibleSuggestions,
+          selection,
+          isInputFocused,
+          setIsInputFocused,
+          applyFormatting,
+        }}
+        popovers={{
+          showCommandsPopup,
+          setShowCommandsPopup,
+          showMentionsPopup,
+          setShowMentionsPopup,
+          emojiQuery,
+          setEmojiQuery,
+          emojisTargetRect,
+          setEmojisTargetRect,
+          stickersTargetRect,
+          setStickersTargetRect,
+        }}
+        context={{ profile, peers, server }}
+        refs={{
+          tyrannyInputRef,
+          fileInputRef,
+          emojiButtonRef: emojisBtnRef,
+          stickerButtonRef: stickersBtnRef,
+        }}
+        handlers={{
+          handleSend,
+          handleInputChange,
+          handleKeyDown,
+          handlePaste,
+          handleInputSelection,
+          handleFileInputChange: handleFileChange,
+          handleAttachFileClick: () => fileInputRef.current?.click(),
+          handleSelectEmoji,
+          onSelectSticker: handleSendSticker,
+          setContextMenu,
+        }}
       />
 
       {/* ContextMenu popover in Thread panel */}

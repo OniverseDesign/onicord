@@ -114,7 +114,7 @@ export default function MessageHeader({
   const { t, i18n } = useTranslation();
 
   return (
-    <div className="flex items-baseline gap-1.5">
+    <div className="flex items-center gap-1.5 min-h-6">
       <span
         className="cursor-default text-base font-semibold text-onicord-text hover:underline"
         style={nameColor ? { color: nameColor } : {}}
@@ -127,7 +127,7 @@ export default function MessageHeader({
           size={15}
           fill={true}
           weight={400}
-          className="text-onicord-accent shrink-0"
+          className="text-onicord-accent shrink-0 -translate-y-[1px]"
           title={t("chat.complementBadge", "Complemento")}
         />
       )}
@@ -137,11 +137,11 @@ export default function MessageHeader({
           size={15}
           fill={true}
           weight={400}
-          className="text-onicord-accent shrink-0 inline"
+          className="text-onicord-accent shrink-0 -translate-y-[1px]"
           title={t("chat.p2pWebhook", "Webhook P2P")}
         />
       )}
-      <time className="text-xs text-onicord-muted opacity-60 font-medium ml-1">
+      <time className="text-xs text-onicord-muted opacity-60 font-medium ml-1  -translate-y-[-1px]">
         {formatFriendlyDate(timestamp, t, i18n.language || "es")}
         {edited && (
           <span className="ml-1.5 italic text-2xs text-onicord-muted">
@@ -149,8 +149,8 @@ export default function MessageHeader({
           </span>
         )}
         {isForwarded && (
-          <span className="ml-1.5 text-2xs text-onicord-accent font-semibold flex-inline items-center gap-0.5">
-            <MaterialIcon name="shortcut" size={12} className="inline mr-0.5" />
+          <span className="ml-1.5 text-2xs text-onicord-accent font-semibold inline-flex items-center gap-0.5">
+            <MaterialIcon name="shortcut" size={12} className="mr-0.5" />
             {t("chat.forwarded", "Reenviado")}
           </span>
         )}

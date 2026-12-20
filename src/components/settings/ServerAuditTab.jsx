@@ -86,6 +86,22 @@ export default function ServerAuditTab({ server, profile = null }) {
           bg: "bg-onicord-accent/10 text-onicord-accent border border-onicord-accent/20",
           icon: "extension",
         };
+      case "automod_censor":
+      case "automod_warn":
+        return {
+          bg: "bg-onicord-warning/10 text-onicord-warning border border-onicord-warning/20",
+          icon: "gavel",
+        };
+      case "automod_delete":
+        return {
+          bg: "bg-onicord-danger/10 text-onicord-danger border border-onicord-danger/20",
+          icon: "delete_sweep",
+        };
+      case "automod_settings":
+        return {
+          bg: "bg-onicord-info/10 text-onicord-info border border-onicord-info/20",
+          icon: "gavel",
+        };
       default:
         return {
           bg: "bg-zinc-500/10 text-zinc-400 border border-zinc-500/20",
@@ -114,6 +130,14 @@ export default function ServerAuditTab({ server, profile = null }) {
         return t("serverSettings.audit.action.assignRole", "Miembro Rol");
       case "update_plugin":
         return t("serverSettings.audit.action.updatePlugin", "Complemento");
+      case "automod_censor":
+        return t("serverSettings.audit.action.automodCensor", "AutoMod Censura");
+      case "automod_delete":
+        return t("serverSettings.audit.action.automodDelete", "AutoMod Eliminación");
+      case "automod_warn":
+        return t("serverSettings.audit.action.automodWarn", "AutoMod Advertencia");
+      case "automod_settings":
+        return t("serverSettings.audit.action.automodSettings", "AutoMod Config");
       default:
         return t("serverSettings.audit.action.default", "Acción");
     }

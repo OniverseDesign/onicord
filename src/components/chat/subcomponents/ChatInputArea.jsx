@@ -18,72 +18,75 @@ import {
   extractTextFromInput,
 } from "../../../lib/inputFormatter";
 import { getReadableSuggestionText } from "../composer/useQuickSuggestions";
-
-function formatBytes(bytes) {
-  if (!bytes) return "0 Bytes";
-  const k = 1024;
-  const sizes = ["Bytes", "KB", "MB", "GB", "TB"];
-  const i = Math.floor(Math.log(bytes) / Math.log(k));
-  return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + " " + sizes[i];
-}
+import { formatBytes } from "../../../lib/media";
 
 export default function ChatInputArea({
-  channelName,
-  placeholderOverride = null,
-  hasSendMessages = true,
-  isForum = false,
-  postTitle = "",
-  setPostTitle,
-  input,
-  setInput,
-  pendingFile,
-  setPendingFile,
-  pendingFiles = [],
-  onRemovePendingFile = () => {},
-  onClearPendingFiles = null,
-  previewUrl,
-  setPreviewUrl,
-  replyTarget,
-  setReplyTarget,
-  typingUsers = {},
-  visibleSuggestions = [],
-  selection,
-  isInputFocused,
-  setIsInputFocused,
-  applyFormatting,
-  showCommandsPopup,
-  setShowCommandsPopup,
-  showMentionsPopup,
-  setShowMentionsPopup,
-  emojiQuery = null,
-  setEmojiQuery,
-  emojisTargetRect,
-  setEmojisTargetRect,
-  stickersTargetRect,
-  setStickersTargetRect,
-  profile,
-  peers,
-  server,
-  tyrannyInputRef,
-  fileInputRef,
-  emojiButtonRef,
-  stickerButtonRef,
-  handleSend,
-  handleInputChange,
-  handleKeyDown,
-  handlePaste,
-  handleInputSelection,
-  handleFileInputChange,
-  handleAttachFileClick,
-  handleSelectEmoji,
-  onSelectSticker,
-  onSharePackDirect,
-  setContextMenu,
-  onTogglePendingFileNsfw = null,
-  channelAllowsNsfw = false,
-  isEphemeralMode = false,
-  onToggleEphemeralMode = null,
+  channel = {},
+  composer = {},
+  popovers = {},
+  context = {},
+  refs = {},
+  handlers = {},
 }) {
+  const {
+    channelName,
+    placeholderOverride = null,
+    hasSendMessages = true,
+    isForum = false,
+    postTitle = "",
+    setPostTitle,
+    channelAllowsNsfw = false,
+    isEphemeralMode = false,
+    onToggleEphemeralMode = null,
+  } = channel;
+  const {
+    input,
+    setInput,
+    pendingFile,
+    setPendingFile,
+    pendingFiles = [],
+    onRemovePendingFile = () => {},
+    onClearPendingFiles = null,
+    onTogglePendingFileNsfw = null,
+    onTogglePendingFileSpoiler = null,
+    previewUrl,
+    setPreviewUrl,
+    replyTarget,
+    setReplyTarget,
+    typingUsers = {},
+    visibleSuggestions = [],
+    selection,
+    isInputFocused,
+    setIsInputFocused,
+    applyFormatting,
+  } = composer;
+  const {
+    showCommandsPopup,
+    setShowCommandsPopup,
+    showMentionsPopup,
+    setShowMentionsPopup,
+    emojiQuery = null,
+    setEmojiQuery,
+    emojisTargetRect,
+    setEmojisTargetRect,
+    stickersTargetRect,
+    setStickersTargetRect,
+  } = popovers;
+  const { profile, peers, server } = context;
+  const { tyrannyInputRef, fileInputRef, emojiButtonRef, stickerButtonRef } = refs;
+  const {
+    handleSend,
+    handleInputChange,
+    handleKeyDown,
+    handlePaste,
+    handleInputSelection,
+    handleFileInputChange,
+    handleAttachFileClick,
+    handleSelectEmoji,
+    onSelectSticker,
+    onSharePackDirect,
+    setContextMenu,
+  } = handlers;
   const { t } = useTranslation();
 
   const [cachedReplyTarget, setCachedReplyTarget] = useState(replyTarget);
@@ -456,6 +459,7 @@ export default function ChatInputArea({
                   pf.type?.startsWith("video/") ||
                   /\.(png|jpe?g|gif|webp|avif|bmp|svg|mp4|webm|mov|mkv|avi)$/i.test(pf.name || "");
                 const isNsfw = Boolean(pf.isNsfw);
+                const isSpoiler = Boolean(pf.isSpoiler);
                 return (
                   <div
                     key={idx}
@@ -513,6 +517,24 @@ export default function ChatInputArea({
                             <span>{t("chat.nsfwBadge", "NSFW")}</span>
                           </button>
                         )}
+                        {onTogglePendingFileSpoiler && (
+                          <button
+                            type="button"
+                            onClick={() => onTogglePendingFileSpoiler(idx)}
+                            title={t("chat.spoilerMarkTooltip", "Marcar archivo como Spoiler")}
+                            className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-2xs font-semibold border transition-colors cursor-pointer shrink-0 ${
+                              isSpoiler
+                                ? "bg-onicord-accent/20 text-onicord-accent border-onicord-accent/40"
+                                : "bg-onicord-tint/5 text-onicord-muted border-onicord-border-strong hover:text-onicord-text hover:bg-onicord-hover"
+                            }`}
+                          >
+                            <MaterialIcon
+                              name={isSpoiler ? "check_box" : "check_box_outline_blank"}
+                              size={11}
+                            />
+                            <span>{t("chat.spoilerBadge", "SPOILER")}</span>
+                          </button>
+                        )}
                       </div>
                     </div>
                     <button
@@ -567,30 +589,50 @@ export default function ChatInputArea({
                     <p className="text-xs text-onicord-muted">
                       {formatBytes(displayPendingFile.size)}
                     </p>
-                    {isMedia && onTogglePendingFileNsfw && (
-                      <button
-                        type="button"
-                        onClick={() => onTogglePendingFileNsfw(0)}
-                        title={
-                          channelAllowsNsfw
-                            ? t("chat.nsfwMarkTooltip", "Marcar archivo como contenido NSFW (+18)")
-                            : t("chat.nsfwNotAllowedInChannel", "Este canal no tiene permitido el envío de contenido NSFW.")
-                        }
-                        className={`mt-1.5 inline-flex items-center gap-1.5 px-2 py-0.5 rounded-lg text-xs font-semibold border transition-colors cursor-pointer ${
-                          isNsfw
-                            ? "bg-onicord-danger/20 text-onicord-danger border-onicord-danger/40"
-                            : channelAllowsNsfw
-                              ? "bg-onicord-surface/80 text-onicord-muted border-onicord-border-strong hover:text-onicord-text hover:bg-onicord-hover"
-                              : "bg-onicord-surface/40 text-onicord-muted/50 border-onicord-border"
-                        }`}
-                      >
-                        <MaterialIcon
-                          name={isNsfw ? "check_box" : "check_box_outline_blank"}
-                          size={14}
-                        />
-                        <span>{t("chat.nsfwLabel", "NSFW (+18)")}</span>
-                      </button>
-                    )}
+                    <div className="mt-1.5 flex items-center gap-1.5 flex-wrap">
+                      {isMedia && onTogglePendingFileNsfw && (
+                        <button
+                          type="button"
+                          onClick={() => onTogglePendingFileNsfw(0)}
+                          title={
+                            channelAllowsNsfw
+                              ? t("chat.nsfwMarkTooltip", "Marcar archivo como contenido NSFW (+18)")
+                              : t("chat.nsfwNotAllowedInChannel", "Este canal no tiene permitido el envío de contenido NSFW.")
+                          }
+                          className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-lg text-xs font-semibold border transition-colors cursor-pointer ${
+                            isNsfw
+                              ? "bg-onicord-danger/20 text-onicord-danger border-onicord-danger/40"
+                              : channelAllowsNsfw
+                                ? "bg-onicord-surface/80 text-onicord-muted border-onicord-border-strong hover:text-onicord-text hover:bg-onicord-hover"
+                                : "bg-onicord-surface/40 text-onicord-muted/50 border-onicord-border"
+                          }`}
+                        >
+                          <MaterialIcon
+                            name={isNsfw ? "check_box" : "check_box_outline_blank"}
+                            size={14}
+                          />
+                          <span>{t("chat.nsfwLabel", "NSFW (+18)")}</span>
+                        </button>
+                      )}
+                      {onTogglePendingFileSpoiler && (
+                        <button
+                          type="button"
+                          onClick={() => onTogglePendingFileSpoiler(0)}
+                          title={t("chat.spoilerMarkTooltip", "Marcar archivo como Spoiler")}
+                          className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-lg text-xs font-semibold border transition-colors cursor-pointer ${
+                            displayPendingFile?.isSpoiler
+                              ? "bg-onicord-accent/20 text-onicord-accent border-onicord-accent/40"
+                              : "bg-onicord-surface/80 text-onicord-muted border-onicord-border-strong hover:text-onicord-text hover:bg-onicord-hover"
+                          }`}
+                        >
+                          <MaterialIcon
+                            name={displayPendingFile?.isSpoiler ? "check_box" : "check_box_outline_blank"}
+                            size={14}
+                          />
+                          <span>{t("chat.spoilerBadge", "SPOILER")}</span>
+                        </button>
+                      )}
+                    </div>
                   </div>
 
                   <button

@@ -714,6 +714,17 @@ function registerP2PServerHandlers() {
     return global.roomManager.getVoiceSnapshot();
   });
 
+  ipcMain.handle("voice:follow-event", async (_event, { type, payload } = {}) => {
+    if (!global.roomManager) return { ok: false };
+    return global.roomManager.sendVoiceFollowEvent(type, payload);
+  });
+
+  ipcMain.handle("voice:set-follow-session", async (_event, session) => {
+    if (!global.roomManager) return { ok: false };
+    global.roomManager.setVoiceFollowSession(session || null);
+    return { ok: true };
+  });
+
   ipcMain.handle("voice:speaking", async (_event, isSpeaking, volumeLevel) => {
     if (!global.roomManager) return { ok: false };
     global.roomManager.sendSpeakingState(isSpeaking, volumeLevel);

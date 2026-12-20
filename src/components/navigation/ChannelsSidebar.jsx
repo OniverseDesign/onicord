@@ -1,8 +1,9 @@
-import React, { useState, useEffect, useMemo } from "react";
+import React, { useState, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import SmartAnimatedImage from "../ui/SmartAnimatedImage";
 import FlameBadge from "../ui/FlameBadge";
 import VoiceUserItem from "../voice/VoiceUserItem";
+import { UserAvatar } from "../ui/UserListItem";
 import MusicIsland from "../ui/MusicIsland";
 import UserPanel from "./UserPanel";
 import Tooltip from "../ui/Tooltip";
@@ -115,6 +116,304 @@ export function ChannelButton({
   );
 }
 
+const MAX_COLLAPSED_AVATARS = 5;
+const CATEGORY_FLIGHT_DURATION_MS = 280;
+const CATEGORY_FLIGHT_STAGGER_MS = 24;
+const CATEGORY_EASING = "cubic-bezier(0.22, 1, 0.36, 1)";
+
+function CollapsibleCategorySection({
+  cat,
+  displayName,
+  isCollapsed,
+  toggleCategory,
+  catChannels,
+  collapsedVoiceUsers,
+  activeVoiceChannelNames,
+  renderChannelNode,
+  emptyLabel,
+}) {
+  const containerRef = useRef(null);
+  const prevCollapsedRef = useRef(Boolean(isCollapsed));
+  const pendingSourceRef = useRef(null);
+  const rafRef = useRef({ outer: 0, inner: 0 });
+  const timeoutRef = useRef(0);
+  const [flyingAvatars, setFlyingAvatars] = useState([]);
+
+  const visibleCollapsedUsers = collapsedVoiceUsers.slice(0, MAX_COLLAPSED_AVATARS);
+  const extraCollapsedUsersCount = Math.max(
+    0,
+    collapsedVoiceUsers.length - MAX_COLLAPSED_AVATARS,
+  );
+  const visibleUsersRef = useRef(visibleCollapsedUsers);
+  visibleUsersRef.current = visibleCollapsedUsers;
+
+  const flyingKeys = useMemo(
+    () => new Set(flyingAvatars.map((f) => f.key)),
+    [flyingAvatars],
+  );
+
+  const getUserKey = (m) => String(m.id || m.peerId || "");
+
+  const handleToggle = () => {
+    const prefersReducedMotion =
+      typeof window !== "undefined" &&
+      window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
+
+    if (!prefersReducedMotion && visibleCollapsedUsers.length > 0 && containerRef.current) {
+      const containerRect = containerRef.current.getBoundingClientRect();
+      const rects = {};
+      const direction = isCollapsed ? "expand" : "collapse";
+
+      visibleCollapsedUsers.forEach((m) => {
+        const key = getUserKey(m);
+        if (!key) return;
+        const escaped = CSS.escape(key);
+        const selector =
+          direction === "collapse"
+            ? `[data-voice-user-key="${escaped}"] [data-voice-avatar-slot="true"]`
+            : `[data-collapsed-avatar-key="${escaped}"]`;
+        const el = containerRef.current.querySelector(selector);
+        if (!el) return;
+        const rect = el.getBoundingClientRect();
+        if (rect.width === 0 && rect.height === 0) return;
+        rects[key] = {
+          x: rect.left - containerRect.left,
+          y: rect.top - containerRect.top,
+        };
+      });
+
+      pendingSourceRef.current = { rects, direction };
+    } else {
+      pendingSourceRef.current = null;
+    }
+
+    toggleCategory(cat.id);
+  };
+
+  useLayoutEffect(() => {
+    const collapsedNow = Boolean(isCollapsed);
+    if (prevCollapsedRef.current === collapsedNow) return undefined;
+    prevCollapsedRef.current = collapsedNow;
+
+    if (rafRef.current.outer) cancelAnimationFrame(rafRef.current.outer);
+    if (rafRef.current.inner) cancelAnimationFrame(rafRef.current.inner);
+    if (timeoutRef.current) clearTimeout(timeoutRef.current);
+
+    const pending = pendingSourceRef.current;
+    pendingSourceRef.current = null;
+
+    if (!pending || !containerRef.current) {
+      setFlyingAvatars([]);
+      return undefined;
+    }
+
+    const containerRect = containerRef.current.getBoundingClientRect();
+
+    const flights = [];
+    visibleUsersRef.current.forEach((m, idx) => {
+      const key = getUserKey(m);
+      const src = pending.rects[key];
+      if (!key || !src) return;
+      const escaped = CSS.escape(key);
+      const selector =
+        pending.direction === "collapse"
+          ? `[data-collapsed-avatar-key="${escaped}"]`
+          : `[data-voice-user-key="${escaped}"] [data-voice-avatar-slot="true"]`;
+      const el = containerRef.current.querySelector(selector);
+      if (!el) return;
+      const rect = el.getBoundingClientRect();
+      const toX = rect.left - containerRect.left;
+      const toY = rect.top - containerRect.top;
+
+      flights.push({
+        key,
+        member: m,
+        fromX: src.x,
+        fromY: src.y,
+        toX,
+        toY,
+        delay: idx * CATEGORY_FLIGHT_STAGGER_MS,
+        active: false,
+      });
+    });
+
+    if (flights.length === 0) {
+      setFlyingAvatars([]);
+      return undefined;
+    }
+
+    setFlyingAvatars(flights);
+
+    rafRef.current.outer = requestAnimationFrame(() => {
+      rafRef.current.inner = requestAnimationFrame(() => {
+        setFlyingAvatars((prev) => prev.map((f) => ({ ...f, active: true })));
+      });
+    });
+
+    const totalMs =
+      CATEGORY_FLIGHT_DURATION_MS +
+      (flights.length - 1) * CATEGORY_FLIGHT_STAGGER_MS +
+      40;
+    timeoutRef.current = window.setTimeout(() => {
+      setFlyingAvatars([]);
+    }, totalMs);
+
+    return () => {
+      if (rafRef.current.outer) cancelAnimationFrame(rafRef.current.outer);
+      if (rafRef.current.inner) cancelAnimationFrame(rafRef.current.inner);
+      if (timeoutRef.current) clearTimeout(timeoutRef.current);
+    };
+  }, [isCollapsed]);
+
+  const hiddenKeysArg = flyingKeys.size > 0 ? flyingKeys : null;
+
+  return (
+    <div ref={containerRef} className="relative mt-2">
+      <div
+        onClick={handleToggle}
+        className="flex items-center px-2 cursor-pointer group text-onicord-muted hover:text-onicord-text transition-colors select-none"
+      >
+        <p className="onicord-category !mt-0 !mb-0 flex-1 group-hover:text-onicord-text truncate">
+          {displayName ?? cat.name}
+        </p>
+        <span
+          className={`transition-transform duration-[280ms] ease-[cubic-bezier(0.22,1,0.36,1)] flex items-center justify-center text-onicord-muted group-hover:text-onicord-text ${
+            isCollapsed ? "rotate-0" : "rotate-90"
+          }`}
+        >
+          <MaterialIcon name="chevron_right" size={16} />
+        </span>
+      </div>
+
+      <div className="grid items-start">
+        {collapsedVoiceUsers.length > 0 && (
+          <div
+            className={`col-start-1 row-start-1 grid transition-[grid-template-rows,opacity] duration-[280ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
+              isCollapsed
+                ? "z-10 grid-rows-[1fr] opacity-100 pointer-events-auto"
+                : "z-0 grid-rows-[0fr] opacity-0 pointer-events-none"
+            }`}
+          >
+            <div className="overflow-hidden">
+              <Tooltip content={activeVoiceChannelNames.join(", ")} side="right">
+                <button
+                  type="button"
+                  onClick={handleToggle}
+                  className="flex w-[calc(100%-16px)] mx-2 my-0.5 items-center gap-1.5 rounded-onicord-button px-2 py-1 text-left text-onicord-muted hover:text-onicord-text hover:bg-onicord-tint/[0.04] transition-colors cursor-pointer group select-none"
+                >
+                  <MaterialIcon
+                    name="volume_up"
+                    size="lg"
+                    className={`shrink-0 transition-all duration-[260ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                      isCollapsed
+                        ? "opacity-80 scale-100 group-hover:opacity-100"
+                        : "opacity-0 scale-90"
+                    }`}
+                  />
+                  <div className="flex items-center -space-x-2.5 py-0.5 min-w-0">
+                    {visibleCollapsedUsers.map((m, idx) => {
+                      const userKey = getUserKey(m);
+                      const isFlying = flyingKeys.has(userKey);
+                      return (
+                        <div
+                          key={`${m.id || "self"}-${m.peerId || "local"}-${idx}`}
+                          className={`relative rounded-full p-[2px] bg-onicord-base shrink-0 ${
+                            m.isSpeaking ? "z-10" : ""
+                          } ${isFlying ? "opacity-0" : "opacity-100"}`}
+                        >
+                          <div data-collapsed-avatar-key={userKey} className="h-6 w-6">
+                            <UserAvatar
+                              src={m.avatar}
+                              name={m.nickname}
+                              size="sm"
+                              className="!h-6 !w-6"
+                              isSpeaking={m.isSpeaking}
+                              isMuted={Boolean(m.muted || m.deafened)}
+                            />
+                          </div>
+                        </div>
+                      );
+                    })}
+                    {extraCollapsedUsersCount > 0 && (
+                      <div
+                        style={{
+                          transitionDelay: isCollapsed ? "120ms" : "0ms",
+                        }}
+                        className={`relative rounded-full p-[2px] bg-onicord-base shrink-0 transition-all duration-[260ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                          isCollapsed
+                            ? "opacity-100 scale-100 translate-x-0"
+                            : "opacity-0 scale-75 -translate-x-2"
+                        }`}
+                      >
+                        <div className="h-6 w-6 rounded-full bg-onicord-island flex items-center justify-center text-2xs font-semibold text-onicord-subtext">
+                          +{extraCollapsedUsersCount}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                </button>
+              </Tooltip>
+            </div>
+          </div>
+        )}
+
+        <div
+          style={{
+            transition: isCollapsed
+              ? "grid-template-rows 280ms cubic-bezier(0.22, 1, 0.36, 1), opacity 150ms ease-out"
+              : "grid-template-rows 280ms cubic-bezier(0.22, 1, 0.36, 1), opacity 240ms ease-out",
+          }}
+          className={`col-start-1 row-start-1 grid ${
+            isCollapsed
+              ? "z-0 grid-rows-[0fr] opacity-0 pointer-events-none"
+              : "z-10 grid-rows-[1fr] opacity-100 pointer-events-auto"
+          }`}
+        >
+          <div className="overflow-hidden">
+            <div className="mt-1 space-y-[2px]">
+              {catChannels.length === 0 ? (
+                <p className="text-2xs text-onicord-faded italic px-6 py-1">
+                  {emptyLabel}
+                </p>
+              ) : (
+                catChannels.map((ch) => renderChannelNode(ch, hiddenKeysArg))
+              )}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {flyingAvatars.length > 0 && (
+        <div className="pointer-events-none absolute inset-0 z-20 overflow-visible">
+          {flyingAvatars.map((f, idx) => (
+            <div
+              key={f.key}
+              style={{
+                transform: `translate3d(${f.active ? f.toX : f.fromX}px, ${f.active ? f.toY : f.fromY}px, 0)`,
+                transitionProperty: "transform",
+                transitionDuration: `${CATEGORY_FLIGHT_DURATION_MS}ms`,
+                transitionTimingFunction: CATEGORY_EASING,
+                transitionDelay: `${f.delay}ms`,
+                zIndex: f.member.isSpeaking ? 20 : idx + 1,
+              }}
+              className="absolute left-0 top-0 -m-[2px] rounded-full p-[2px] bg-onicord-base will-change-transform"
+            >
+              <UserAvatar
+                src={f.member.avatar}
+                name={f.member.nickname}
+                size="sm"
+                className="!h-6 !w-6"
+                isSpeaking={f.member.isSpeaking}
+                isMuted={Boolean(f.member.muted || f.member.deafened)}
+              />
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function ChannelsSidebar({
   server,
   profile,
@@ -183,22 +482,6 @@ export default function ChannelsSidebar({
   const isCategoryNode = (c) =>
     c.type === "category" || String(c.id).startsWith("cat-");
 
-  const textChannels =
-    server.channels?.filter(
-      (c) =>
-        (c.type === "text" || c.type === "forum" || c.type === "whiteboard" || !c.type) &&
-        !isCategoryNode(c) &&
-        hasChannelAccess(server, c, profile?.id),
-    ) ?? [];
-
-  const voiceChannels =
-    server.channels?.filter(
-      (c) =>
-        c.type === "voice" &&
-        !isCategoryNode(c) &&
-        hasChannelAccess(server, c, profile?.id),
-    ) ?? [];
-
   const categories = server.channels?.filter(isCategoryNode) || [];
   const orphanChannels =
     server.channels?.filter(
@@ -207,11 +490,16 @@ export default function ChannelsSidebar({
         !c.parentId &&
         hasChannelAccess(server, c, profile?.id),
     ) ?? [];
-  const hasAnyCategory = categories.length > 0;
 
   const getLocalizedChannelName = (chNode) => {
-    if (chNode.name === "general") {
-      return t("serverSettings.channels.defaultTextChannelName", "general");
+    if (chNode.id === "cat-text" && chNode.name === "Text Channels") {
+      return t("serverSettings.channels.textChannels", "Text Channels");
+    }
+    if (chNode.id === "cat-voice" && chNode.name === "Voice Channels") {
+      return t("serverSettings.channels.voiceChannels", "Voice Channels");
+    }
+    if (chNode.name === "general" || chNode.name === "General") {
+      return t("serverSettings.channels.defaultTextChannelName", "General");
     }
     if (chNode.name === "Voice Lounge") {
       return t("serverSettings.channels.defaultVoiceChannelName", "Voice Lounge");
@@ -219,7 +507,7 @@ export default function ChannelsSidebar({
     return chNode.name;
   };
 
-  const renderChannelNode = (ch) => {
+  const renderChannelNode = (ch, hiddenVoiceAvatarKeys = null) => {
     const isChMuted = localStorage.getItem(`channel_notif_mode_${ch.id}`) === "nothing";
 
     if (ch.type === "text" || ch.type === "forum" || ch.type === "whiteboard") {
@@ -256,6 +544,7 @@ export default function ChannelsSidebar({
       const voiceStartTime = voiceStartTimesRef?.current?.[ch.id];
       const canConnectVoice = checkPermission(server, profile?.id, "connect_voice");
       const isAfkChannel = server?.afkSettings?.channelId === ch.id;
+      const isFollowEphemeral = Boolean(ch.isFollowEphemeral);
 
       const handleMusicBadgeActivate = (e) => {
         e.stopPropagation();
@@ -326,10 +615,14 @@ export default function ChannelsSidebar({
                 selectVoiceChannel(ch.id);
               }
             }}
-            onContextMenu={(e) => handleChannelContextMenu(e, ch)}
+            onContextMenu={(e) => {
+              if (!isFollowEphemeral) handleChannelContextMenu(e, ch);
+            }}
             isMuted={isChMuted}
             icon={
-              !canConnectVoice ? (
+              isFollowEphemeral ? (
+                <MaterialIcon name="lock" size="lg" className="shrink-0" />
+              ) : !canConnectVoice ? (
                 <MaterialIcon name="lock" size="lg" className="text-onicord-muted opacity-70 shrink-0" />
               ) : isAfkChannel ? (
                 <MaterialIcon name="bedtime" size="lg" className="shrink-0" />
@@ -337,9 +630,35 @@ export default function ChannelsSidebar({
                 <MaterialIcon name="volume_up" size="lg" />
               )
             }
-            label={getLocalizedChannelName(ch)}
+            label={isFollowEphemeral ? ch.name : getLocalizedChannelName(ch)}
             rightContent={
               <div className="flex items-center gap-1.5 ml-auto shrink-0">
+                {isFollowEphemeral && (
+                  <Tooltip
+                    content={t("voice.followExitTooltip", "Salir y volver al canal anterior")}
+                    side="top"
+                  >
+                    <span
+                      role="button"
+                      tabIndex={0}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        e.preventDefault();
+                        globalVoice.exitFollowChannel?.();
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" || e.key === " ") {
+                          e.stopPropagation();
+                          e.preventDefault();
+                          globalVoice.exitFollowChannel?.();
+                        }
+                      }}
+                      className="onicord-live-badge-interactive !animate-none cursor-pointer"
+                    >
+                      <MaterialIcon name="logout" size="base" />
+                    </span>
+                  </Tooltip>
+                )}
                 {hasActiveMusicInChannel && (
                   <Tooltip
                     content={
@@ -422,6 +741,11 @@ export default function ChannelsSidebar({
                   activity={m.activity}
                   connectionType={m.connectionType}
                   draggable={canMoveMembers}
+                  hideAvatar={Boolean(
+                    hiddenVoiceAvatarKeys &&
+                      typeof hiddenVoiceAvatarKeys.has === "function" &&
+                      hiddenVoiceAvatarKeys.has(String(m.id || m.peerId || "")),
+                  )}
                   onContextMenu={(e) => handleMemberContextMenu?.(e, m)}
                   onJoinStream={async (targetPeerId) => {
                     setIsMultiStreamMode?.(false);
@@ -580,82 +904,74 @@ export default function ChannelsSidebar({
         })()}
 
         <div className="flex-1 overflow-y-auto">
-          {!hasAnyCategory ? (
-            <>
-              {textChannels.length > 0 && (
-                <>
-                  <p className="onicord-category">
-                    {t("serverSettings.channels.textChannels")}
-                  </p>
-                  {textChannels.map(renderChannelNode)}
-                </>
-              )}
-              {voiceChannels.length > 0 && (
-                <>
-                  <p className="onicord-category mt-4">
-                    {t("serverSettings.channels.voiceChannels")}
-                  </p>
-                  {voiceChannels.map(renderChannelNode)}
-                </>
-              )}
-            </>
-          ) : (
-            <>
-              {categories.map((cat) => {
-                const isCollapsed = collapsedCategories[cat.id];
-                const catChannels = server.channels.filter(
-                  (c) =>
-                    String(c.parentId) === String(cat.id) &&
-                    hasChannelAccess(server, c, profile?.id),
-                );
+          {(() => {
+            const isActiveFollowHere =
+              Boolean(voice.inVoice) &&
+              typeof globalVoice.currentVoiceChannelId === "string" &&
+              globalVoice.currentVoiceChannelId.startsWith("follow:") &&
+              globalVoice.currentVoiceServerId === server.id;
+            const followChannelNode = isActiveFollowHere
+              ? {
+                  id: globalVoice.currentVoiceChannelId,
+                  name: t("voice.followChannelName", "Esquina privada"),
+                  type: "voice",
+                  isFollowEphemeral: true,
+                }
+              : null;
 
-                return (
-                  <div key={cat.id} className="mt-2">
-                    <div
-                      onClick={() => toggleCategory(cat.id)}
-                      className="flex items-center px-2 cursor-pointer group text-onicord-muted hover:text-onicord-text transition-colors select-none"
-                    >
-                      <p className="onicord-category !mt-0 !mb-0 flex-1 group-hover:text-onicord-text truncate">
-                        {cat.name}
-                      </p>
-                      <span
-                        className={`transition-transform duration-normal ease-out flex items-center justify-center text-onicord-muted group-hover:text-onicord-text ${
-                          isCollapsed ? "rotate-0" : "rotate-90"
-                        }`}
-                      >
-                        <MaterialIcon name="chevron_right" size={16} />
-                      </span>
-                    </div>
+            return (
+              <>
+                {categories.map((cat) => {
+                  const isCollapsed = collapsedCategories[cat.id];
+                  const catChannels = server.channels.filter(
+                    (c) =>
+                      String(c.parentId) === String(cat.id) &&
+                      hasChannelAccess(server, c, profile?.id),
+                  );
+                  const catVoiceChannels = catChannels.filter((c) => c.type === "voice");
+                  const catVoiceChannelIds = new Set(catVoiceChannels.map((c) => c.id));
+                  const collapsedVoiceUsersRaw =
+                    catVoiceChannelIds.size > 0
+                      ? voiceMembersDisplay.filter((m) => catVoiceChannelIds.has(m.channelId))
+                      : [];
+                  const seenVoiceUserKeys = new Set();
+                  const collapsedVoiceUsers = collapsedVoiceUsersRaw.filter((m) => {
+                    const key = m.id || m.peerId;
+                    if (!key || seenVoiceUserKeys.has(key)) return false;
+                    seenVoiceUserKeys.add(key);
+                    return true;
+                  });
+                  const activeVoiceChannelIds = new Set(
+                    collapsedVoiceUsersRaw.map((m) => m.channelId),
+                  );
+                  const activeVoiceChannelNames = catVoiceChannels
+                    .filter((c) => activeVoiceChannelIds.has(c.id))
+                    .map((c) => (c.isFollowEphemeral ? c.name : getLocalizedChannelName(c)));
 
-                    <div
-                      className={`grid transition-[grid-template-rows,opacity] duration-normal ease-out ${
-                        isCollapsed
-                          ? "grid-rows-[0fr] opacity-0 pointer-events-none"
-                          : "grid-rows-[1fr] opacity-100 pointer-events-auto"
-                      }`}
-                    >
-                      <div className="overflow-hidden">
-                        <div className="mt-1 space-y-[2px]">
-                          {catChannels.length === 0 ? (
-                            <p className="text-2xs text-onicord-faded italic px-6 py-1">
-                              {t("common.offline")}
-                            </p>
-                          ) : (
-                            catChannels.map(renderChannelNode)
-                          )}
-                        </div>
-                      </div>
-                    </div>
+                  return (
+                    <CollapsibleCategorySection
+                      key={cat.id}
+                      cat={cat}
+                      displayName={getLocalizedChannelName(cat)}
+                      isCollapsed={isCollapsed}
+                      toggleCategory={toggleCategory}
+                      catChannels={catChannels}
+                      collapsedVoiceUsers={collapsedVoiceUsers}
+                      activeVoiceChannelNames={activeVoiceChannelNames}
+                      renderChannelNode={renderChannelNode}
+                      emptyLabel={t("common.offline")}
+                    />
+                  );
+                })}
+                {(orphanChannels.length > 0 || followChannelNode) && (
+                  <div className="mt-2">
+                    {orphanChannels.map(renderChannelNode)}
+                    {followChannelNode && renderChannelNode(followChannelNode)}
                   </div>
-                );
-              })}
-              {orphanChannels.length > 0 && (
-                <div className="mt-2">
-                  {orphanChannels.map(renderChannelNode)}
-                </div>
-              )}
-            </>
-          )}
+                )}
+              </>
+            );
+          })()}
         </div>
       </aside>
 
@@ -670,7 +986,12 @@ export default function ChannelsSidebar({
         muted={voice.muted}
         deafened={voice.deafened}
         voiceServerName={globalVoice.currentVoiceServer?.name || server.name}
-        voiceChannelName={resolvedVoiceChannelName}
+        voiceChannelName={
+          typeof globalVoice.currentVoiceChannelId === "string" &&
+          globalVoice.currentVoiceChannelId.startsWith("follow:")
+            ? t("voice.followChannelName", "Esquina privada")
+            : resolvedVoiceChannelName
+        }
         onToggleMute={voice.toggleMute}
         onToggleDeafen={voice.toggleDeafen}
         onDisconnect={handleDisconnectVoice}

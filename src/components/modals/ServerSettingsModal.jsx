@@ -16,6 +16,7 @@ const ServerInviteTab = lazy(() => import("../settings/ServerInviteTab"));
 const ServerStorageTab = lazy(() => import("../settings/ServerStorageTab"));
 const ServerNetworkTab = lazy(() => import("../settings/ServerNetworkTab"));
 const ServerAuditTab = lazy(() => import("../settings/ServerAuditTab"));
+const ServerAutomodTab = lazy(() => import("../settings/ServerAutomodTab"));
 const ServerPluginsTab = lazy(() => import("../settings/ServerPluginsTab"));
 const ServerWebhooksTab = lazy(() => import("../settings/ServerWebhooksTab"));
 const ServerDiscoverTab = lazy(() => import("../settings/ServerDiscoverTab"));
@@ -32,6 +33,7 @@ const DEFAULT_DISCOVER_CONFIG = {
 const DEFAULT_ROLE_SETTINGS = { enabled: false, roleId: null };
 const DEFAULT_WELCOME_SETTINGS = { enabled: false, channelId: null, template: "" };
 const DEFAULT_AFK_SETTINGS = { channelId: null, timeout: 300 };
+const DEFAULT_AUTOMOD_SETTINGS = null;
 
 function slugId(prefix, name) {
   const base = name
@@ -120,6 +122,15 @@ export default function ServerSettingsModal({
             features: [
               { id: "memberList", label: t("serverSettings.members.list", "Miembros sincronizados P2P"), keywords: ["miembros", "usuarios", "amigos", "personas", "lista"] },
               { id: "memberKickBan", label: t("serverSettings.members.kickBan", "Expulsar o banear miembros"), keywords: ["kick", "ban", "expulsar", "bloquear", "echar"] },
+            ],
+          },
+          {
+            id: "automod",
+            label: t("serverSettings.tabs.automod", "AutoMod"),
+            icon: "gavel",
+            keywords: ["automod", "moderacion", "censura", "spam", "palabras", "filtro"],
+            features: [
+              { id: "automodConfig", label: t("serverSettings.automod.title", "AutoMod"), keywords: ["automod", "censura", "spam", "palabras", "enlaces"] },
             ],
           },
           {
@@ -244,6 +255,9 @@ export default function ServerSettingsModal({
   const [afkSettings, setAfkSettings] = useState(
     server?.afkSettings ?? DEFAULT_AFK_SETTINGS
   );
+  const [automodSettings, setAutomodSettings] = useState(
+    server?.automodSettings ?? DEFAULT_AUTOMOD_SETTINGS
+  );
 
   useEffect(() => {
     if (server) {
@@ -266,6 +280,7 @@ export default function ServerSettingsModal({
       setDefaultRoleSettings(server.defaultRoleSettings ?? DEFAULT_ROLE_SETTINGS);
       setWelcomeSettings(server.welcomeSettings ?? DEFAULT_WELCOME_SETTINGS);
       setAfkSettings(server.afkSettings ?? DEFAULT_AFK_SETTINGS);
+      setAutomodSettings(server.automodSettings ?? DEFAULT_AUTOMOD_SETTINGS);
       setDiscoverConfig(server.discoverConfig ?? DEFAULT_DISCOVER_CONFIG);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -306,11 +321,11 @@ export default function ServerSettingsModal({
       type === "category"
         ? t("serverSettings.channels.defaultCategoryName", "Category")
         : type === "text"
-          ? t("serverSettings.channels.defaultTextChannelName", "general")
+          ? t("serverSettings.channels.defaultTextChannelName", "General")
           : type === "forum"
-            ? t("serverSettings.channels.defaultForumChannelName", "foro")
+            ? t("serverSettings.channels.defaultForumChannelName", "Foro")
             : type === "whiteboard"
-              ? t("serverSettings.channels.defaultWhiteboardChannelName", "pizarra")
+              ? t("serverSettings.channels.defaultWhiteboardChannelName", "Pizarra")
               : isAfkType
                 ? t("serverSettings.channels.defaultAfkChannelName", "AFK")
                 : t("serverSettings.channels.defaultVoiceChannelName", "Voice Lounge");
@@ -593,6 +608,7 @@ export default function ServerSettingsModal({
         defaultRoleSettings,
         welcomeSettings,
         afkSettings,
+        automodSettings,
         ownerId: serverWithCopy.ownerId,
         channels: channels.map((c) => {
           const isCat =
@@ -652,6 +668,7 @@ export default function ServerSettingsModal({
     if (JSON.stringify(defaultRoleSettings) !== JSON.stringify(server.defaultRoleSettings ?? DEFAULT_ROLE_SETTINGS)) return true;
     if (JSON.stringify(welcomeSettings) !== JSON.stringify(server.welcomeSettings ?? DEFAULT_WELCOME_SETTINGS)) return true;
     if (JSON.stringify(afkSettings) !== JSON.stringify(server.afkSettings ?? DEFAULT_AFK_SETTINGS)) return true;
+    if (JSON.stringify(automodSettings) !== JSON.stringify(server.automodSettings ?? DEFAULT_AUTOMOD_SETTINGS)) return true;
     return false;
   }, [
     server,
@@ -675,6 +692,7 @@ export default function ServerSettingsModal({
     defaultRoleSettings,
     welcomeSettings,
     afkSettings,
+    automodSettings,
   ]);
 
   const renderFooter = () => {
@@ -944,6 +962,15 @@ export default function ServerSettingsModal({
         />
       )}
       
+      {section === "automod" && (
+        <ServerAutomodTab
+          automodSettings={automodSettings}
+          setAutomodSettings={setAutomodSettings}
+          roles={roles}
+          channels={channels}
+        />
+      )}
+
       {section === "audit" && (
         <ServerAuditTab
           server={serverWithCopy}

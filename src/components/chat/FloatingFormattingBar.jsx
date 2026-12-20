@@ -80,6 +80,15 @@ const FloatingFormattingBar = memo(({ selection, applyFormatting, t }) => {
         <button
           type="button"
           onMouseDown={(e) => e.preventDefault()}
+          onClick={() => applyFormatting("||", "||")}
+          className="p-1 px-2.5 rounded-full text-xs font-mono font-bold text-onicord-text hover:bg-onicord-hover transition-colors cursor-pointer"
+          title={t("chat.formatSpoiler", "Spoiler (||texto||)")}
+        >
+          ||
+        </button>
+        <button
+          type="button"
+          onMouseDown={(e) => e.preventDefault()}
           onClick={() => applyFormatting("`", "`")}
           className="p-1 px-2.5 rounded-full text-xs font-mono text-onicord-text hover:bg-onicord-hover transition-colors cursor-pointer"
           title={t("chat.formatCode")}

@@ -13,7 +13,7 @@ import { getCustomCSSState, applyCustomCSS, getWindowMicaEnabled, applyWindowMic
 import { VoiceProvider, useGlobalVoice } from "./context/VoiceContext";
 import { MusicProvider, useMusicSession } from "./context/MusicContext";
 import { WatchPartyProvider, useWatchParty } from "./context/WatchPartyContext";
-import { StreamerModeProvider } from "./context/StreamerModeContext";
+import { initStreamerModeSync } from "./stores/useStreamerModeStore";
 import { useAppUpdater } from "./hooks/useAppUpdater";
 import { useSupportPrompt } from "./hooks/useSupportPrompt";
 import { initGlobalPlaytimeTracker } from "./lib/playtimeTracker";
@@ -492,9 +492,11 @@ export default function App() {
   useEffect(() => {
     const cleanup = initGlobalPlaytimeTracker();
     const cleanupEmojis = initCustomEmojisSync();
+    const cleanupStreamer = initStreamerModeSync();
     return () => {
       cleanup?.();
       cleanupEmojis?.();
+      cleanupStreamer?.();
     };
   }, []);
 
@@ -1019,10 +1021,9 @@ export default function App() {
   }, []);
 
   return (
-    <StreamerModeProvider>
-      <VoiceProvider profile={profile}>
-        <MusicProvider profile={profile} activeServer={activeServer}>
-          <WatchPartyProvider profile={profile} activeServer={activeServer}>
+    <VoiceProvider profile={profile}>
+      <MusicProvider profile={profile} activeServer={activeServer}>
+        <WatchPartyProvider profile={profile} activeServer={activeServer}>
             <MediaActivityThrottlingSync />
             <div className="flex h-full w-full flex-col overflow-hidden bg-onicord-base text-onicord-text relative">
               <TitleBar />
@@ -1108,6 +1109,5 @@ export default function App() {
           </WatchPartyProvider>
         </MusicProvider>
       </VoiceProvider>
-    </StreamerModeProvider>
   );
 }

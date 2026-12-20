@@ -31,6 +31,7 @@ export default function ToastContainer() {
         senderName,
         icon,
         buttons,
+        persistent,
         onDismiss,
       } = e.detail || {};
 
@@ -46,15 +47,18 @@ export default function ToastContainer() {
           senderName: senderName || null,
           icon: icon || null,
           buttons: Array.isArray(buttons) ? buttons : null,
+          persistent: Boolean(persistent),
           onDismiss: typeof onDismiss === "function" ? onDismiss : null,
         },
       ]);
 
-      const timeoutId = setTimeout(() => {
-        timersRef.current.delete(id);
-        setToasts((prev) => prev.filter((t) => t.id !== id));
-      }, duration || 7500);
-      timersRef.current.set(id, timeoutId);
+      if (!persistent && duration !== 0) {
+        const timeoutId = setTimeout(() => {
+          timersRef.current.delete(id);
+          setToasts((prev) => prev.filter((t) => t.id !== id));
+        }, duration || 7500);
+        timersRef.current.set(id, timeoutId);
+      }
     };
 
     window.addEventListener("onicord:toast", handleToast);
@@ -118,8 +122,6 @@ export default function ToastContainer() {
           if (toast.action.url) {
             if (window.electronAPI?.openExternalLink) {
               window.electronAPI.openExternalLink(toast.action.url);
-            } else if (window.electronAPI?.openExternal) {
-              window.electronAPI.openExternal(toast.action.url);
             } else {
               window.open(toast.action.url, "_blank", "noopener,noreferrer");
             }
@@ -269,7 +271,9 @@ export default function ToastContainer() {
                         className={
                           btn.variant === "support"
                             ? "px-3 py-1 rounded-lg bg-onicord-warning-vivid/20 hover:bg-onicord-warning-vivid/30 border border-onicord-warning-vivid/50 text-onicord-warning-vivid text-xs font-bold transition active:scale-95 cursor-pointer"
-                            : "px-2.5 py-1 rounded-lg text-onicord-muted hover:text-onicord-text hover:bg-onicord-hover text-xs font-medium transition cursor-pointer"
+                            : btn.variant === "primary" || btn.variant === "success"
+                              ? "px-3 py-1 rounded-lg bg-onicord-accent/20 hover:bg-onicord-accent/30 border border-onicord-accent/50 text-onicord-accent text-xs font-bold transition active:scale-95 cursor-pointer"
+                              : "px-2.5 py-1 rounded-lg text-onicord-muted hover:text-onicord-text hover:bg-onicord-hover text-xs font-medium transition cursor-pointer"
                         }
                       >
                         {btn.label}
@@ -290,22 +294,24 @@ export default function ToastContainer() {
                 </div>
               )}
 
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  try {
-                    toast.onDismiss?.();
-                  } catch (err) {
-                    console.error("[ToastContainer] Error executing toast onDismiss callback:", err);
-                  }
-                  handleDismiss(toast.id);
-                }}
-                className="text-onicord-muted hover:text-onicord-text text-xs p-1 rounded-md hover:bg-onicord-hover transition cursor-pointer"
-                aria-label={t("common.closeNotification", "Cerrar notificación")}
-              >
-                ✕
-              </button>
+              {!(toast.persistent && hasButtons) && (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    try {
+                      toast.onDismiss?.();
+                    } catch (err) {
+                      console.error("[ToastContainer] Error executing toast onDismiss callback:", err);
+                    }
+                    handleDismiss(toast.id);
+                  }}
+                  className="text-onicord-muted hover:text-onicord-text text-xs p-1 rounded-md hover:bg-onicord-hover transition cursor-pointer"
+                  aria-label={t("common.closeNotification", "Cerrar notificación")}
+                >
+                  ✕
+                </button>
+              )}
             </div>
           </div>
         );

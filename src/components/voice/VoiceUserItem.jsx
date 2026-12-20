@@ -20,6 +20,7 @@ export default function VoiceUserItem({
   onJoinStream,
   draggable = false,
   onDragStart = null,
+  hideAvatar = false,
 }) {
   const { t } = useTranslation();
   const showRedBorder = muted || deafened;
@@ -61,6 +62,7 @@ export default function VoiceUserItem({
 
   return (
     <li
+      data-voice-user-key={String(userId || peerId || "")}
       draggable={draggable}
       onDragStart={
         draggable
@@ -99,6 +101,7 @@ export default function VoiceUserItem({
         onContextMenu={onContextMenu}
         nameColor={nameColor}
         showFlame={false}
+        hideAvatar={hideAvatar}
       />
     </li>
   );

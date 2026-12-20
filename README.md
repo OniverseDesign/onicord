@@ -71,12 +71,12 @@ All voice, chat, file sharing, screen streaming, torrent cinema, and synchronize
 
 ## Highlights
 
-* **Serverless P2P Mesh & Headless Node Mode**: Powered by Hyperswarm DHT (Noise XX), authenticated direct Noise TCP, WebRTC, and HKDF/AES-256-GCM encryption (`[E2EE2]:` rooms & X25519 ECDH DMs) backed by SQLite (WAL) and SHA-256 Content-Addressed Storage. Includes **Headless Node Mode ("Modo Nodo")**, freeing Chromium RAM/GPU while keeping your node, swarms, and unread queue active 24/7.
-* **Public P2P Discovery (Discover)**: Browse and join decentralized public communities via an isolated DHT swarm with tags, categories, and "Knock to Join" approvals—zero central directories and zero leakage of private room memberships.
-* **Crystal-Clear Voice, Webcam & 60 FPS Multi-Stream**: Adaptive Opus voice mesh, AFK voice channels, drag-and-drop voice moderation, webcam + screen PiP compositing, multi-stream grid views, digital loopback echo cancellation (AEC), and an optional **"Always Relay" (TURN-only)** toggle for IP privacy.
-* **Synchronized Watch Party, P2P Cinema & Jukebox**: Watch YouTube, web videos, or P2P torrents/magnets in sync with multi-audio/subtitle switching, intelligent voice ducking, and an embedded `yt-dlp` Jukebox.
-* **Rich Chat, Forums & Expressive Freedom**: Forum channels, ephemeral self-destructing messages, NSFW (+18) safeguards, per-server profiles, mosaic media galleries, virtualized HiDPI PDF viewer, Rich Presence activity grouping, webhooks, and RSS ingress.
-* **Adaptive Themes, Vault Backups & Modular Addons (`.onipkg`)**: Light & Dark adaptive themes with live CSS token syncing to sandboxed plugins, drag-and-drop server folders, encrypted `.onipkg` / `.onibackup` vaults, and Bento Dashboard widgets (including Sketchpad, Diagnostics, and Music).
+* **Serverless P2P Mesh & Headless Node Mode**: Powered by Hyperswarm DHT (Noise XX), authenticated direct Noise TCP, WebRTC, and HKDF/AES-256-GCM encryption (`[E2EE2]:` rooms & X25519 ECDH DMs) backed by SQLite (WAL), SHA-256 Content-Addressed Storage, and isolated Electron utility processes / worker threads. Includes **Headless Node Mode ("Modo Nodo")**, freeing Chromium RAM/GPU while keeping your node, swarms, and unread queue active 24/7.
+* **Public P2P Discovery (Discover)**: Browse and join decentralized public communities via an isolated DHT swarm with tags, categories, "Knock to Join" approvals, and signed owner revocations—zero central directories and zero leakage of private room memberships.
+* **Crystal-Clear Voice, DeepFilterNet3 AI Noise Suppression & 60 FPS Multi-Stream**: Adaptive Opus voice mesh with **DeepFilterNet3 neural noise suppression** (WASM AudioWorklet) and post-AGC leveling, unified route telemetry (`LAN`, `Direct`, `Relay`, `Via SFU`), AFK voice channels, drag-and-drop voice moderation, webcam + screen PiP compositing, multi-stream grid views, digital loopback echo cancellation (AEC), and an optional **"Always Relay" (TURN-only)** toggle for IP privacy.
+* **Synchronized Watch Party, P2P Cinema & Jukebox**: Watch YouTube, web videos, or P2P torrents/magnets in sync with multi-audio/subtitle switching, intelligent voice ducking, and a synchronized Jukebox featuring YouTube search, interactive seeking, smart next-track prefetching, and P2P synced play history—powered by on-demand SHA-256 verified `yt-dlp` and `ffmpeg` binaries.
+* **Rich Chat, Collaborative Whiteboard & Onicord Agent**: Forum channels, collaborative P2P **Whiteboard** (rich text, smart connectors with labels, PNG export), **pinned messages side panel**, unread `NEW` message watermark, predictive quick suggestions, ephemeral self-destructing messages, NSFW (+18) safeguards, per-server profiles with banners, custom emojis, TikTok/social/PDF embeds, voice-scoped Rich Presence activity grouping, webhooks, and RSS ingress. Also includes **Onicord Agent**, a private, opt-in AI side panel supporting local providers (`Ollama`, `LM Studio`, `llama.cpp`) and 10 cloud presets with encrypted API keys and risk-tiered room/voice/whiteboard tools.
+* **Bento Dashboard v2, Adaptive Themes & Modular Addons (`.onipkg`)**: Customizable 12×6 **Bento Dashboard v2** with News, Hardware/GPU telemetry, Weather, Music, Activity, Files, and Sketchpad widgets; Light & Dark adaptive themes with a **Custom CSS** editor, OS-adaptive titlebar (macOS/Linux GTK/Windows 11 Mica), drag-and-drop server folders, **Discord server template import**, encrypted `.onipkg` / `.onibackup` vaults, and sandboxed plugins with live CSS token syncing.
 * **Native MCP Server (`onicord-mcp`)**: Built-in Model Context Protocol server with 10 tools for real-time diagnostics, peer log inspection, WebRTC telemetry, and multi-instance automation.
 
 ---
@@ -101,10 +101,10 @@ For detailed technical references, explore the guides in [`docs/guides/`](docs/g
 
 | Guide | Topics Covered |
 | :--- | :--- |
-| **[Architecture](docs/guides/architecture.md)** | Hyperswarm Noise XX mesh, WebRTC + Always Relay, `[E2EE2]:` & ECDH DMs, Safety Numbers/TOFU, Security & Threat Model, SQLite WAL & CAS |
-| **[Features Guide](docs/guides/features.md)** | Discover, Watch Party, Torrent Cinema, Forums, Ephemeral Chat, Webhooks, Backups & Plugins |
+| **[Architecture](docs/guides/architecture.md)** | Hyperswarm Noise XX mesh, WebRTC + Always Relay, `[E2EE2]:` & ECDH DMs, Safety Numbers/TOFU, utility processes & workers, Electron Fuses, on-demand binaries, SQLite WAL & CAS |
+| **[Features Guide](docs/guides/features.md)** | Onicord Agent, DeepFilterNet3, Bento Dashboard v2, Discover, Watch Party, Jukebox, Whiteboard, Forums, Custom CSS, Discord import, Backups & Plugins |
 | **[MCP Server (`onicord-mcp`)](docs/guides/mcp-server.md)** | Multi-instance bridge setup, JSON config, and all 10 AI diagnostic/control tools |
-| **[Development & Packaging](docs/guides/development.md)** | Prerequisites, local setup, i18n/theme audit scripts, tech stack, and `electron-builder` targets |
+| **[Development & Packaging](docs/guides/development.md)** | Prerequisites, local setup, `npm test` (75 unit tests), i18n/theme audit scripts, tech stack, and `electron-builder` targets |
 | **[Privacy Policy](PRIVACY.md)** | Local persistence, P2P IP exposure & Always Relay, encryption, retention, and consent ([Web](https://oniversedesign.github.io/onicord/privacy.html)) |
 | **[Terms & Moderation](TERMS.md)** | Terms of use, public content guidelines, and reporting/moderation/removal mechanisms ([Web](https://oniversedesign.github.io/onicord/terms.html)) |
 

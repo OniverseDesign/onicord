@@ -2,16 +2,9 @@ import React, { useState, useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import MaterialIcon from "../../icons/MaterialIcon";
 import ConfirmDialogModal from "../../modals/ConfirmDialogModal";
-import { getMediaUrl } from "../../../lib/media";
+import { getMediaUrl, formatBytes } from "../../../lib/media";
+export { formatBytes };
 import { refreshCustomEmojis } from "../../../lib/emojiData";
-
-export function formatBytes(bytes) {
-  if (!bytes) return "0 Bytes";
-  const k = 1024;
-  const sizes = ["Bytes", "KB", "MB", "GB", "TB"];
-  const i = Math.floor(Math.log(bytes) / Math.log(k));
-  return `${parseFloat((bytes / Math.pow(k, i)).toFixed(2))} ${sizes[i]}`;
-}
 
 export function getFileTypeIcon(fileName = "") {
   const ext = fileName.includes(".") ? fileName.slice(fileName.lastIndexOf(".")).toLowerCase() : "";
@@ -61,6 +54,8 @@ export default function MessageMediaAttachment({
   const { t } = useTranslation();
   const [overrideRemotePath, setOverrideRemotePath] = useState(null);
   const [isNsfwRevealed, setIsNsfwRevealed] = useState(false);
+  const [isSpoilerRevealed, setIsSpoilerRevealed] = useState(false);
+  const [isSpoilerHovered, setIsSpoilerHovered] = useState(false);
   const [execWarningModal, setExecWarningModal] = useState({
     isOpen: false,
     mode: "blocked",
@@ -69,8 +64,12 @@ export default function MessageMediaAttachment({
   const inlineVideoRef = useRef(null);
 
   const isNsfw = Boolean(fileData?.isNsfw);
+  const isSpoiler = Boolean(fileData?.isSpoiler);
   const autoBlurNsfw = profile?.general?.blurNsfwContent ?? true;
-  const isBlurred = isNsfw && autoBlurNsfw && !isNsfwRevealed;
+  const blurForNsfw = isNsfw && autoBlurNsfw && !isNsfwRevealed;
+  const blurForSpoiler = isSpoiler && !isSpoilerRevealed && !isSpoilerHovered;
+  const isBlurred = blurForNsfw || blurForSpoiler;
+  const spoilerOnlyBlur = !blurForNsfw && blurForSpoiler;
 
   const fileExtension = fileData?.name?.split(".").pop()?.toLowerCase() || "";
   const isImage = ["jpg", "jpeg", "png", "gif", "webp", "svg"].includes(fileExtension);
@@ -257,10 +256,17 @@ export default function MessageMediaAttachment({
       {isCompleted && (isImage || isVideo) && resolvedMediaSrc ? (
         isImage ? (
           <div
+            onMouseEnter={() => { if (isSpoiler) setIsSpoilerHovered(true); }}
+            onMouseLeave={() => { if (isSpoiler) setIsSpoilerHovered(false); }}
             onClick={(e) => {
-              if (isBlurred) {
+              if (blurForNsfw) {
                 e.stopPropagation();
                 setIsNsfwRevealed(true);
+                return;
+              }
+              if (isSpoiler && !isSpoilerRevealed) {
+                e.stopPropagation();
+                setIsSpoilerRevealed(true);
                 return;
               }
               handleFileActionClick(e);
@@ -280,9 +286,15 @@ export default function MessageMediaAttachment({
             />
             {isBlurred ? (
               <div className="absolute inset-0 flex items-center justify-center p-3 z-10 pointer-events-none">
-                <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-onicord-scrim-heavy backdrop-blur-onicord-popover border border-onicord-danger/40 text-onicord-danger text-xs font-semibold shadow-lg select-none">
-                  <MaterialIcon name="visibility_off" size={16} className="text-onicord-danger" />
-                  <span className="font-bold uppercase tracking-wider text-onicord-danger">{t("chat.nsfwBadge", "NSFW")}</span>
+                <div className={`inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-onicord-scrim-heavy backdrop-blur-onicord-popover border text-xs font-semibold shadow-lg select-none ${
+                  spoilerOnlyBlur
+                    ? "border-onicord-accent/40 text-onicord-text"
+                    : "border-onicord-danger/40 text-onicord-danger"
+                }`}>
+                  <MaterialIcon name="visibility_off" size={16} className={spoilerOnlyBlur ? "text-onicord-accent" : "text-onicord-danger"} />
+                  <span className={`font-bold uppercase tracking-wider ${spoilerOnlyBlur ? "text-onicord-text" : "text-onicord-danger"}`}>
+                    {spoilerOnlyBlur ? t("chat.spoilerBadge", "SPOILER") : t("chat.nsfwBadge", "NSFW")}
+                  </span>
                 </div>
               </div>
             ) : (
@@ -315,13 +327,20 @@ export default function MessageMediaAttachment({
           </div>
         ) : (
           <div
+            onMouseEnter={() => { if (isSpoiler) setIsSpoilerHovered(true); }}
+            onMouseLeave={() => { if (isSpoiler) setIsSpoilerHovered(false); }}
             className={`relative mt-1 max-w-[550px] rounded-onicord-inner overflow-hidden bg-onicord-scrim border border-onicord-border-strong group/vid inline-flex items-center justify-center cursor-pointer hover:border-onicord-accent/40 transition-all duration-normal ${
               isBlurred ? "min-w-[240px] min-h-[150px]" : ""
             }`}
             onClick={(e) => {
-              if (isBlurred) {
+              if (blurForNsfw) {
                 e.stopPropagation();
                 setIsNsfwRevealed(true);
+                return;
+              }
+              if (isSpoiler && !isSpoilerRevealed) {
+                e.stopPropagation();
+                setIsSpoilerRevealed(true);
                 return;
               }
               if (inlineVideoRef.current) {

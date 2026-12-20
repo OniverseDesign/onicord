@@ -899,6 +899,57 @@ class RoomManager {
     this.voiceService.relayVoiceSignal(toPeerId, channelId, signal);
   }
 
+  setVoiceFollowSession(session) {
+    this.voiceService.setActiveFollowSession(session);
+    if (this.voiceService.localVoice?.channelId) {
+      this.voiceService._broadcastLocalVoiceState(this.profile);
+      this._emitVoiceState();
+    }
+  }
+
+  sendVoiceFollowEvent(type, payload = {}) {
+    const allowedTypes = new Set([
+      "voice-follow-request",
+      "voice-follow-accept",
+      "voice-follow-reject",
+      "voice-follow-leave",
+    ]);
+    if (!allowedTypes.has(type)) return { ok: false, error: "Invalid follow event type" };
+
+    const targetRoom = payload.roomCode
+      ? String(payload.roomCode).trim().toUpperCase()
+      : this.voiceService.localVoice?.roomCode || this.roomCode || null;
+    const localPeerId = this.p2pService._resolveLocalPeerId();
+    const enriched = {
+      ...payload,
+      roomCode: targetRoom,
+      fromPeerId: localPeerId,
+      fromUserId: this.profile?.id || null,
+      fromNickname: this.profile?.nickname || "Usuario",
+    };
+
+    const targets = Array.isArray(payload.targetPeerIds) && payload.targetPeerIds.length > 0
+      ? payload.targetPeerIds
+      : payload.toPeerId
+        ? [payload.toPeerId]
+        : [];
+
+    for (const rawTarget of targets) {
+      if (!rawTarget || rawTarget === localPeerId) continue;
+      let resolvedPeerId = rawTarget;
+      if (!this.p2pService.peers.has(resolvedPeerId)) {
+        for (const [pId, peer] of this.p2pService.peers.entries()) {
+          if (peer?.userId === rawTarget || peer?.id === rawTarget) {
+            resolvedPeerId = pId;
+            break;
+          }
+        }
+      }
+      this.p2pService._sendToPeer(resolvedPeerId, type, enriched);
+    }
+    return { ok: true };
+  }
+
   claimVoiceHost() {
     this.voiceService.claimVoiceHost(() => this._emitVoiceState());
   }
@@ -2048,506 +2099,498 @@ class RoomManager {
     if (await handleMetaPacket(this, peerId, type, payload)) return;
   }
 
+  async _filterAllowedSharedRooms(peerId, peer, payload, sharedRooms) {
+    const allowedSharedRooms = [];
+    for (const code of sharedRooms) {
+      let isBanned = false;
+      try {
+        const roomEntry = this.rooms.get(code);
+        const cache = roomEntry?.moderationCache || (this.roomCode === code ? this._moderationCache : null);
+        if (cache && Array.isArray(cache.bannedUsers)) {
+          isBanned = cache.bannedUsers.includes(payload.id);
+        } else if (this.roomMetaStore) {
+          const meta = await this.roomMetaStore.load(code);
+          isBanned = Array.isArray(meta.bannedUsers) && meta.bannedUsers.includes(payload.id);
+        }
+      } catch (err) {
+        console.error("[RoomManager Firewall Error] Checking peer bans:", err.message);
+      }
+
+      if (isBanned) {
+        console.warn(`[RoomManager Firewall] Rejecting banned user ID: ${payload.id} in room ${code}`);
+        try {
+          const evictPayload = {
+            type: "banned",
+            roomCode: code,
+            targetUserId: payload.id,
+            timestamp: Date.now(),
+          };
+          const kp = this.p2pService?.getKeyPair?.() || this.p2pService?.swarm?.keyPair;
+          const localPub = this.p2pService?._resolveLocalPeerId?.();
+          if (kp?.secretKey && localPub) {
+            const cryptoService = require("../services/cryptoService.cjs");
+            evictPayload.signedByPublicKey = localPub;
+            evictPayload.signature = cryptoService.signPayload(
+              {
+                type: evictPayload.type,
+                roomCode: code,
+                targetUserId: evictPayload.targetUserId,
+                timestamp: evictPayload.timestamp,
+              },
+              kp.secretKey
+            );
+          }
+          safeWriteSocket(peer.socket, encodeMessage("evict", evictPayload));
+        } catch (_) {}
+        const peerRoomSet = this.p2pService.peerRooms.get(peerId);
+        if (peerRoomSet) peerRoomSet.delete(code);
+      } else {
+        allowedSharedRooms.push(code);
+      }
+    }
+    return allowedSharedRooms;
+  }
+
+  _announceLocalVoiceToPeer(peerId, allowedSharedRoomSet) {
+    if (!this.voiceService?.localVoice?.channelId) return;
+    const localId = this.p2pService._resolveLocalPeerId();
+    const rawVoiceRoom = this.voiceService.localVoice.roomCode || this.roomCode || null;
+    const targetRoom = rawVoiceRoom ? String(rawVoiceRoom).trim().toUpperCase() : null;
+    if (!localId || !targetRoom || !allowedSharedRoomSet.has(targetRoom)) return;
+
+    const effectiveProfile = this._getEffectiveVoiceProfile();
+    this.p2pService._sendToPeer(peerId, "voice-state", {
+      peerId: localId,
+      channelId: this.voiceService.localVoice.channelId,
+      roomCode: targetRoom,
+      muted: Boolean(this.voiceService.localVoice.muted),
+      deafened: Boolean(this.voiceService.localVoice.deafened),
+      nickname: effectiveProfile?.nickname || this.p2pService.profile?.nickname,
+      avatar: effectiveProfile?.avatar || this.p2pService.profile?.avatar,
+      isStreaming: Boolean(this.voiceService.localVoice.isStreaming),
+      audioStreamId: this.voiceService.localVoice.audioStreamId || null,
+      videoStreamId: this.voiceService.localVoice.videoStreamId || null,
+      sfuScore: this.voiceService.localVoice.sfuScore || 0,
+      bandwidth: this.voiceService.localVoice.bandwidth || 0,
+      joinedAt: this.voiceService.localVoice.joinedAt || Date.now(),
+    });
+    if (this.voiceService.currentSfuHostId) {
+      this.p2pService._sendToPeer(peerId, "sfu-host-claim", {
+        peerId: this.voiceService.currentSfuHostId,
+      });
+    }
+  }
+
+  _syncSharedRoomMemberMeta(peerId, payload, targetCode) {
+    this.syncMusicHistoryWithPeer(peerId, targetCode);
+    this.roomMetaStore
+      .load(targetCode)
+      .then(async (meta) => {
+        if (!meta.savedMembers) meta.savedMembers = {};
+        let clearedKick = false;
+        if (meta.kickedUsers && meta.kickedUsers[payload.id]) {
+          delete meta.kickedUsers[payload.id];
+          clearedKick = true;
+        }
+        const antiguo = meta.savedMembers[payload.id];
+        const isFirstJoin = !antiguo || !antiguo.joinedAt;
+
+        let peerEffective = payload;
+        try {
+          const profileService = require("../services/profileService.cjs");
+          peerEffective = profileService.getEffectiveProfile(payload, targetCode) || payload;
+        } catch {}
+
+        const hasExistingServerProfile = Boolean(
+          antiguo?.hasCustomProfile ||
+          (antiguo?.globalNickname && antiguo?.nickname !== antiguo?.globalNickname)
+        );
+
+        let targetNickname = payload.nickname;
+        let targetAvatar = payload.avatar;
+        let targetBanner = payload.banner || null;
+        let targetCustomLink = payload.customLink || "";
+        let targetProfileColor = payload.profileColor || "";
+        let targetCustomStatus = payload.customStatus || "";
+        let targetHasCustom = false;
+
+        if (peerEffective && peerEffective.isServerProfile) {
+          targetNickname = peerEffective.nickname;
+          targetAvatar = peerEffective.avatar;
+          targetBanner = peerEffective.banner || null;
+          targetCustomLink = peerEffective.customLink || "";
+          targetProfileColor = peerEffective.profileColor || "";
+          targetCustomStatus = peerEffective.customStatus || "";
+          targetHasCustom = true;
+        } else if (hasExistingServerProfile) {
+          targetNickname = antiguo.nickname;
+          targetAvatar = antiguo.avatar;
+          targetBanner = antiguo.banner || null;
+          targetCustomLink = antiguo.customLink || "";
+          targetProfileColor = antiguo.profileColor || "";
+          targetCustomStatus = antiguo.customStatus || "";
+          targetHasCustom = true;
+        }
+
+        const incomingFlame = this._extractServerFlame(payload, targetCode);
+        const mergedFlame = mergeFlameData(antiguo?.flame, incomingFlame);
+        const flameChanged = Boolean(
+          mergedFlame && JSON.stringify(mergedFlame) !== JSON.stringify(antiguo?.flame || null)
+        );
+
+        const needsUpdate =
+          clearedKick ||
+          !antiguo ||
+          !antiguo.joinedAt ||
+          antiguo.nickname !== targetNickname ||
+          antiguo.avatar !== targetAvatar ||
+          antiguo.banner !== targetBanner ||
+          antiguo.customLink !== targetCustomLink ||
+          antiguo.profileColor !== targetProfileColor ||
+          antiguo.customStatus !== targetCustomStatus ||
+          antiguo.globalNickname !== payload.nickname ||
+          flameChanged;
+
+        if (needsUpdate) {
+          meta.savedMembers[payload.id] = {
+            ...(antiguo || {}),
+            id: payload.id,
+            nickname: targetNickname,
+            avatar: targetAvatar,
+            banner: targetBanner,
+            customLink: targetCustomLink,
+            profileColor: targetProfileColor,
+            customStatus: targetCustomStatus,
+            globalNickname: payload.nickname || antiguo?.globalNickname || null,
+            hasCustomProfile: targetHasCustom,
+            ...(mergedFlame ? { flame: mergedFlame } : {}),
+            updatedAt: Date.now(),
+            joinedAt: clearedKick
+              ? Date.now()
+              : (antiguo?.joinedAt || antiguo?.updatedAt || Date.now()),
+          };
+          if (clearedKick) {
+            await this.roomMetaStore.save(targetCode, meta);
+            try {
+              const { ServerStore } = require("./serverStore.cjs");
+              const serverStore = new ServerStore(this.userDataPath);
+              const srv = await serverStore.getByRoomCode(targetCode);
+              if (srv && srv.kickedUsers && srv.kickedUsers[payload.id]) {
+                const nextKicked = { ...srv.kickedUsers };
+                delete nextKicked[payload.id];
+                await serverStore.updateSettings(srv.id, { kickedUsers: nextKicked });
+              }
+            } catch (_) {}
+
+            const { checkAdminPermission } = require("./roomMetaStore.cjs");
+            const myId = this.profile?.id || this.p2pService.profile?.id;
+            const roomEntry = this.rooms.get(targetCode);
+            const isRoomHost = Boolean(roomEntry?.isHost || (this.roomCode === targetCode && this.isHost));
+            const hasAuthority =
+              isRoomHost ||
+              (myId && (meta.ownerId === myId || meta.creatorID === myId || checkAdminPermission(meta, myId)));
+            if (hasAuthority) {
+              const roomModCache = roomEntry?.moderationCache;
+              if (roomModCache) roomModCache.kickedUsers = meta.kickedUsers || {};
+              if (this.roomCode === targetCode && this._moderationCache) {
+                this._moderationCache.kickedUsers = meta.kickedUsers || {};
+              }
+              await this.publishServerMeta(
+                { kickedUsers: meta.kickedUsers || {}, savedMembers: meta.savedMembers },
+                targetCode
+              ).catch(() => {});
+            }
+          } else {
+            await this.roomMetaStore.updateSavedMembers(targetCode, meta.savedMembers);
+          }
+          this._callbacks.onServerMetaUpdated?.(targetCode, meta);
+        }
+
+        if (isFirstJoin) {
+          this._handleFirstJoinMetaEffects(meta, payload, targetCode);
+        }
+      })
+      .catch((err) => console.error("[RoomManager] Error:", err.message));
+  }
+
+  async _handleFirstJoinMetaEffects(meta, payload, targetCode) {
+    const roomEntryForJoin = this.rooms.get(targetCode);
+    const isRoomHostForJoin = Boolean(roomEntryForJoin?.isHost || (this.roomCode === targetCode && this.isHost));
+    const hasInitialMetaSynced = isRoomHostForJoin || (Number(meta.version) || 0) > 0;
+    const isRoomOwnerPeer = Boolean(
+      payload.id &&
+      (payload.id === meta.ownerId || payload.id === meta.creatorID || payload.id === meta.creatorId)
+    );
+    if (this.roomCode === targetCode && hasInitialMetaSynced && !isRoomOwnerPeer) {
+      this._callbacks.onMemberFirstJoined?.({
+        id: payload.id,
+        nickname: payload.nickname || "Usuario",
+        avatar: payload.avatar || null,
+        roomCode: targetCode,
+      });
+    }
+
+    const { checkAdminPermission } = require("./roomMetaStore.cjs");
+    const myId = this.profile?.id;
+    const hasAuthority = isRoomHostForJoin || (myId && (meta.ownerId === myId || checkAdminPermission(meta, myId)));
+
+    if (meta.defaultRoleSettings?.enabled && meta.defaultRoleSettings?.roleId && hasAuthority) {
+      const defRoleId = meta.defaultRoleSettings.roleId;
+      if (!meta.userRoles) meta.userRoles = {};
+      if (!meta.userRoles[payload.id] || meta.userRoles[payload.id].length === 0) {
+        meta.userRoles[payload.id] = [defRoleId];
+        await this.roomMetaStore.save(targetCode, meta);
+        const { ServerStore } = require("./serverStore.cjs");
+        const serverStore = new ServerStore(this.userDataPath);
+        await serverStore.applySyncedMeta(targetCode, meta);
+        this.publishServerMeta({ userRoles: meta.userRoles }, targetCode).catch(() => {});
+      }
+    }
+
+    if (meta.welcomeSettings?.enabled && meta.welcomeSettings?.channelId) {
+      if (!this._welcomedUsers) this._welcomedUsers = new Set();
+      const welcomeKey = `${targetCode}:${payload.id}`;
+      if (!this._welcomedUsers.has(welcomeKey)) {
+        this._welcomedUsers.add(welcomeKey);
+        if (hasAuthority) {
+          const rawTemplate = (meta.welcomeSettings.template || "").trim();
+          const defaultTemplates = new Set([
+            "",
+            "¡bienvenido {user} a {server}! 🎉",
+            "welcome {user} to {server}! 🎉",
+            "boas-vindas {user} ao {server}! 🎉",
+            "¡bienvenido {user} a {server}!",
+            "welcome {user} to {server}!",
+            "boas-vindas {user} ao {server}!",
+          ]);
+          const isDefault = defaultTemplates.has(rawTemplate.toLowerCase());
+          const template = isDefault
+            ? "¡Bienvenido {user} a {server}! 🎉"
+            : (rawTemplate || "¡Bienvenido {user} a {server}! 🎉");
+          const serverName = meta.name || "Servidor";
+          const userNick = payload.nickname || "Usuario";
+          const formattedText = template.replace(/\{user\}/g, userNick).replace(/\{server\}/g, serverName);
+          this.chatService.sendSystemMessage(
+            meta.welcomeSettings.channelId,
+            formattedText,
+            targetCode,
+            {
+              id: `sys_welcome_${targetCode}_${payload.id}`,
+              systemType: "welcome",
+              systemData: {
+                userId: payload.id,
+                nickname: userNick,
+                avatar: payload.avatar || null,
+                serverName,
+                isDefaultTemplate: isDefault,
+              },
+            }
+          ).catch((err) => console.error("[RoomManager] Error sending welcome message:", err.message));
+        }
+      }
+    }
+  }
+
+  _syncRoomKeyAndProfileWithPeer(peerId, peer, payload, code) {
+    if ((peer.protocolVersion || 1) >= 2 && this.roomMetaStore) {
+      this.roomMetaStore.load(code).then(async (m) => {
+        if (m?.roomSecretMigration && m?.ownerPublicKey) {
+          this.p2pService._sendToPeer(peerId, "room-secret-migrate", m.roomSecretMigration);
+        }
+        const myId = this.profile?.id || this.p2pService?.profile?.id;
+        const localPub = this.p2pService?._resolveLocalPeerId?.();
+        const isLocalOwner = Boolean(
+          m?.ownerId === myId || (m?.ownerPublicKey && localPub && m.ownerPublicKey.toLowerCase() === localPub.toLowerCase())
+        );
+        if (isLocalOwner && payload?.id && checkAdminPermission(m, payload.id)) {
+          const currentAdminKey = m?.adminPublicKeys?.[payload.id]?.toLowerCase?.();
+          if (currentAdminKey !== String(peerId).toLowerCase()) {
+            const adminSelfHealTimer = setTimeout(async () => {
+              try {
+                if (!this.rooms.has(code) && this.roomCode !== code) return;
+                const latestMeta = await this.roomMetaStore.load(code);
+                if (!latestMeta?.ownerPublicKey) return;
+                if (!checkAdminPermission(latestMeta, payload.id)) return;
+                const latestAdminKey = latestMeta?.adminPublicKeys?.[payload.id]?.toLowerCase?.();
+                if (latestAdminKey === String(peerId).toLowerCase()) return;
+                const nextAdminKeys = {
+                  ...(latestMeta.adminPublicKeys || {}),
+                  [payload.id]: String(peerId).toLowerCase(),
+                };
+                const kp = this.p2pService?.getKeyPair?.() || this.p2pService?.swarm?.keyPair;
+                const updatedM = await this.roomMetaStore.bump(code, { adminPublicKeys: nextAdminKeys }, myId || "local", kp);
+                this.p2pService._broadcast("meta-update", updatedM, code);
+              } catch {}
+            }, 1500);
+            if (typeof adminSelfHealTimer.unref === "function") adminSelfHealTimer.unref();
+          }
+        }
+      }).catch(() => {});
+    }
+    if ((peer.protocolVersion || 1) >= 2) {
+      const keyState = this.getRoomKeyState(code);
+      if (keyState && (keyState.currentEpoch > 1 || (keyState.keyEnvelopes && keyState.keyEnvelopes.length > 0))) {
+        this.p2pService._sendToPeer(peerId, "room-key-sync", {
+          roomCode: code,
+          currentKeyEpoch: keyState.currentEpoch,
+          keyRing: keyState.keyRing,
+          keyEnvelopes: keyState.keyEnvelopes,
+        });
+      }
+    }
+    this.chatService.scheduleSync(peerId, code);
+    try {
+      const profileService = require("../services/profileService.cjs");
+      const myEffective = profileService.getEffectiveProfile(this.p2pService.profile, code);
+      const localFlame = this._extractServerFlame(this.p2pService.profile, code);
+      if (myEffective) {
+        this.p2pService._sendToPeer(peerId, "member-profile-update", {
+          roomCode: code,
+          memberData: {
+            id: myEffective.id,
+            nickname: myEffective.nickname,
+            avatar: myEffective.avatar,
+            customLink: myEffective.customLink || "",
+            profileColor: myEffective.profileColor || "",
+            customStatus: myEffective.customStatus || "",
+            globalNickname: this.p2pService.profile?.nickname || null,
+            hasCustomProfile: Boolean(myEffective.isServerProfile),
+            ...(localFlame ? { flame: localFlame } : {}),
+            updatedAt: Date.now(),
+          },
+        });
+      }
+    } catch (e) {
+      console.error("[RoomManager] Error sending server profile to peer:", e.message);
+    }
+  }
+
+  _emitActiveRoomPeerUpdated(peerId, peer, activeRoomKey) {
+    this._emitPeerProfile(peerId);
+    if (peer.voiceState?.channelId) this._emitVoiceState();
+    if (!this._callbacks.onPeerUpdated) return;
+
+    let effectiveNickname = peer.nickname;
+    let effectiveAvatar = peer.avatar;
+    let effectiveBanner = peer.banner || null;
+    let effectiveCustomLink = peer.customLink;
+    let effectiveProfileColor = peer.profileColor;
+    let effectiveCustomStatus = peer.customStatus;
+    let effectiveGlobalNick = peer.nickname;
+
+    if (this.roomMetaStore && activeRoomKey) {
+      const cached = this.roomMetaStore._cache?.get(activeRoomKey);
+      const savedMember = cached?.savedMembers?.[peer.userId];
+      if (savedMember) {
+        effectiveNickname = savedMember.nickname || effectiveNickname;
+        effectiveAvatar = savedMember.avatar !== undefined ? savedMember.avatar : effectiveAvatar;
+        effectiveBanner = savedMember.banner !== undefined ? savedMember.banner : effectiveBanner;
+        effectiveCustomLink = savedMember.customLink !== undefined ? savedMember.customLink : effectiveCustomLink;
+        effectiveProfileColor = savedMember.profileColor || effectiveProfileColor;
+        effectiveCustomStatus = savedMember.customStatus !== undefined ? savedMember.customStatus : effectiveCustomStatus;
+        effectiveGlobalNick = savedMember.globalNickname || effectiveGlobalNick;
+      }
+    }
+
+    if (activeRoomKey && peer.serverProfiles) {
+      const override = peer.serverProfiles[activeRoomKey] || peer.serverProfiles[this.roomCode];
+      if (override) {
+        effectiveNickname = override.nickname || effectiveNickname;
+        if (override.avatar !== undefined && override.avatar !== null && override.avatar !== "") {
+          effectiveAvatar = override.avatar;
+        }
+        if (override.banner !== undefined && override.banner !== null && override.banner !== "") {
+          effectiveBanner = override.banner;
+        }
+        if (override.customLink !== undefined) effectiveCustomLink = override.customLink;
+        if (override.profileColor) effectiveProfileColor = override.profileColor;
+        if (override.customStatus !== undefined) effectiveCustomStatus = override.customStatus;
+      }
+    }
+
+    const transportAuth = peer.transportAuth || "noise-hyperswarm";
+    const verificationStatus =
+      peer.verificationStatus ||
+      (peer.userId
+        ? peerTrustService.getVerificationStatusQuick(this.userDataPath, peer.userId, peerId, transportAuth)
+        : "unverified");
+    this._callbacks.onPeerUpdated({
+      id: peer.userId,
+      userId: peer.userId,
+      peerId: peer.id,
+      nickname: effectiveNickname,
+      avatar: effectiveAvatar,
+      banner: effectiveBanner,
+      status: peer.status || "online",
+      online: peer.status !== "invisible",
+      activity: peer.activity || null,
+      customLink: effectiveCustomLink,
+      profileColor: effectiveProfileColor,
+      customStatus: effectiveCustomStatus,
+      globalNickname: effectiveGlobalNick,
+      serverProfiles: peer.serverProfiles || null,
+      showRichPresence: peer.showRichPresence,
+      flame: peer.flame,
+      ping: peer.averagePing !== undefined ? Math.round(peer.averagePing) : (peer.ping !== undefined ? Math.round(peer.ping) : null),
+      verificationStatus,
+      transportAuth,
+      protocolVersion: peer.protocolVersion || 1,
+    });
+  }
+
   async _onSharedRoomsActivated(peerId, payload, sharedRooms) {
     const peer = this.p2pService.peers.get(peerId);
     if (!peer || !Array.isArray(sharedRooms) || sharedRooms.length === 0) return;
 
-      // 🛑 Anti-Moderation Security Firewall: Check if the peer is banned in any shared room
-      const allowedSharedRooms = [];
-      for (const code of sharedRooms) {
-        let isBanned = false;
-        try {
-          const roomEntry = this.rooms.get(code);
-          const cache = roomEntry?.moderationCache || (this.roomCode === code ? this._moderationCache : null);
-          if (cache && Array.isArray(cache.bannedUsers)) {
-            isBanned = cache.bannedUsers.includes(payload.id);
-          } else if (this.roomMetaStore) {
-            const meta = await this.roomMetaStore.load(code);
-            isBanned = Array.isArray(meta.bannedUsers) && meta.bannedUsers.includes(payload.id);
-          }
-        } catch (err) {
-          console.error("[RoomManager Firewall Error] Checking peer bans:", err.message);
-        }
+    const allowedSharedRooms = await this._filterAllowedSharedRooms(peerId, peer, payload, sharedRooms);
+    if (allowedSharedRooms.length === 0) return;
+    const allowedSet = new Set(allowedSharedRooms);
 
-        if (isBanned) {
-          console.warn(`[RoomManager Firewall] Rejecting banned user ID: ${payload.id} in room ${code}`);
-          try {
-            const evictPayload = {
-              type: "banned",
-              roomCode: code,
-              targetUserId: payload.id,
-              timestamp: Date.now(),
-            };
-            const kp = this.p2pService?.getKeyPair?.() || this.p2pService?.swarm?.keyPair;
-            const localPub = this.p2pService?._resolveLocalPeerId?.();
-            if (kp?.secretKey && localPub) {
-              const cryptoService = require("../services/cryptoService.cjs");
-              evictPayload.signedByPublicKey = localPub;
-              evictPayload.signature = cryptoService.signPayload(
-                {
-                  type: evictPayload.type,
-                  roomCode: code,
-                  targetUserId: evictPayload.targetUserId,
-                  timestamp: evictPayload.timestamp,
-                },
-                kp.secretKey
-              );
-            }
-            safeWriteSocket(peer.socket, encodeMessage("evict", evictPayload));
-          } catch (_) {}
-          const peerRoomSet = this.p2pService.peerRooms.get(peerId);
-          if (peerRoomSet) peerRoomSet.delete(code);
-        } else {
-          allowedSharedRooms.push(code);
-        }
-      }
-
-      if (allowedSharedRooms.length === 0) {
-        return;
-      }
-
-      if (!this.isPreview && this.userDataPath && payload.id) {
-        const sighting = peerTrustService.recordPeerSighting(
-          this.userDataPath,
-          payload.id,
+    if (!this.isPreview && this.userDataPath && payload.id) {
+      const sighting = peerTrustService.recordPeerSighting(
+        this.userDataPath,
+        payload.id,
+        peerId,
+        peer.transportAuth || "noise-hyperswarm"
+      );
+      peer.verificationStatus = sighting.status;
+      if (sighting.keyChanged) {
+        global.mainWindow?.webContents.send("security:peer-key-changed", {
+          userId: payload.id,
           peerId,
-          peer.transportAuth || "noise-hyperswarm"
-        );
-        peer.verificationStatus = sighting.status;
-        if (sighting.keyChanged) {
-          global.mainWindow?.webContents.send("security:peer-key-changed", {
-            userId: payload.id,
-            peerId,
-            nickname: peer.nickname || payload.nickname || "Usuario",
-            hadVerifiedKey: Boolean(sighting.hadVerifiedKey),
-          });
-        }
+          nickname: peer.nickname || payload.nickname || "Usuario",
+          hadVerifiedKey: Boolean(sighting.hadVerifiedKey),
+        });
       }
+    }
 
-      // Re-sync room proofs/profile on shared rooms without leaking unrelated rooms in plaintext
-      this.p2pService._broadcastJoinedRooms();
+    this.p2pService._broadcastJoinedRooms();
 
-      // Emit Rich Presence activity only after shared rooms are authenticated
-      if (
-        this.localActivity &&
-        this.localActivity.name &&
-        this.p2pService.profile?.showRichPresence !== false &&
-        this.p2pService.profile?.general?.showRichPresence !== false
-      ) {
-        this.p2pService._sendToPeer(peerId, "activity-state", this.localActivity);
+    if (
+      this.localActivity &&
+      this.localActivity.name &&
+      this.p2pService.profile?.showRichPresence !== false &&
+      this.p2pService.profile?.general?.showRichPresence !== false
+    ) {
+      this.p2pService._sendToPeer(peerId, "activity-state", this.localActivity);
+    }
+
+    this._announceLocalVoiceToPeer(peerId, allowedSet);
+
+    if (this.roomMetaStore && payload.id) {
+      for (const targetCode of allowedSharedRooms) {
+        this._syncSharedRoomMemberMeta(peerId, payload, targetCode);
       }
+    }
 
-      // If we are currently connected to voice in one of the shared rooms, announce our voice state to this newly authenticated peer
-      if (this.voiceService?.localVoice?.channelId) {
-        const localId = this.p2pService._resolveLocalPeerId();
-        const rawVoiceRoom = this.voiceService.localVoice.roomCode || this.roomCode || null;
-        const targetRoom = rawVoiceRoom ? String(rawVoiceRoom).trim().toUpperCase() : null;
-        if (localId && targetRoom && allowedSharedRooms.includes(targetRoom)) {
-          const effectiveProfile = this._getEffectiveVoiceProfile();
-          this.p2pService._sendToPeer(peerId, "voice-state", {
-            peerId: localId,
-            channelId: this.voiceService.localVoice.channelId,
-            roomCode: targetRoom,
-            muted: Boolean(this.voiceService.localVoice.muted),
-            deafened: Boolean(this.voiceService.localVoice.deafened),
-            nickname: effectiveProfile?.nickname || this.p2pService.profile?.nickname,
-            avatar: effectiveProfile?.avatar || this.p2pService.profile?.avatar,
-            isStreaming: Boolean(this.voiceService.localVoice.isStreaming),
-            audioStreamId: this.voiceService.localVoice.audioStreamId || null,
-            videoStreamId: this.voiceService.localVoice.videoStreamId || null,
-            sfuScore: this.voiceService.localVoice.sfuScore || 0,
-            bandwidth: this.voiceService.localVoice.bandwidth || 0,
-            joinedAt: this.voiceService.localVoice.joinedAt || Date.now(),
-          });
-          if (this.voiceService.currentSfuHostId) {
-            this.p2pService._sendToPeer(peerId, "sfu-host-claim", {
-              peerId: this.voiceService.currentSfuHostId,
-            });
-          }
-        }
-      }
+    for (const code of allowedSharedRooms) {
+      this._syncRoomKeyAndProfileWithPeer(peerId, peer, payload, code);
+    }
 
-      if (this.roomMetaStore && payload.id) {
-        for (const targetCode of allowedSharedRooms) {
-          this.syncMusicHistoryWithPeer(peerId, targetCode);
-          this.roomMetaStore
-            .load(targetCode)
-            .then(async (meta) => {
-              if (!meta.savedMembers) meta.savedMembers = {};
-              let clearedKick = false;
-              if (meta.kickedUsers && meta.kickedUsers[payload.id]) {
-                delete meta.kickedUsers[payload.id];
-                clearedKick = true;
-              }
-              const antiguo = meta.savedMembers[payload.id];
-              const isFirstJoin = !antiguo || !antiguo.joinedAt;
-
-              let peerEffective = payload;
-              try {
-                const profileService = require("../services/profileService.cjs");
-                peerEffective = profileService.getEffectiveProfile(payload, targetCode) || payload;
-              } catch {}
-
-              const hasExistingServerProfile = Boolean(
-                antiguo?.hasCustomProfile ||
-                (antiguo?.globalNickname && antiguo?.nickname !== antiguo?.globalNickname)
-              );
-
-              let targetNickname = payload.nickname;
-              let targetAvatar = payload.avatar;
-              let targetBanner = payload.banner || null;
-              let targetCustomLink = payload.customLink || "";
-              let targetProfileColor = payload.profileColor || "";
-              let targetCustomStatus = payload.customStatus || "";
-              let targetHasCustom = false;
-
-              if (peerEffective && peerEffective.isServerProfile) {
-                targetNickname = peerEffective.nickname;
-                targetAvatar = peerEffective.avatar;
-                targetBanner = peerEffective.banner || null;
-                targetCustomLink = peerEffective.customLink || "";
-                targetProfileColor = peerEffective.profileColor || "";
-                targetCustomStatus = peerEffective.customStatus || "";
-                targetHasCustom = true;
-              } else if (hasExistingServerProfile) {
-                targetNickname = antiguo.nickname;
-                targetAvatar = antiguo.avatar;
-                targetBanner = antiguo.banner || null;
-                targetCustomLink = antiguo.customLink || "";
-                targetProfileColor = antiguo.profileColor || "";
-                targetCustomStatus = antiguo.customStatus || "";
-                targetHasCustom = true;
-              }
-
-              const incomingFlame = this._extractServerFlame(payload, targetCode);
-              const mergedFlame = mergeFlameData(antiguo?.flame, incomingFlame);
-              const flameChanged = Boolean(
-                mergedFlame && JSON.stringify(mergedFlame) !== JSON.stringify(antiguo?.flame || null)
-              );
-
-              const needsUpdate =
-                clearedKick ||
-                !antiguo ||
-                !antiguo.joinedAt ||
-                antiguo.nickname !== targetNickname ||
-                antiguo.avatar !== targetAvatar ||
-                antiguo.banner !== targetBanner ||
-                antiguo.customLink !== targetCustomLink ||
-                antiguo.profileColor !== targetProfileColor ||
-                antiguo.customStatus !== targetCustomStatus ||
-                antiguo.globalNickname !== payload.nickname ||
-                flameChanged;
-
-              if (needsUpdate) {
-                meta.savedMembers[payload.id] = {
-                  ...(antiguo || {}),
-                  id: payload.id,
-                  nickname: targetNickname,
-                  avatar: targetAvatar,
-                  banner: targetBanner,
-                  customLink: targetCustomLink,
-                  profileColor: targetProfileColor,
-                  customStatus: targetCustomStatus,
-                  globalNickname: payload.nickname || antiguo?.globalNickname || null,
-                  hasCustomProfile: targetHasCustom,
-                  ...(mergedFlame ? { flame: mergedFlame } : {}),
-                  updatedAt: Date.now(),
-                  joinedAt: clearedKick
-                    ? Date.now()
-                    : (antiguo?.joinedAt || antiguo?.updatedAt || Date.now()),
-                };
-                if (clearedKick) {
-                  await this.roomMetaStore.save(targetCode, meta);
-                  try {
-                    const { ServerStore } = require("./serverStore.cjs");
-                    const serverStore = new ServerStore(this.userDataPath);
-                    const srv = await serverStore.getByRoomCode(targetCode);
-                    if (srv && srv.kickedUsers && srv.kickedUsers[payload.id]) {
-                      const nextKicked = { ...srv.kickedUsers };
-                      delete nextKicked[payload.id];
-                      await serverStore.updateSettings(srv.id, { kickedUsers: nextKicked });
-                    }
-                  } catch (_) {}
-
-                  // If local user is owner/creator/admin, bump metadata version so all peers clear kickedUsers[payload.id]
-                  const { checkAdminPermission } = require("./roomMetaStore.cjs");
-                  const myId = this.profile?.id || this.p2pService.profile?.id;
-                  const roomEntry = this.rooms.get(targetCode);
-                  const isRoomHost = Boolean(roomEntry?.isHost || (this.roomCode === targetCode && this.isHost));
-                  const hasAuthority =
-                    isRoomHost ||
-                    (myId && (meta.ownerId === myId || meta.creatorID === myId || checkAdminPermission(meta, myId)));
-                  if (hasAuthority) {
-                    const roomModCache = roomEntry?.moderationCache;
-                    if (roomModCache) roomModCache.kickedUsers = meta.kickedUsers || {};
-                    if (this.roomCode === targetCode && this._moderationCache) {
-                      this._moderationCache.kickedUsers = meta.kickedUsers || {};
-                    }
-                    await this.publishServerMeta(
-                      { kickedUsers: meta.kickedUsers || {}, savedMembers: meta.savedMembers },
-                      targetCode
-                    ).catch(() => {});
-                  }
-                } else {
-                  await this.roomMetaStore.updateSavedMembers(
-                    targetCode,
-                    meta.savedMembers
-                  );
-                }
-                this._callbacks.onServerMetaUpdated?.(targetCode, meta);
-              }
-
-              if (isFirstJoin) {
-                const roomEntryForJoin = this.rooms.get(targetCode);
-                const isRoomHostForJoin = Boolean(roomEntryForJoin?.isHost || (this.roomCode === targetCode && this.isHost));
-                const hasInitialMetaSynced = isRoomHostForJoin || (Number(meta.version) || 0) > 0;
-                const isRoomOwnerPeer = Boolean(
-                  payload.id &&
-                  (payload.id === meta.ownerId || payload.id === meta.creatorID || payload.id === meta.creatorId)
-                );
-                if (this.roomCode === targetCode && hasInitialMetaSynced && !isRoomOwnerPeer) {
-                  this._callbacks.onMemberFirstJoined?.({
-                    id: payload.id,
-                    nickname: payload.nickname || "Usuario",
-                    avatar: payload.avatar || null,
-                    roomCode: targetCode,
-                  });
-                }
-
-                const { checkAdminPermission } = require("./roomMetaStore.cjs");
-                const myId = this.profile?.id;
-                const roomEntry = this.rooms.get(targetCode);
-                const isRoomHost = Boolean(roomEntry?.isHost || (this.roomCode === targetCode && this.isHost));
-                const hasAuthority = isRoomHost || (myId && (meta.ownerId === myId || checkAdminPermission(meta, myId)));
-
-                // 1. Auto-assign default role if enabled
-                if (meta.defaultRoleSettings?.enabled && meta.defaultRoleSettings?.roleId && hasAuthority) {
-                  const defRoleId = meta.defaultRoleSettings.roleId;
-                  if (!meta.userRoles) meta.userRoles = {};
-                  if (!meta.userRoles[payload.id] || meta.userRoles[payload.id].length === 0) {
-                    meta.userRoles[payload.id] = [defRoleId];
-                    await this.roomMetaStore.save(targetCode, meta);
-                    const { ServerStore } = require("./serverStore.cjs");
-                    const serverStore = new ServerStore(this.userDataPath);
-                    await serverStore.applySyncedMeta(targetCode, meta);
-                    this.publishServerMeta({ userRoles: meta.userRoles }, targetCode).catch(() => {});
-                  }
-                }
-
-                // 2. Send welcome message if configured
-                if (meta.welcomeSettings?.enabled && meta.welcomeSettings?.channelId) {
-                  if (!this._welcomedUsers) this._welcomedUsers = new Set();
-                  const welcomeKey = `${targetCode}:${payload.id}`;
-                  if (!this._welcomedUsers.has(welcomeKey)) {
-                    this._welcomedUsers.add(welcomeKey);
-                    if (hasAuthority) {
-                      const rawTemplate = (meta.welcomeSettings.template || "").trim();
-                      const KNOWN_DEFAULT_TEMPLATES = [
-                        "",
-                        "¡Bienvenido {user} a {server}! 🎉",
-                        "Welcome {user} to {server}! 🎉",
-                        "Boas-vindas {user} ao {server}! 🎉",
-                        "¡Bienvenido {user} a {server}!",
-                        "Welcome {user} to {server}!",
-                        "Boas-vindas {user} ao {server}!",
-                      ];
-                      const isDefault = KNOWN_DEFAULT_TEMPLATES.some(
-                        (dt) => dt.toLowerCase() === rawTemplate.toLowerCase()
-                      );
-                      const template = isDefault
-                        ? "¡Bienvenido {user} a {server}! 🎉"
-                        : (rawTemplate || "¡Bienvenido {user} a {server}! 🎉");
-                      const serverName = meta.name || "Servidor";
-                      const userNick = payload.nickname || "Usuario";
-                      const formattedText = template
-                        .replace(/\{user\}/g, userNick)
-                        .replace(/\{server\}/g, serverName);
-                      const welcomeMsgId = `sys_welcome_${targetCode}_${payload.id}`;
-                      this.chatService.sendSystemMessage(
-                        meta.welcomeSettings.channelId,
-                        formattedText,
-                        targetCode,
-                        {
-                          id: welcomeMsgId,
-                          systemType: "welcome",
-                          systemData: {
-                            userId: payload.id,
-                            nickname: userNick,
-                            avatar: payload.avatar || null,
-                            serverName: serverName,
-                            isDefaultTemplate: isDefault,
-                          },
-                        }
-                      ).catch((err) => console.error("[RoomManager] Error sending welcome message:", err.message));
-                    }
-                  }
-                }
-              }
-            })
-            .catch((err) => console.error("[RoomManager] Error:", err.message));
-        }
-      }
-
-      // Proactively reply to newly connected peer with our effective server profile, sync, v2 secret envelope relay, and keyRing
-      for (const code of allowedSharedRooms) {
-        if ((peer.protocolVersion || 1) >= 2 && this.roomMetaStore) {
-          this.roomMetaStore.load(code).then(async (m) => {
-            if (m?.roomSecretMigration && m?.ownerPublicKey) {
-              this.p2pService._sendToPeer(peerId, "room-secret-migrate", m.roomSecretMigration);
-            }
-            // Self-heal adminPublicKeys when Owner sees a verified Admin peer (delayed so initial sync finishes first)
-            const myId = this.profile?.id || this.p2pService?.profile?.id;
-            const localPub = this.p2pService?._resolveLocalPeerId?.();
-            const isLocalOwner = Boolean(
-              m?.ownerId === myId || (m?.ownerPublicKey && localPub && m.ownerPublicKey.toLowerCase() === localPub.toLowerCase())
-            );
-            if (isLocalOwner && payload?.id && checkAdminPermission(m, payload.id)) {
-              const currentAdminKey = m?.adminPublicKeys?.[payload.id]?.toLowerCase?.();
-              if (currentAdminKey !== String(peerId).toLowerCase()) {
-                const adminSelfHealTimer = setTimeout(async () => {
-                  try {
-                    if (!this.rooms.has(code) && this.roomCode !== code) return;
-                    const latestMeta = await this.roomMetaStore.load(code);
-                    if (!latestMeta?.ownerPublicKey) return;
-                    if (!checkAdminPermission(latestMeta, payload.id)) return;
-                    const latestAdminKey = latestMeta?.adminPublicKeys?.[payload.id]?.toLowerCase?.();
-                    if (latestAdminKey === String(peerId).toLowerCase()) return;
-                    const nextAdminKeys = {
-                      ...(latestMeta.adminPublicKeys || {}),
-                      [payload.id]: String(peerId).toLowerCase(),
-                    };
-                    const kp = this.p2pService?.getKeyPair?.() || this.p2pService?.swarm?.keyPair;
-                    const updatedM = await this.roomMetaStore.bump(
-                      code,
-                      { adminPublicKeys: nextAdminKeys },
-                      myId || "local",
-                      kp
-                    );
-                    this.p2pService._broadcast("meta-update", updatedM, code);
-                  } catch {}
-                }, 1500);
-                if (typeof adminSelfHealTimer.unref === "function") adminSelfHealTimer.unref();
-              }
-            }
-          }).catch(() => {});
-        }
-        if ((peer.protocolVersion || 1) >= 2) {
-          const keyState = this.getRoomKeyState(code);
-          if (keyState && (keyState.currentEpoch > 1 || (keyState.keyEnvelopes && keyState.keyEnvelopes.length > 0))) {
-            this.p2pService._sendToPeer(peerId, "room-key-sync", {
-              roomCode: code,
-              currentKeyEpoch: keyState.currentEpoch,
-              keyRing: keyState.keyRing,
-              keyEnvelopes: keyState.keyEnvelopes,
-            });
-          }
-        }
-        this.chatService.scheduleSync(peerId, code);
-        try {
-          const profileService = require("../services/profileService.cjs");
-          const myEffective = profileService.getEffectiveProfile(this.p2pService.profile, code);
-          const localFlame = this._extractServerFlame(this.p2pService.profile, code);
-          if (myEffective) {
-            this.p2pService._sendToPeer(peerId, "member-profile-update", {
-              roomCode: code,
-              memberData: {
-                id: myEffective.id,
-                nickname: myEffective.nickname,
-                avatar: myEffective.avatar,
-                customLink: myEffective.customLink || "",
-                profileColor: myEffective.profileColor || "",
-                customStatus: myEffective.customStatus || "",
-                globalNickname: this.p2pService.profile?.nickname || null,
-                hasCustomProfile: Boolean(myEffective.isServerProfile),
-                ...(localFlame ? { flame: localFlame } : {}),
-                updatedAt: Date.now(),
-              },
-            });
-          }
-        } catch (e) {
-          console.error("[RoomManager] Error sending server profile to peer:", e.message);
-        }
-      }
-
-      const activeRoomKey = this.roomCode ? String(this.roomCode).trim().toUpperCase() : null;
-      if (activeRoomKey && allowedSharedRooms.includes(activeRoomKey)) {
-        this._emitPeerProfile(peerId);
-        if (peer.voiceState?.channelId) this._emitVoiceState();
-
-        if (this._callbacks.onPeerUpdated) {
-          let effectiveNickname = peer.nickname;
-          let effectiveAvatar = peer.avatar;
-          let effectiveBanner = peer.banner || null;
-          let effectiveCustomLink = peer.customLink;
-          let effectiveProfileColor = peer.profileColor;
-          let effectiveCustomStatus = peer.customStatus;
-          let effectiveGlobalNick = peer.nickname;
-
-          if (this.roomMetaStore && activeRoomKey) {
-            const cached = this.roomMetaStore._cache?.get(activeRoomKey);
-            const savedMember = cached?.savedMembers?.[peer.userId];
-            if (savedMember) {
-              effectiveNickname = savedMember.nickname || effectiveNickname;
-              effectiveAvatar = savedMember.avatar !== undefined ? savedMember.avatar : effectiveAvatar;
-              effectiveBanner = savedMember.banner !== undefined ? savedMember.banner : effectiveBanner;
-              effectiveCustomLink = savedMember.customLink !== undefined ? savedMember.customLink : effectiveCustomLink;
-              effectiveProfileColor = savedMember.profileColor || effectiveProfileColor;
-              effectiveCustomStatus = savedMember.customStatus !== undefined ? savedMember.customStatus : effectiveCustomStatus;
-              effectiveGlobalNick = savedMember.globalNickname || effectiveGlobalNick;
-            }
-          }
-
-          if (activeRoomKey && peer.serverProfiles) {
-            const override = peer.serverProfiles[activeRoomKey] || peer.serverProfiles[this.roomCode];
-            if (override) {
-              effectiveNickname = override.nickname || effectiveNickname;
-              if (override.avatar !== undefined && override.avatar !== null && override.avatar !== "") {
-                effectiveAvatar = override.avatar;
-              }
-              if (override.banner !== undefined && override.banner !== null && override.banner !== "") {
-                effectiveBanner = override.banner;
-              }
-              if (override.customLink !== undefined) effectiveCustomLink = override.customLink;
-              if (override.profileColor) effectiveProfileColor = override.profileColor;
-              if (override.customStatus !== undefined) effectiveCustomStatus = override.customStatus;
-            }
-          }
-
-          const transportAuth = peer.transportAuth || "noise-hyperswarm";
-          const verificationStatus =
-            peer.verificationStatus ||
-            (peer.userId
-              ? peerTrustService.getVerificationStatusQuick(
-                  this.userDataPath,
-                  peer.userId,
-                  peerId,
-                  transportAuth
-                )
-              : "unverified");
-          this._callbacks.onPeerUpdated({
-            id: peer.userId,
-            userId: peer.userId,
-            peerId: peer.id,
-            nickname: effectiveNickname,
-            avatar: effectiveAvatar,
-            banner: effectiveBanner,
-            status: peer.status || "online",
-            online: peer.status !== "invisible",
-            activity: peer.activity || null,
-            customLink: effectiveCustomLink,
-            profileColor: effectiveProfileColor,
-            customStatus: effectiveCustomStatus,
-            globalNickname: effectiveGlobalNick,
-            serverProfiles: peer.serverProfiles || null,
-            showRichPresence: peer.showRichPresence,
-            flame: peer.flame,
-            ping: peer.averagePing !== undefined ? Math.round(peer.averagePing) : (peer.ping !== undefined ? Math.round(peer.ping) : null),
-            verificationStatus,
-            transportAuth,
-            protocolVersion: peer.protocolVersion || 1,
-          });
-        }
-      }
+    const activeRoomKey = this.roomCode ? String(this.roomCode).trim().toUpperCase() : null;
+    if (activeRoomKey && allowedSet.has(activeRoomKey)) {
+      this._emitActiveRoomPeerUpdated(peerId, peer, activeRoomKey);
+    }
   }
 
   requestPeerDiagnostics(peerId) {

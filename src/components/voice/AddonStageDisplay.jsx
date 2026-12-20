@@ -6,69 +6,12 @@ import { notificationManager } from "../../lib/notificationManager";
 import ConfirmDialogModal from "../modals/ConfirmDialogModal";
 import FloatingMediaBar from "../ui/FloatingMediaBar";
 import { useWatchParty } from "../../context/WatchPartyContext";
-
-function isDirectMediaPayload(data) {
-  return Boolean(
-    data &&
-      data.type !== "game" &&
-      (data.streamUrl ||
-        data.mediaType === "video" ||
-        (data.type === "movie" && (data.url || data.streamUrl)))
-  );
-}
-
-function buildDirectMediaGame(data) {
-  if (!isDirectMediaPayload(data)) return null;
-  const resolvedUrl = data.streamUrl || data.url;
-  return {
-    ...data,
-    title: data.title,
-    streamUrl: resolvedUrl,
-    url: resolvedUrl,
-    type: "movie",
-    mediaType: "video",
-    cover: data.cover || data.activity?.cover || null,
-    logo: data.logo || null,
-    banner: data.banner || null,
-    subtitles: data.subtitles || [],
-    isChannel: Boolean(data.isChannel),
-    syncMode: data.syncMode || "group",
-    isSyncHost: data.isSyncHost !== false,
-  };
-}
-
-function extractTrackersFromUrlOrList(...sources) {
-  const set = new Set();
-  const addTracker = (val) => {
-    if (typeof val !== "string") return;
-    const cleaned = val.replace(/^tracker:/i, "").trim();
-    if (
-      cleaned.startsWith("udp://") ||
-      cleaned.startsWith("http://") ||
-      cleaned.startsWith("https://") ||
-      cleaned.startsWith("ws://") ||
-      cleaned.startsWith("wss://")
-    ) {
-      set.add(cleaned);
-    }
-  };
-  for (const src of sources) {
-    if (!src) continue;
-    if (typeof src === "string") {
-      if (src.includes("tr=")) {
-        try {
-          const parsed = new URL(src);
-          parsed.searchParams.getAll("tr").forEach(addTracker);
-        } catch (_) {}
-      } else {
-        addTracker(src);
-      }
-    } else if (Array.isArray(src)) {
-      src.forEach(addTracker);
-    }
-  }
-  return Array.from(set);
-}
+import {
+  isDirectMediaPayload,
+  buildDirectMediaGame,
+  extractTrackersFromUrlOrList,
+  organizeSubtitlesList,
+} from "./addonStageHelpers";
 
 export default function AddonStageDisplay({
   stageData, // { pluginId, title, url, htmlContent, authorName, inviteData }
@@ -553,61 +496,6 @@ export default function AddonStageDisplay({
     return code.length <= 4 ? code.toUpperCase() : code;
   };
 
-  // Filters, organizes, prioritizes, and disambiguates subtitles list
-  const organizeSubtitlesList = (rawSubs) => {
-    if (!Array.isArray(rawSubs) || rawSubs.length === 0) return [];
-
-    const grouped = {};
-    for (const s of rawSubs) {
-      const code = (s.lang || "des").toLowerCase().trim();
-      if (!grouped[code]) grouped[code] = [];
-      grouped[code].push(s);
-    }
-
-    const prioByAppLang = {
-      es: ["spa", "es", "es-419", "lat", "latino", "eng", "en", "pob", "pt-br", "por", "pt"],
-      en: ["eng", "en", "spa", "es", "es-419", "lat", "pob", "pt-br", "por", "pt"],
-      pt: ["pob", "pt-br", "por", "pt", "eng", "en", "spa", "es", "es-419", "lat"],
-    };
-    const prio = [
-      ...(prioByAppLang[currentLang] || prioByAppLang.es),
-      "fre", "fra", "fr", "ita", "it", "ger", "deu", "de", "jap", "ja", "kor", "ko"
-    ];
-
-    const sortedCodes = Object.keys(grouped).sort((a, b) => {
-      const idxA = prio.indexOf(a);
-      const idxB = prio.indexOf(b);
-      if (idxA !== -1 && idxB !== -1) return idxA - idxB;
-      if (idxA !== -1) return -1;
-      if (idxB !== -1) return 1;
-      const nameA = formatLanguageName(a);
-      const nameB = formatLanguageName(b);
-      return nameA.localeCompare(nameB);
-    });
-
-    const organized = [];
-    for (const code of sortedCodes) {
-      const langName = formatLanguageName(code);
-      const list = grouped[code].slice(0, 3);
-      list.forEach((sub, i) => {
-        let tag = "";
-        const fn = (sub.subtitleFileName || sub.label || "").toLowerCase();
-        if (fn.includes("forced") || fn.includes("forzado")) tag = t("stage.forcedTag");
-        else if (fn.includes("sdh") || fn.includes("cc")) tag = " (SDH)";
-        else if (list.length > 1) tag = ` #${i + 1}`;
-
-        organized.push({
-          ...sub,
-          id: String(sub.id || `${code}_${i}`),
-          lang: code,
-          label: `${langName}${tag}`,
-        });
-      });
-    }
-
-    return organized;
-  };
-
   const resolveSubtitlesList = useCallback(async (rawSubs) => {
     subtitleBlobsRef.current.forEach((u) => {
       try { URL.revokeObjectURL(u); } catch (_) {}
@@ -619,7 +507,7 @@ export default function AddonStageDisplay({
       return;
     }
 
-    const organized = organizeSubtitlesList(rawSubs);
+    const organized = organizeSubtitlesList(rawSubs, { currentLang, formatLanguageName, t });
     const prepared = await Promise.all(
       organized.map(async (sub) => {
         try {

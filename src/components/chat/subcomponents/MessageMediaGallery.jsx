@@ -23,6 +23,7 @@ export default function MessageMediaGallery({
   const { t } = useTranslation();
   const [resolvedPaths, setResolvedPaths] = useState({});
   const [revealedIds, setRevealedIds] = useState(() => new Set());
+  const [hoveredSpoilerId, setHoveredSpoilerId] = useState(null);
   const requestedIdsRef = useRef(new Set());
   const autoBlurNsfw = profile?.general?.blurNsfwContent ?? true;
 
@@ -151,7 +152,11 @@ export default function MessageMediaGallery({
     const status = fileProgress?.[img.id];
     const isDownloading = status && !status.done && status.error === undefined;
     const isNsfw = Boolean(img?.isNsfw);
-    const isBlurred = isNsfw && autoBlurNsfw && !revealedIds.has(img.id);
+    const isSpoiler = Boolean(img?.isSpoiler);
+    const blurForNsfw = isNsfw && autoBlurNsfw && !revealedIds.has(img.id);
+    const blurForSpoiler = isSpoiler && !revealedIds.has(img.id) && hoveredSpoilerId !== img.id;
+    const isBlurred = blurForNsfw || blurForSpoiler;
+    const spoilerOnlyBlur = !blurForNsfw && blurForSpoiler;
 
     if (!diskPath || !url) {
       return (
@@ -187,8 +192,10 @@ export default function MessageMediaGallery({
     return (
       <div
         className="relative w-full h-full cursor-pointer group/tile overflow-hidden bg-onicord-scrim"
+        onMouseEnter={() => { if (isSpoiler) setHoveredSpoilerId(img.id); }}
+        onMouseLeave={() => { if (isSpoiler) setHoveredSpoilerId((prev) => (prev === img.id ? null : prev)); }}
         onClick={(e) => {
-          if (isBlurred) {
+          if (blurForNsfw || (isSpoiler && !revealedIds.has(img.id))) {
             e.stopPropagation();
             revealImage(img.id);
             return;
@@ -210,9 +217,15 @@ export default function MessageMediaGallery({
 
         {isBlurred ? (
           <div className="absolute inset-0 flex items-center justify-center p-2 z-10 pointer-events-none">
-            <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-onicord-scrim-heavy backdrop-blur-onicord-popover border border-onicord-danger/40 text-onicord-danger text-xs font-semibold shadow-lg select-none">
-              <MaterialIcon name="visibility_off" size={15} className="text-onicord-danger" />
-              <span className="font-bold uppercase tracking-wider text-onicord-danger">{t("chat.nsfwBadge", "NSFW")}</span>
+            <div className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-onicord-scrim-heavy backdrop-blur-onicord-popover border text-xs font-semibold shadow-lg select-none ${
+              spoilerOnlyBlur
+                ? "border-onicord-accent/40 text-onicord-text"
+                : "border-onicord-danger/40 text-onicord-danger"
+            }`}>
+              <MaterialIcon name="visibility_off" size={15} className={spoilerOnlyBlur ? "text-onicord-accent" : "text-onicord-danger"} />
+              <span className={`font-bold uppercase tracking-wider ${spoilerOnlyBlur ? "text-onicord-text" : "text-onicord-danger"}`}>
+                {spoilerOnlyBlur ? t("chat.spoilerBadge", "SPOILER") : t("chat.nsfwBadge", "NSFW")}
+              </span>
             </div>
           </div>
         ) : (

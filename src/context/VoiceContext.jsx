@@ -5,6 +5,13 @@ import { useVoiceAfkTracker } from "../hooks/useVoiceAfkTracker";
 import { checkPermission, canSpeakInChannel } from "../lib/permissionsHelper";
 import { notificationManager } from "../lib/notificationManager";
 import { soundEngine } from "../lib/soundEngine";
+import { useVoiceStore } from "../stores/useVoiceStore";
+import {
+  createFollowSession,
+  handleFollowAccept,
+  handleFollowReject,
+  handleFollowParticipantLeft,
+} from "../lib/voice/followSessionLogic";
 
 const VoiceContext = createContext(null);
 const VoiceChannelContext = createContext(null);
@@ -12,8 +19,12 @@ const VoiceChannelContext = createContext(null);
 export function VoiceProvider({ profile, children }) {
   const [currentVoiceServer, setCurrentVoiceServer] = useState(null);
   const [currentVoiceChannelId, setCurrentVoiceChannelId] = useState(null);
+  const hadMultipleInFollowRef = useRef(false);
 
   const handleBackendVoiceLeave = useCallback(() => {
+    useVoiceStore.getState().clearFollowSession();
+    window.electronAPI?.setVoiceFollowSession?.(null);
+    hadMultipleInFollowRef.current = false;
     setCurrentVoiceServer(null);
     setCurrentVoiceChannelId(null);
   }, []);
@@ -105,10 +116,340 @@ export function VoiceProvider({ profile, children }) {
   }, [profile?.id]);
 
   const leaveVoiceChannel = useCallback(() => {
+    useVoiceStore.getState().clearFollowSession();
+    window.electronAPI?.setVoiceFollowSession?.(null);
+    hadMultipleInFollowRef.current = false;
     leaveVoiceRef.current?.();
     setCurrentVoiceServer(null);
     setCurrentVoiceChannelId(null);
   }, []);
+
+  const sendFollowInvite = useCallback(
+    (targetPeerId, targetNickname = "Usuario") => {
+      if (!targetPeerId || !currentVoiceServer || !currentVoiceChannelId) return;
+      const roomCode = currentVoiceServer.roomCode || currentVoiceServer.id;
+      const localPeerId = voice.localPeerId || profile?.id;
+      const existing = useVoiceStore.getState().followSession;
+      const now = Date.now();
+      const canReuse =
+        existing &&
+        existing.status !== "ended" &&
+        (existing.originChannelId === currentVoiceChannelId ||
+          existing.ephemeralChannelId === currentVoiceChannelId);
+
+      let session;
+      if (canReuse) {
+        const nextPending = Array.from(
+          new Set([...(existing.pendingInvitees || []), targetPeerId].filter((id) => id !== localPeerId))
+        );
+        session = {
+          ...existing,
+          pendingInvitees: nextPending,
+          expiresAt: null,
+        };
+      } else {
+        const sessionId =
+          (typeof crypto !== "undefined" && crypto.randomUUID?.()) ||
+          `flw-${now}-${Math.random().toString(36).slice(2, 8)}`;
+        session = {
+          ...createFollowSession({
+            sessionId,
+            originChannelId: currentVoiceChannelId,
+            inviterPeerId: localPeerId,
+            targetPeerIds: [targetPeerId],
+            now,
+          }),
+          expiresAt: null,
+        };
+      }
+
+      useVoiceStore.getState().setFollowSession(session);
+      window.electronAPI?.setVoiceFollowSession?.({
+        sessionId: session.sessionId,
+        ephemeralChannelId: session.ephemeralChannelId,
+        originChannelId: session.originChannelId,
+        participantPeerIds: session.participants || [],
+      });
+      window.electronAPI?.sendVoiceFollowEvent?.("voice-follow-request", {
+        roomCode,
+        sessionId: session.sessionId,
+        ephemeralChannelId: session.ephemeralChannelId,
+        originChannelId: session.originChannelId,
+        targetPeerIds: [targetPeerId],
+        expiresAt: null,
+      });
+      soundEngine.playNav("select");
+      notificationManager.showToast(
+        t("voice.followInviteSentTitle", "Invitación enviada"),
+        t("voice.followInviteSentDesc", `Invitaste a ${targetNickname} a seguirte.`),
+        "info"
+      );
+    },
+    [currentVoiceServer, currentVoiceChannelId, voice.localPeerId, profile?.id, t]
+  );
+
+  const exitFollowChannel = useCallback(() => {
+    const session = useVoiceStore.getState().followSession;
+    const localPeerId = voice.localPeerId || profile?.id;
+    const roomCode = currentVoiceServer?.roomCode || currentVoiceServer?.id;
+
+    if (session && Array.isArray(session.participants)) {
+      const others = session.participants.filter((id) => id && id !== localPeerId);
+      if (others.length > 0) {
+        window.electronAPI?.sendVoiceFollowEvent?.("voice-follow-leave", {
+          roomCode,
+          sessionId: session.sessionId,
+          ephemeralChannelId: session.ephemeralChannelId,
+          targetPeerIds: others,
+        });
+      }
+    }
+
+    const originId = session?.originChannelId || null;
+    useVoiceStore.getState().clearFollowSession();
+    window.electronAPI?.setVoiceFollowSession?.(null);
+    hadMultipleInFollowRef.current = false;
+
+    const originExists =
+      originId &&
+      currentVoiceServer &&
+      Array.isArray(currentVoiceServer.channels) &&
+      currentVoiceServer.channels.some((c) => c.id === originId);
+
+    if (originExists) {
+      joinVoiceChannel(currentVoiceServer, originId);
+    } else {
+      leaveVoiceChannel();
+    }
+    soundEngine.playNav("select");
+  }, [voice.localPeerId, profile?.id, currentVoiceServer, joinVoiceChannel, leaveVoiceChannel]);
+
+  const acceptIncomingFollow = useCallback(
+    (req) => {
+      if (!req || !req.ephemeralChannelId || !req.fromPeerId) return;
+      const targetServer = currentVoiceServer;
+      const roomCode = req.roomCode || targetServer?.roomCode || targetServer?.id;
+      const originId = currentVoiceChannelId || req.originChannelId || null;
+      const localPeerId = voice.localPeerId || profile?.id;
+      const participantIds = Array.from(
+        new Set([req.fromPeerId, localPeerId].filter(Boolean))
+      );
+
+      const activeSession = {
+        sessionId: req.sessionId,
+        ephemeralChannelId: req.ephemeralChannelId,
+        originChannelId: originId,
+        inviterPeerId: req.fromPeerId,
+        status: "active",
+        participants: participantIds,
+        pendingInvitees: [],
+        rejectedInvitees: [],
+        expiresAt: null,
+      };
+
+      hadMultipleInFollowRef.current = false;
+      useVoiceStore.getState().setFollowSession(activeSession);
+      window.electronAPI?.setVoiceFollowSession?.({
+        sessionId: activeSession.sessionId,
+        ephemeralChannelId: activeSession.ephemeralChannelId,
+        originChannelId: activeSession.originChannelId,
+        participantPeerIds: [req.fromPeerId],
+      });
+      window.electronAPI?.sendVoiceFollowEvent?.("voice-follow-accept", {
+        roomCode,
+        sessionId: req.sessionId,
+        ephemeralChannelId: req.ephemeralChannelId,
+        originChannelId: originId,
+        toPeerId: req.fromPeerId,
+      });
+
+      if (targetServer) {
+        joinVoiceChannel(targetServer, req.ephemeralChannelId);
+      }
+      soundEngine.playNav("select");
+    },
+    [currentVoiceServer, currentVoiceChannelId, voice.localPeerId, profile?.id, joinVoiceChannel]
+  );
+
+  const rejectIncomingFollow = useCallback(
+    (req) => {
+      if (req?.fromPeerId) {
+        window.electronAPI?.sendVoiceFollowEvent?.("voice-follow-reject", {
+          roomCode: req.roomCode || currentVoiceServer?.roomCode || currentVoiceServer?.id,
+          sessionId: req.sessionId,
+          toPeerId: req.fromPeerId,
+        });
+      }
+    },
+    [currentVoiceServer]
+  );
+
+  // Keep latest callbacks accessible inside listener without re-subscribing
+  const acceptIncomingFollowRef = useRef(acceptIncomingFollow);
+  const rejectIncomingFollowRef = useRef(rejectIncomingFollow);
+  useEffect(() => {
+    acceptIncomingFollowRef.current = acceptIncomingFollow;
+    rejectIncomingFollowRef.current = rejectIncomingFollow;
+  }, [acceptIncomingFollow, rejectIncomingFollow]);
+
+  // Follow Me P2P signaling listener
+  useEffect(() => {
+    if (!window.electronAPI?.onVoiceFollowEvent) return;
+    const unsub = window.electronAPI.onVoiceFollowEvent((evt) => {
+      if (!evt?.type) return;
+      const session = useVoiceStore.getState().followSession;
+      const localPeerId = voice.localPeerId || profile?.id;
+
+      if (evt.type === "voice-follow-request") {
+        soundEngine.playNav("select");
+        notificationManager.showToast(
+          t("voice.followMeIncoming", {
+            name: evt.fromNickname || "Usuario",
+            defaultValue: `${evt.fromNickname || "Usuario"} te invita a seguirlo`,
+          }),
+          t(
+            "voice.followMeIncomingDesc",
+            "Irán a una Esquina privada invisible. Al salir volverás automáticamente a tu canal anterior."
+          ),
+          "info",
+          0,
+          null,
+          null,
+          null,
+          {
+            icon: "directions_walk",
+            persistent: true,
+            buttons: [
+              {
+                label: t("common.accept", "Aceptar"),
+                variant: "primary",
+                onClick: () => acceptIncomingFollowRef.current?.(evt),
+              },
+              {
+                label: t("common.reject", "Rechazar"),
+                onClick: () => rejectIncomingFollowRef.current?.(evt),
+              },
+            ],
+          }
+        );
+        return;
+      }
+
+      if (evt.type === "voice-follow-accept") {
+        if (!session || session.sessionId !== evt.sessionId) return;
+        const { session: nextSession, shouldMoveInviter } = handleFollowAccept(
+          session,
+          evt.fromPeerId
+        );
+        useVoiceStore.getState().setFollowSession(nextSession);
+        const otherPeers = (nextSession.participants || []).filter((id) => id && id !== localPeerId);
+        window.electronAPI?.setVoiceFollowSession?.({
+          sessionId: nextSession.sessionId,
+          ephemeralChannelId: nextSession.ephemeralChannelId,
+          originChannelId: nextSession.originChannelId,
+          participantPeerIds: otherPeers,
+        });
+        if (shouldMoveInviter && currentVoiceServer) {
+          hadMultipleInFollowRef.current = false;
+          joinVoiceChannel(currentVoiceServer, nextSession.ephemeralChannelId);
+        }
+        soundEngine.playNav("select");
+        return;
+      }
+
+      if (evt.type === "voice-follow-reject") {
+        if (!session || session.sessionId !== evt.sessionId) return;
+        const nextSession = handleFollowReject(session, evt.fromPeerId);
+        if (nextSession.status === "ended") {
+          useVoiceStore.getState().clearFollowSession();
+          window.electronAPI?.setVoiceFollowSession?.(null);
+        } else {
+          useVoiceStore.getState().setFollowSession(nextSession);
+        }
+        notificationManager.showToast(
+          t("voice.followRejectedTitle", "Invitación rechazada"),
+          t("voice.followRejectedDesc", `${evt.fromNickname || "El usuario"} rechazó tu invitación.`),
+          "info"
+        );
+        return;
+      }
+
+      if (evt.type === "voice-follow-leave") {
+        if (!session || session.sessionId !== evt.sessionId) return;
+        const { session: nextSession, shouldAutoReturnRemaining } =
+          handleFollowParticipantLeft(session, evt.fromPeerId);
+        if (shouldAutoReturnRemaining) {
+          const originId = session.originChannelId;
+          useVoiceStore.getState().clearFollowSession();
+          window.electronAPI?.setVoiceFollowSession?.(null);
+          hadMultipleInFollowRef.current = false;
+          const originExists =
+            originId &&
+            currentVoiceServer &&
+            Array.isArray(currentVoiceServer.channels) &&
+            currentVoiceServer.channels.some((c) => c.id === originId);
+          if (originExists) {
+            joinVoiceChannel(currentVoiceServer, originId);
+          } else {
+            leaveVoiceChannel();
+          }
+          notificationManager.showToast(
+            t("voice.followEndedTitle", "Canal privado finalizado"),
+            t("voice.followEndedDesc", "Volviste automáticamente a tu canal de voz anterior."),
+            "info"
+          );
+        } else {
+          useVoiceStore.getState().setFollowSession(nextSession);
+          const otherPeers = (nextSession.participants || []).filter((id) => id && id !== localPeerId);
+          window.electronAPI?.setVoiceFollowSession?.({
+            sessionId: nextSession.sessionId,
+            ephemeralChannelId: nextSession.ephemeralChannelId,
+            originChannelId: nextSession.originChannelId,
+            participantPeerIds: otherPeers,
+          });
+        }
+      }
+    });
+    return () => unsub?.();
+  }, [currentVoiceServer, joinVoiceChannel, leaveVoiceChannel, voice.localPeerId, profile?.id, t]);
+
+  // Auto-return if another participant disconnects abruptly while in an ephemeral follow channel
+  useEffect(() => {
+    const isFollow = typeof currentVoiceChannelId === "string" && currentVoiceChannelId.startsWith("follow:");
+    if (!isFollow || !voice.inVoice) {
+      hadMultipleInFollowRef.current = false;
+      return;
+    }
+    const membersInFollow = (voice.members || []).filter(
+      (m) => m && m.channelId === currentVoiceChannelId
+    );
+    if (membersInFollow.length >= 2) {
+      hadMultipleInFollowRef.current = true;
+      return;
+    }
+    if (hadMultipleInFollowRef.current && membersInFollow.length <= 1) {
+      hadMultipleInFollowRef.current = false;
+      const session = useVoiceStore.getState().followSession;
+      const originId = session?.originChannelId;
+      useVoiceStore.getState().clearFollowSession();
+      window.electronAPI?.setVoiceFollowSession?.(null);
+      const originExists =
+        originId &&
+        currentVoiceServer &&
+        Array.isArray(currentVoiceServer.channels) &&
+        currentVoiceServer.channels.some((c) => c.id === originId);
+      if (originExists) {
+        joinVoiceChannel(currentVoiceServer, originId);
+      } else {
+        leaveVoiceChannel();
+      }
+      notificationManager.showToast(
+        t("voice.followEndedTitle", "Canal privado finalizado"),
+        t("voice.followEndedDesc", "Volviste automáticamente a tu canal de voz anterior."),
+        "info"
+      );
+    }
+  }, [currentVoiceChannelId, voice.inVoice, voice.members, currentVoiceServer, joinVoiceChannel, leaveVoiceChannel, t]);
 
   useEffect(() => {
     const handleToggleMute = () => {
@@ -214,11 +555,13 @@ export function VoiceProvider({ profile, children }) {
       currentVoiceRoomCode: currentVoiceServer?.roomCode || null,
       joinVoiceChannel,
       leaveVoiceChannel,
+      sendFollowInvite,
+      exitFollowChannel,
       inVoice: Boolean(voice.inVoice),
       deafened: Boolean(voice.deafened),
       members: voice.members || [],
     }),
-    [currentVoiceServer, currentVoiceChannelId, joinVoiceChannel, leaveVoiceChannel, voice.inVoice, voice.deafened, voice.members]
+    [currentVoiceServer, currentVoiceChannelId, joinVoiceChannel, leaveVoiceChannel, sendFollowInvite, exitFollowChannel, voice.inVoice, voice.deafened, voice.members]
   );
 
   const value = useMemo(

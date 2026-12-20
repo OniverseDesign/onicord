@@ -509,9 +509,6 @@ function registerSystemDiagHandlers() {
   });
 
   // === Weather ===
-  ipcMain.handle("weather:search", async (event, cityName) => {
-    return weatherService.search(cityName);
-  });
   ipcMain.handle("weather:searchCities", async (event, currentName) => {
     return weatherService.searchCities(currentName);
   });

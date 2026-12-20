@@ -10,6 +10,24 @@ class VoiceService {
     this.networkTopology = "mesh";
     this.currentSfuHostId = null;
     this._pendingSignals = new Map();
+    this.activeFollowSession = null; // { sessionId, ephemeralChannelId, originChannelId, participantPeerIds: Set<string> }
+  }
+
+  setActiveFollowSession(session) {
+    if (!session) {
+      this.activeFollowSession = null;
+      return;
+    }
+    this.activeFollowSession = {
+      sessionId: session.sessionId,
+      ephemeralChannelId: session.ephemeralChannelId,
+      originChannelId: session.originChannelId || null,
+      participantPeerIds: new Set(Array.isArray(session.participantPeerIds) ? session.participantPeerIds : []),
+    };
+  }
+
+  _isFollowChannel(channelId) {
+    return typeof channelId === "string" && channelId.startsWith("follow:");
   }
 
   getVoiceSnapshot(profile) {
@@ -41,6 +59,13 @@ class VoiceService {
     const alwaysRelay = Boolean(this.p2p?.profile?.general?.alwaysRelayVoice);
     for (const p of this.p2p.peers.values()) {
       if (p.voiceState?.channelId) {
+        // Hide ephemeral follow channels from non-participants
+        if (this._isFollowChannel(p.voiceState.channelId)) {
+          const localCh = this.localVoice?.channelId;
+          if (localCh !== p.voiceState.channelId) {
+            continue;
+          }
+        }
         const peerId = p.id;
         const isVerifiedLan = alwaysRelay
           ? false
@@ -91,9 +116,9 @@ class VoiceService {
     const localId = this.p2p._resolveLocalPeerId();
     if (!localId) return;
     const targetRoom = targetRoomOverride || this.localVoice?.roomCode || this.p2p.roomCode || null;
-    this.p2p._broadcast("voice-state", {
+    const realChannelId = this.localVoice?.channelId ?? null;
+    const basePayload = {
       peerId: localId,
-      channelId: this.localVoice?.channelId ?? null,
       roomCode: targetRoom,
       muted: Boolean(this.localVoice?.muted),
       deafened: Boolean(this.localVoice?.deafened),
@@ -105,6 +130,29 @@ class VoiceService {
       sfuScore: this.localVoice?.sfuScore ?? 0,
       bandwidth: this.localVoice?.bandwidth ?? 0,
       joinedAt: this.localVoice?.joinedAt ?? null,
+    };
+
+    // Strict invisibility for ephemeral follow channels:
+    // non-participants only see channelId: null (as if the user left voice),
+    // while authorized follow participants receive the real follow:<uuid> channelId.
+    if (this._isFollowChannel(realChannelId)) {
+      const allowedPeers = this.activeFollowSession?.participantPeerIds || new Set();
+      for (const peer of this.p2p.peers.values()) {
+        if (!peer?.id || peer.id === localId) continue;
+        const visibleChannelId = allowedPeers.has(peer.id) ? realChannelId : null;
+        if (typeof this.p2p._sendToPeer === "function") {
+          this.p2p._sendToPeer(peer.id, "voice-state", {
+            ...basePayload,
+            channelId: visibleChannelId,
+          }, targetRoom);
+        }
+      }
+      return;
+    }
+
+    this.p2p._broadcast("voice-state", {
+      ...basePayload,
+      channelId: realChannelId,
     }, targetRoom);
   }
 

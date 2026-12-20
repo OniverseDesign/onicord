@@ -639,7 +639,7 @@ export default function ServerOverviewTab({
                         <span>
                           {t(
                             "serverSettings.channels.defaultTextChannelName",
-                            "general",
+                            "General",
                           )}
                         </span>
                       </div>

@@ -4,8 +4,10 @@ const { DbManager } = require("../storage/dbManager.cjs");
 const { CasStore } = require("../storage/casStore.cjs");
 
 const DEFAULT_CHANNELS = [
-  { id: "general", type: "text", name: "general" },
-  { id: "voice-lounge", type: "voice", name: "Voice Lounge" },
+  { id: "cat-text", type: "category", name: "Text Channels" },
+  { id: "general", type: "text", name: "General", parentId: "cat-text" },
+  { id: "cat-voice", type: "category", name: "Voice Channels" },
+  { id: "voice-lounge", type: "voice", name: "Voice Lounge", parentId: "cat-voice" },
 ];
 
 function safeParse(jsonStr, fallback) {
@@ -363,6 +365,7 @@ class RoomMetaStore {
           channelId: null,
           timeout: 300,
         }),
+        automodSettings: safeParse(cfg.automod_settings_json, null),
       };
 
       this._cache.set(safeCode, meta);
@@ -431,12 +434,12 @@ class RoomMetaStore {
             discoverable, discover_category, discover_language, discover_tags_json, discover_config_json,
             disable_flame_system, group_by_roles, allow_executable_files,
             ice_servers_json, direct_connection_enabled, direct_ip, direct_port,
-            default_role_settings_json, welcome_settings_json, afk_settings_json, music_json,
+            default_role_settings_json, welcome_settings_json, afk_settings_json, automod_settings_json, music_json,
             version, updated_by, updated_at,
             owner_public_key, admin_public_keys_json, meta_signature, signed_by_public_key,
             room_secret_migration_json, enforce_v2_encryption,
             current_key_epoch, last_key_rotation_at, last_key_rotation_by, active_invite_json
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         `)
         .run(
           safeCode,
@@ -461,6 +464,7 @@ class RoomMetaStore {
           JSON.stringify(defaultRoleCfg),
           JSON.stringify(welcomeCfg),
           JSON.stringify(afkCfg),
+          meta.automodSettings ? JSON.stringify(meta.automodSettings) : null,
           musicCfg ? JSON.stringify(musicCfg) : null,
           Number(meta.version) || 0,
           meta.updatedBy || null,
@@ -1083,6 +1087,10 @@ class RoomMetaStore {
                 channelId: null,
                 timeout: 300,
               },
+        automodSettings:
+          remote.automodSettings !== undefined
+            ? remote.automodSettings
+            : local.automodSettings ?? null,
       };
       await this._saveUnlocked(safeCode, merged);
       return { applied: true, meta: merged };
@@ -1411,6 +1419,7 @@ function buildSignableMeta(meta = {}) {
     defaultRoleSettings: meta.defaultRoleSettings ?? { enabled: false, roleId: null },
     welcomeSettings: meta.welcomeSettings ?? null,
     afkSettings: meta.afkSettings ?? null,
+    automodSettings: meta.automodSettings ?? null,
     disableFlameSystem: Boolean(meta.disableFlameSystem),
     groupByRoles: Boolean(meta.groupByRoles),
     allowExecutableFiles: Boolean(meta.allowExecutableFiles),

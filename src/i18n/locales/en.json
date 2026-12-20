@@ -572,10 +572,10 @@
       "makePrivate": "Make channel private",
       "defaultCategoryName": "Category",
       "defaultVoiceChannelName": "Voice Lounge",
-      "defaultTextChannelName": "general",
-      "defaultForumChannelName": "forum",
+      "defaultTextChannelName": "General",
+      "defaultForumChannelName": "Forum",
       "addForumChannel": "Add forum channel",
-      "defaultWhiteboardChannelName": "whiteboard",
+      "defaultWhiteboardChannelName": "Whiteboard",
       "addWhiteboardChannel": "Add whiteboard channel",
       "whiteboard": "Whiteboard",
       "dragHelp": "Organize and drag your text and voice channels. Manage role privacy permissions.",
@@ -1199,6 +1199,16 @@
     "afkMuteLockedDesc": "Microphones are disabled in the AFK channel.",
     "movedTitle": "Voice Channel",
     "movedByAdmin": "You were moved to #{{channel}} by {{admin}}.",
+    "followChannelName": "Quiet corner",
+    "followExitTooltip": "Leave and return to the previous channel",
+    "followMeIncoming": "{{name}} invited you to follow them",
+    "followMeIncomingDesc": "You'll step into a private, hidden spot. Leaving automatically returns you to your previous channel.",
+    "followInviteSentTitle": "Invite sent",
+    "followInviteSentDesc": "You invited {{name}} to follow you.",
+    "followRejectedTitle": "Invite declined",
+    "followRejectedDesc": "{{name}} declined your invite.",
+    "followEndedTitle": "Quiet corner closed",
+    "followEndedDesc": "You were automatically returned to your previous voice channel.",
     "watchAllStreams": "Watch all streams in split screen ({{count}})",
     "multiStreamTitle": "Channel streams ({{count}})",
     "clickToListenStream": "Click to listen to this stream",
@@ -2630,5 +2640,16 @@
     "unsupportedImage": "Unsupported image format.",
     "imageNotDownloaded": "Download the image first to use it on your profile.",
     "updateServerProfileError": "Could not update profile."
+  },
+  "automod": {
+    "domainPlaceholder": "example.com",
+    "reasons": {
+      "forbiddenWords": "Forbidden word detected",
+      "spam": "Too many messages in a short time (spam)",
+      "duplicateSpam": "Repeated messages detected",
+      "links": "Link not allowed",
+      "mentions": "Too many mentions ({{count}}/{{max}})",
+      "caps": "Excessive uppercase"
+    }
   }
 }

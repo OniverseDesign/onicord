@@ -4,23 +4,9 @@ const path = require("path");
 const crypto = require("crypto");
 
 function ensureDirSync(targetDir) {
-  const resolved = path.resolve(targetDir);
-  if (fs.existsSync(resolved)) return;
-  const missing = [];
-  let cur = resolved;
-  while (cur && !fs.existsSync(cur)) {
-    missing.unshift(cur);
-    const parent = path.dirname(cur);
-    if (parent === cur) break;
-    cur = parent;
-  }
-  for (const dir of missing) {
-    if (!fs.existsSync(dir)) {
-      try {
-        fs.mkdirSync(dir);
-      } catch (_) {}
-    }
-  }
+  try {
+    fs.mkdirSync(path.resolve(targetDir), { recursive: true });
+  } catch (_) {}
 }
 
 if (parentPort) {

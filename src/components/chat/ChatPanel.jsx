@@ -7,6 +7,7 @@ import ConfirmDialogModal from "../modals/ConfirmDialogModal";
 import { ONICORD_COMMANDS } from "../../lib/commands";
 import { getSelectionCharacterOffsets, setSelectionOffsets, renderHTMLForInput, applyMarkdownFormat, extractTextFromInput } from "../../lib/inputFormatter";
 import { checkPermission, canSpeakInChannel } from "../../lib/permissionsHelper";
+import { evaluateMessage } from "../../lib/automod/automodEngine";
 import { copyTextToClipboard, readTextFromClipboard } from "../../lib/clipboard";
 const ForwardMessageModal = lazy(() => import("../modals/ForwardMessageModal"));
 
@@ -38,14 +39,7 @@ import {
   setChannelLastRead,
   computeFirstUnreadIndex,
 } from "../../lib/unreadDividerUtils";
-
-function formatBytes(bytes) {
-  if (!bytes) return "0 Bytes";
-  const k = 1024;
-  const sizes = ["Bytes", "KB", "MB", "GB", "TB"];
-  const i = Math.floor(Math.log(bytes) / Math.log(k));
-  return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + " " + sizes[i];
-}
+import { formatBytes } from "../../lib/media";
 
 export default function ChatPanel({
   roomCode,
@@ -373,7 +367,13 @@ export default function ChatPanel({
     setPendingFiles((prev) =>
       prev.map((pf, idx) => (idx === index ? { ...pf, isNsfw: !pf.isNsfw } : pf)),
     );
-  }, [currentChannel?.nsfw, t]); 
+  }, [currentChannel?.nsfw, t]);
+
+  const togglePendingFileSpoiler = useCallback((index) => {
+    setPendingFiles((prev) =>
+      prev.map((pf, idx) => (idx === index ? { ...pf, isSpoiler: !pf.isSpoiler } : pf)),
+    );
+  }, []); 
   const fileInputRef = useRef(null); 
   const [messageToDelete, setMessageToDelete] = useState(null);
   const [replyTarget, setReplyTarget] = useState(null);
@@ -535,6 +535,45 @@ export default function ChatPanel({
       return;
     }
 
+    if (text && server?.automodSettings?.enabled) {
+      const selfId = profile?.id || null;
+      const rawRoles = selfId ? server?.userRoles?.[selfId] : null;
+      const selfRoleIds = rawRoles ? (Array.isArray(rawRoles) ? rawRoles : [rawRoles]) : [];
+      const isSelfAdmin = selfId ? checkPermission(server, selfId, "admin") : false;
+      const recentForSpam = (mainStreamMessages || []).slice(-15).map((m) => ({
+        authorId: m.userId || m.senderId || null,
+        text: m.text || m.content || "",
+        timestamp: Number(m.timestamp) || 0,
+      }));
+      const automodEval = evaluateMessage({
+        text,
+        authorId: selfId,
+        authorRoleIds: selfRoleIds,
+        isAuthorAdmin: isSelfAdmin,
+        channelId,
+        automodSettings: server.automodSettings,
+        recentMessages: recentForSpam,
+      });
+      const automodReason = automodEval.matched
+        ? (automodEval.reasonKey ? t(automodEval.reasonKey, automodEval.reasonParams) : automodEval.reason)
+        : "";
+      if (automodEval.matched && automodEval.action === "delete") {
+        setAlertModal({
+          isOpen: true,
+          title: t("chat.automodBlockedTitle", "Mensaje bloqueado por AutoMod"),
+          msg: automodReason || t("chat.automodBlockedDesc", "Tu mensaje infringe las reglas de AutoMod del servidor."),
+        });
+        return;
+      }
+      if (automodEval.matched && automodEval.action === "warn") {
+        setAlertModal({
+          isOpen: true,
+          title: t("chat.automodWarnTitle", "Advertencia de AutoMod"),
+          msg: automodReason || t("chat.automodWarnDesc", "Tu mensaje disparó una advertencia de AutoMod."),
+        });
+      }
+    }
+
     setSending(true);
     setInput("");
     setEmojiQuery(null);
@@ -627,6 +666,7 @@ export default function ChatPanel({
               size: pfSize,
               ...(pfThumb ? { thumbnail: pfThumb } : {}),
               ...(pf.isNsfw ? { isNsfw: true } : {}),
+              ...(pf.isSpoiler ? { isSpoiler: true } : {}),
             });
           }
         }
@@ -918,6 +958,7 @@ export default function ChatPanel({
       fileObj: file,
       previewUrl: preview,
       isNsfw: false,
+      isSpoiler: false,
     };
   };
 
@@ -1485,105 +1526,109 @@ export default function ChatPanel({
       )}
 
       <ChatInputArea
-        channelName={channelName}
-        hasSendMessages={effectiveHasSendMessages}
-        isForum={isForum}
-        postTitle={postTitle}
-        setPostTitle={setPostTitle}
-        input={input}
-        setInput={setInput}
-        pendingFile={pendingFile}
-        setPendingFile={setPendingFile}
-        pendingFiles={pendingFiles}
-        onRemovePendingFile={removePendingFile}
-        onClearPendingFiles={clearPendingFiles}
-        onTogglePendingFileNsfw={togglePendingFileNsfw}
-        channelAllowsNsfw={Boolean(currentChannel?.nsfw)}
-        isEphemeralMode={isEphemeralMode}
-        onToggleEphemeralMode={() => setIsEphemeralMode((v) => !v)}
-        previewUrl={previewUrl}
-        setPreviewUrl={setPreviewUrl}
-        replyTarget={replyTarget}
-        setReplyTarget={setReplyTarget}
-        typingUsers={typingUsers}
-        visibleSuggestions={visibleSuggestions}
-        selection={selection}
-        isInputFocused={isInputFocused}
-        setIsInputFocused={setIsInputFocused}
-        applyFormatting={applyFormatting}
-        showCommandsPopup={showCommandsPopup}
-        setShowCommandsPopup={setShowCommandsPopup}
-        showMentionsPopup={showMentionsPopup}
-        setShowMentionsPopup={setShowMentionsPopup}
-        emojiQuery={emojiQuery}
-        setEmojiQuery={setEmojiQuery}
-        emojisTargetRect={emojisTargetRect}
-        setEmojisTargetRect={setEmojisTargetRect}
-        stickersTargetRect={stickersTargetRect}
-        setStickersTargetRect={setStickersTargetRect}
-        profile={profile}
-        peers={peers}
-        server={server}
-        tyrannyInputRef={tyrannyInputRef}
-        fileInputRef={fileInputRef}
-        emojiButtonRef={emojiButtonRef}
-        stickerButtonRef={stickerButtonRef}
-        handleSend={handleSend}
-        handleInputChange={handleInputChange}
-        handleKeyDown={handleKeyDown}
-        handlePaste={handlePaste}
-        handleInputSelection={handleInputSelection}
-        handleFileInputChange={handleFileInputChange}
-        handleAttachFileClick={handleAttachFileClick}
-        handleSelectEmoji={handleSelectEmoji}
-        onSelectSticker={(stk) => {
-          if (window.electronAPI?.sendChatMessage) {
-            const payloadSticker = JSON.stringify({
-              type: "sticker",
-              stickerId: stk.id,
-              stickerName: stk.name,
-              ext: stk.ext,
-              ...(isEphemeralMode
-                ? { isEphemeral: true, expiresAt: Date.now() + 60000 }
-                : {}),
-            });
-
-            window.electronAPI.sendChatMessage(
-              roomCode,
-              channelId,
-              payloadSticker,
-            );
-
-            triggerServerFlameInteraction(profile, server, onProfileChange);
-          }
-          setStickersTargetRect(null);
+        channel={{
+          channelName,
+          hasSendMessages: effectiveHasSendMessages,
+          isForum,
+          postTitle,
+          setPostTitle,
+          channelAllowsNsfw: Boolean(currentChannel?.nsfw),
+          isEphemeralMode,
+          onToggleEphemeralMode: () => setIsEphemeralMode((v) => !v),
         }}
-        onSharePackDirect={async (packInfo) => {
-          const basePack = `[FILE_ATTACHMENT]:${JSON.stringify({
-            id: packInfo.fileId,
-            name: packInfo.name,
-            size: packInfo.size,
-          })}`;
-          const payloadFilePack = isEphemeralMode
-            ? JSON.stringify({
-                body: basePack,
-                isEphemeral: true,
-                expiresAt: Date.now() + 60000,
-              })
-            : basePack;
-
-          if (window.electronAPI?.sendChatMessage) {
-            await window.electronAPI.sendChatMessage(
-              roomCode,
-              channelId,
-              payloadFilePack,
-            );
-
-            triggerServerFlameInteraction(profile, server, onProfileChange);
-          }
-          setStickersTargetRect(null);
+        composer={{
+          input,
+          setInput,
+          pendingFile,
+          setPendingFile,
+          pendingFiles,
+          onRemovePendingFile: removePendingFile,
+          onClearPendingFiles: clearPendingFiles,
+          onTogglePendingFileNsfw: togglePendingFileNsfw,
+          onTogglePendingFileSpoiler: togglePendingFileSpoiler,
+          previewUrl,
+          setPreviewUrl,
+          replyTarget,
+          setReplyTarget,
+          typingUsers,
+          visibleSuggestions,
+          selection,
+          isInputFocused,
+          setIsInputFocused,
+          applyFormatting,
         }}
-        setContextMenu={setContextMenu}
+        popovers={{
+          showCommandsPopup,
+          setShowCommandsPopup,
+          showMentionsPopup,
+          setShowMentionsPopup,
+          emojiQuery,
+          setEmojiQuery,
+          emojisTargetRect,
+          setEmojisTargetRect,
+          stickersTargetRect,
+          setStickersTargetRect,
+        }}
+        context={{ profile, peers, server }}
+        refs={{ tyrannyInputRef, fileInputRef, emojiButtonRef, stickerButtonRef }}
+        handlers={{
+          handleSend,
+          handleInputChange,
+          handleKeyDown,
+          handlePaste,
+          handleInputSelection,
+          handleFileInputChange,
+          handleAttachFileClick,
+          handleSelectEmoji,
+          onSelectSticker: (stk) => {
+            if (window.electronAPI?.sendChatMessage) {
+              const payloadSticker = JSON.stringify({
+                type: "sticker",
+                stickerId: stk.id,
+                stickerName: stk.name,
+                ext: stk.ext,
+                ...(isEphemeralMode
+                  ? { isEphemeral: true, expiresAt: Date.now() + 60000 }
+                  : {}),
+              });
+
+              window.electronAPI.sendChatMessage(
+                roomCode,
+                channelId,
+                payloadSticker,
+              );
+
+              triggerServerFlameInteraction(profile, server, onProfileChange);
+            }
+            setStickersTargetRect(null);
+          },
+          onSharePackDirect: async (packInfo) => {
+            const basePack = `[FILE_ATTACHMENT]:${JSON.stringify({
+              id: packInfo.fileId,
+              name: packInfo.name,
+              size: packInfo.size,
+            })}`;
+            const payloadFilePack = isEphemeralMode
+              ? JSON.stringify({
+                  body: basePack,
+                  isEphemeral: true,
+                  expiresAt: Date.now() + 60000,
+                })
+              : basePack;
+
+            if (window.electronAPI?.sendChatMessage) {
+              await window.electronAPI.sendChatMessage(
+                roomCode,
+                channelId,
+                payloadFilePack,
+              );
+
+              triggerServerFlameInteraction(profile, server, onProfileChange);
+            }
+            setStickersTargetRect(null);
+          },
+          setContextMenu,
+        }}
       />
 
       {messageToDelete && (

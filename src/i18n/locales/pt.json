@@ -572,10 +572,10 @@
       "makePrivate": "Tornar canal privado",
       "defaultCategoryName": "Categoria",
       "defaultVoiceChannelName": "Sala de voz",
-      "defaultTextChannelName": "geral",
-      "defaultForumChannelName": "fórum",
+      "defaultTextChannelName": "Geral",
+      "defaultForumChannelName": "Fórum",
       "addForumChannel": "Adicionar canal de fórum",
-      "defaultWhiteboardChannelName": "quadro",
+      "defaultWhiteboardChannelName": "Quadro",
       "addWhiteboardChannel": "Adicionar canal de quadro",
       "whiteboard": "Quadro",
       "dragHelp": "Organize e arraste seus canais de texto e voz. Gerencie permissões de privacidade por cargo.",
@@ -1199,6 +1199,16 @@
     "afkMuteLockedDesc": "No canal AFK só é permitido permanecer silenciado.",
     "movedTitle": "Canal de voz",
     "movedByAdmin": "Você foi movido para #{{channel}} por {{admin}}.",
+    "followChannelName": "Cantinho privado",
+    "followExitTooltip": "Sair e voltar ao canal anterior",
+    "followMeIncoming": "{{name}} convidou você para segui-lo",
+    "followMeIncomingDesc": "Vocês irão para um cantinho privado e invisível. Ao sair, você voltará automaticamente ao canal anterior.",
+    "followInviteSentTitle": "Convite enviado",
+    "followInviteSentDesc": "Você convidou {{name}} para seguir você.",
+    "followRejectedTitle": "Convite recusado",
+    "followRejectedDesc": "{{name}} recusou seu convite.",
+    "followEndedTitle": "Cantinho privado encerrado",
+    "followEndedDesc": "Você voltou automaticamente ao seu canal de voz anterior.",
     "watchAllStreams": "Ver todas as transmissões em tela dividida ({{count}})",
     "multiStreamTitle": "Transmissões do canal ({{count}})",
     "clickToListenStream": "Clique para ouvir esta transmissão",
@@ -2630,5 +2640,16 @@
     "unsupportedImage": "Formato de imagem não suportado.",
     "imageNotDownloaded": "Baixe a imagem primeiro para usá-la no seu perfil.",
     "updateServerProfileError": "Não foi possível atualizar o perfil."
+  },
+  "automod": {
+    "domainPlaceholder": "exemplo.com",
+    "reasons": {
+      "forbiddenWords": "Palavra proibida detectada",
+      "spam": "Muitas mensagens em pouco tempo (spam)",
+      "duplicateSpam": "Mensagens repetidas detectadas",
+      "links": "Link não permitido",
+      "mentions": "Excesso de menções ({{count}}/{{max}})",
+      "caps": "Excesso de maiúsculas"
+    }
   }
 }

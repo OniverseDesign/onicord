@@ -640,6 +640,8 @@ const ChatMessageItem = memo(
                 profile={profile}
                 searchQuery={searchQuery}
                 roles={server?.roles || []}
+                server={server}
+                msg={msg}
               />
             )}
 

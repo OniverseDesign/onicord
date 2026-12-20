@@ -12,6 +12,7 @@ import ChatPanel from "../chat/ChatPanel";
 import RoomHeader from "./room/RoomHeader";
 import RoomRightSidebar from "./room/RoomRightSidebar";
 import RoomOverlays from "./room/RoomOverlays";
+import { buildSanitizedMembersList } from "./room/roomMemberHelpers";
 import { useGlobalVoice } from "../../context/VoiceContext";
 import PluginBannerNotice from "../plugins/PluginBannerNotice";
 import MaterialIcon from "../icons/MaterialIcon";
@@ -126,8 +127,6 @@ export default function RoomView({
   if (activeThreadMessage) {
     activeThreadRef.current = activeThreadMessage;
   }
-  const { shouldRender: shouldRenderThread, isAnimatingOut: isThreadClosing } =
-    useAnimatedMount(Boolean(activeThreadMessage), 160);
   const displayedThreadMsg = activeThreadMessage || activeThreadRef.current;
 
   const aiConfig = useAiCopilotStore((s) => s.config);
@@ -146,10 +145,6 @@ export default function RoomView({
 
   const [showPinnedPanel, setShowPinnedPanel] = useState(false);
   const [pinnedData, setPinnedData] = useState({ pinnedMessages: [], unpin: null });
-  const {
-    shouldRender: shouldRenderPinned,
-    isAnimatingOut: isPinnedClosing,
-  } = useAnimatedMount(showPinnedPanel, 160);
   const handlePinnedChange = useCallback((data) => setPinnedData(data), []);
   const aiCopilotOpenRef = useRef(false);
   aiCopilotOpenRef.current = isAiCopilotOpen;
@@ -171,27 +166,48 @@ export default function RoomView({
       window.removeEventListener("onicord:open-pinned", toggle);
     };
   }, [setAiCopilotOpen]);
+
+  const activeSidePanel = activeThreadMessage
+    ? "thread"
+    : showPinnedPanel
+      ? "pinned"
+      : isCopilotActiveInRoom
+        ? "copilot"
+        : null;
+  const lastSidePanelRef = useRef(null);
+  if (activeSidePanel) {
+    lastSidePanelRef.current = activeSidePanel;
+  }
   const {
-    shouldRender: shouldRenderCopilot,
-    isAnimatingOut: isCopilotClosing,
-  } = useAnimatedMount(isCopilotActiveInRoom, 160);
+    shouldRender: shouldRenderSidePanel,
+    isAnimatingOut: isSidePanelClosing,
+  } = useAnimatedMount(Boolean(activeSidePanel), 160);
+  const displayedSidePanel = activeSidePanel || lastSidePanelRef.current;
+  const canRenderSidePanel =
+    shouldRenderSidePanel &&
+    Boolean(displayedSidePanel) &&
+    (displayedSidePanel !== "thread" || Boolean(displayedThreadMsg));
+
   const roomMessagesRef = useRef([]);
   const [threadMessages, setThreadMessages] = useState([]);
   const toggleReactionRef = useRef(null);
   const centralContainerRef = useRef(null);
 
   useEffect(() => {
-    if (!shouldRenderThread) {
+    if (!shouldRenderSidePanel) {
+      lastSidePanelRef.current = null;
+    }
+    if (!shouldRenderSidePanel || (displayedSidePanel !== "thread" && !activeThreadMessage)) {
       activeThreadRef.current = null;
       setThreadMessages([]);
     }
-  }, [shouldRenderThread]);
+  }, [shouldRenderSidePanel, displayedSidePanel, activeThreadMessage]);
 
   useEffect(() => {
     if (centralContainerRef.current) {
       centralContainerRef.current.scrollLeft = 0;
     }
-  }, [shouldRenderThread]);
+  }, [shouldRenderSidePanel]);
 
   const [channelMessages, setChannelMessages] = useState([]);
   const [selectedTagFilter, setSelectedTagFilter] = useState(null);
@@ -797,189 +813,27 @@ export default function RoomView({
     return getEffectiveProfile(profile, serverKey, servers) || profile;
   }, [profile, serverKey, servers]);
 
-  const sanitizedMembersList = useMemo(() => {
-    const seen = new Set();
-    const bannedSet = new Set(
-      Array.isArray(server?.bannedUsers) ? server.bannedUsers : [],
-    );
-    const kickedUsers = server?.kickedUsers || {};
-
-    const localStatus = profile?.status || "online";
-    const localUser = {
-      id: profile?.id || "self",
-      peerId: null,
-      nickname:
-        localEffective?.nickname ?? profile?.nickname ?? t("common.you"),
-      avatar: localEffective?.avatar ?? profile?.avatar,
-      banner: localEffective?.banner ?? profile?.banner ?? null,
-      isSelf: true,
-      online: localStatus !== "invisible",
-      status: localStatus,
-      customLink: localEffective?.customLink ?? profile?.customLink,
-      profileColor: localEffective?.profileColor ?? profile?.profileColor,
-      customStatus: localEffective?.customStatus ?? profile?.customStatus,
-      globalNickname: profile?.nickname || null,
-      flame: profile?.flame,
-      activity:
-        profile?.showRichPresence !== false && activeGame?.name
-          ? activeGame
-          : null,
-      role: getHighestRoleForUser(profile?.id),
-    };
-    seen.add(localUser.id);
-
-    const list = [localUser];
-
-    (peers || []).forEach((p) => {
-      const actualId = p.userId || p.id || p.peerId;
-      if (!actualId) return;
-      // Filter out connecting or unauthenticated sockets
-      if (
-        !p.userId ||
-        p.nickname === "Conectando…" ||
-        p.nickname === "Conectando..."
-      )
-        return;
-      // Filter out banned users
-      if (bannedSet.has(actualId) || (p.userId && bannedSet.has(p.userId)))
-        return;
-
-      if (
-        seen.has(actualId) ||
-        (p.userId && seen.has(p.userId)) ||
-        (p.id && seen.has(p.id)) ||
-        (p.peerId && seen.has(p.peerId))
-      )
-        return;
-
-      seen.add(actualId);
-      if (p.userId) seen.add(p.userId);
-      if (p.id) seen.add(p.id);
-      if (p.peerId) seen.add(p.peerId);
-
-      const savedInfo =
-        (p.userId && server?.savedMembers?.[p.userId]) ||
-        server?.savedMembers?.[actualId] ||
-        (p.peerId && server?.savedMembers?.[p.peerId]);
-
-      const serverScopeKey = server?.roomCode
-        ? String(server.roomCode).trim().toUpperCase()
-        : null;
-      const peerServerOverride =
-        serverScopeKey && p.serverProfiles
-          ? p.serverProfiles[serverScopeKey] ||
-            p.serverProfiles[server?.roomCode] ||
-            p.serverProfiles[server?.id]
-          : null;
-
-      const effNickname =
-        savedInfo?.nickname || peerServerOverride?.nickname || p.nickname;
-      const effAvatar =
-        savedInfo?.avatar !== undefined
-          ? savedInfo.avatar
-          : peerServerOverride?.avatar !== undefined &&
-              peerServerOverride?.avatar !== null &&
-              peerServerOverride?.avatar !== ""
-            ? peerServerOverride.avatar
-            : p.avatar;
-      const effBanner =
-        savedInfo?.banner !== undefined
-          ? savedInfo.banner
-          : peerServerOverride?.banner !== undefined &&
-              peerServerOverride?.banner !== null &&
-              peerServerOverride?.banner !== ""
-            ? peerServerOverride.banner
-            : (p.banner ?? null);
-      const effLink =
-        savedInfo?.customLink !== undefined
-          ? savedInfo.customLink
-          : peerServerOverride?.customLink !== undefined
-            ? peerServerOverride.customLink
-            : p.customLink || "";
-      const effColor =
-        savedInfo?.profileColor ||
-        peerServerOverride?.profileColor ||
-        p.profileColor;
-      const effStatus =
-        savedInfo?.customStatus !== undefined
-          ? savedInfo.customStatus
-          : peerServerOverride?.customStatus !== undefined
-            ? peerServerOverride.customStatus
-            : p.customStatus || "";
-      const effGlobal =
-        savedInfo?.globalNickname ||
-        peerServerOverride?.globalNickname ||
-        p.globalNickname ||
-        (effNickname !== p.nickname ? p.nickname : null);
-
-      const peerStatus =
-        p.status || (p.online === false ? "offline" : "online");
-      list.push({
-        ...p,
-        id: actualId,
-        status: peerStatus,
-        nickname: effNickname,
-        avatar: effAvatar,
-        banner: effBanner,
-        customLink: effLink,
-        profileColor: effColor,
-        customStatus: effStatus,
-        globalNickname: effGlobal,
-        online:
-          peerStatus !== "invisible" &&
-          peerStatus !== "offline" &&
-          p.online !== false,
-        role: getHighestRoleForUser(actualId),
-        activity: p.showRichPresence !== false ? p.activity || null : null,
-      });
-    });
-
-    if (server?.savedMembers) {
-      const savedList = Array.isArray(server.savedMembers)
-        ? server.savedMembers
-        : Object.values(server.savedMembers);
-
-      savedList.forEach((m) => {
-        const actualId = m?.id || m?.userId;
-        if (!actualId || seen.has(actualId)) return;
-        // Filter out banned users from historical saved members list
-        if (bannedSet.has(actualId) || (m.userId && bannedSet.has(m.userId)))
-          return;
-
-        seen.add(actualId);
-        list.push({
-          ...m,
-          id: actualId,
-          online: false,
-          role: getHighestRoleForUser(actualId),
-          activity: null,
-        });
-      });
-    }
-
-    return list.sort((a, b) => {
-      if (a.role && !b.role) return -1;
-      if (!a.role && b.role) return 1;
-      if (a.role && b.role) {
-        const roles = server.roles || [];
-        const idxA = roles.findIndex((r) => String(r.id) === String(a.role.id));
-        const idxB = roles.findIndex((r) => String(r.id) === String(b.role.id));
-        return idxA - idxB;
-      }
-      return 0;
-    });
-  }, [
-    profile,
-    peers,
-    activeGame,
-    server.roles,
-    server.userRoles,
-    server.savedMembers,
-    server.bannedUsers,
-    server.kickedUsers,
-    getHighestRoleForUser,
-    t,
-  ]);
+  const sanitizedMembersList = useMemo(
+    () =>
+      buildSanitizedMembersList({
+        profile,
+        localEffective,
+        peers,
+        server,
+        activeGame,
+        getHighestRoleForUser,
+        youLabel: t("common.you"),
+      }),
+    [
+      profile,
+      localEffective,
+      peers,
+      activeGame,
+      server,
+      getHighestRoleForUser,
+      t,
+    ],
+  );
 
   const resolvedDmUser = useMemo(() => {
     if (!textChannelId || !textChannelId.startsWith("dm_")) return null;
@@ -1048,16 +902,25 @@ export default function RoomView({
 
   const voiceMembersDisplay = useMemo(() => {
     const serverChannelIds = new Set((server.channels || []).map((c) => c.id));
+    const activeFollowChannelId =
+      isCurrentServerVoice &&
+      typeof globalVoice.currentVoiceChannelId === "string" &&
+      globalVoice.currentVoiceChannelId.startsWith("follow:")
+        ? globalVoice.currentVoiceChannelId
+        : null;
     const serverRoomCode = String(server?.roomCode || server?.id || "")
       .trim()
       .toUpperCase();
 
     return (voice.members || [])
       .filter((m) => {
+        const isAllowedChannel =
+          serverChannelIds.has(m.channelId) ||
+          Boolean(activeFollowChannelId && m.channelId === activeFollowChannelId);
         if (m.isSelf) {
-          return isCurrentServerVoice && serverChannelIds.has(m.channelId);
+          return isCurrentServerVoice && isAllowedChannel;
         }
-        if (!serverChannelIds.has(m.channelId)) return false;
+        if (!isAllowedChannel) return false;
         if (m.roomCode && serverRoomCode) {
           return String(m.roomCode).trim().toUpperCase() === serverRoomCode;
         }
@@ -1190,6 +1053,7 @@ export default function RoomView({
     activeGame,
     server.channels,
     isCurrentServerVoice,
+    globalVoice.currentVoiceChannelId,
     getHighestRoleForUser,
   ]);
 
@@ -2292,12 +2156,13 @@ export default function RoomView({
                   channelName={
                     resolvedDmUser
                       ? resolvedDmUser.nickname
-                      : activeTextChannel?.name === "general"
+                      : activeTextChannel?.name === "general" ||
+                          activeTextChannel?.name === "General"
                         ? t(
                             "serverSettings.channels.defaultTextChannelName",
-                            "general",
+                            "General",
                           )
-                        : activeTextChannel?.name || "general"
+                        : activeTextChannel?.name || "General"
                   }
                   profile={profile}
                   peers={sanitizedMembersList}
@@ -2521,18 +2386,18 @@ export default function RoomView({
             <WatchPartyStage />
           </div>
 
-          {/* Thread Panel Island */}
-          {shouldRenderThread && displayedThreadMsg && (
+          {/* Unified Right Side Panel Island (Thread / Pinned / Onicord Agent) */}
+          {canRenderSidePanel && (
             <div
               onPointerDown={startResizeThread}
               className={cn(
                 "onicord-resizer-handle cursor-col-resize shrink-0 z-10 transition-opacity duration-fast",
-                isThreadClosing && "opacity-0 pointer-events-none",
+                isSidePanelClosing && "opacity-0 pointer-events-none",
               )}
             />
           )}
 
-          {shouldRenderThread && displayedThreadMsg && (
+          {canRenderSidePanel && (
             <div
               style={{
                 width: `${threadWidth}px`,
@@ -2541,135 +2406,83 @@ export default function RoomView({
               }}
               className={cn(
                 "h-full shrink-0 flex flex-col relative overflow-hidden bg-onicord-base rounded-onicord-outer-p4 border border-onicord-island",
-                isThreadClosing
+                isSidePanelClosing
                   ? "onicord-animate-thread-out"
                   : "onicord-animate-thread-in",
               )}
             >
               <Suspense fallback={null}>
-                <ThreadSidePanel
-                  parentMessage={displayedThreadMsg}
-                  messages={threadMessages}
-                  currentUserId={profile?.id}
-                  profile={profile}
-                  peers={sanitizedMembersList}
-                  server={server}
-                  searchQuery={searchQuery}
-                  isForum={activeTextChannel?.type === "forum"}
-                  onClose={() => {
-                    soundEngine.playNav("close");
-                    setActiveThreadMessage(null);
-                  }}
-                  onSendThreadReply={handleSendThreadReply}
-                  onToggleReaction={(msgId, emoji) =>
-                    handleToggleReactionFromAnywhere(
-                      msgId,
-                      emoji,
-                      displayedThreadMsg?.channelId || textChannelId,
-                    )
-                  }
-                />
-              </Suspense>
-            </div>
-          )}
-
-          {/* Pinned Messages Side Panel */}
-          {shouldRenderPinned && (
-            <div
-              onPointerDown={startResizeThread}
-              className={cn(
-                "onicord-resizer-handle cursor-col-resize shrink-0 z-10 transition-opacity duration-fast",
-                isPinnedClosing && "opacity-0 pointer-events-none",
-              )}
-            />
-          )}
-          {shouldRenderPinned && (
-            <div
-              style={{
-                width: `${threadWidth}px`,
-                minWidth: `${threadWidth}px`,
-                maxWidth: `${threadWidth}px`,
-              }}
-              className={cn(
-                "h-full shrink-0 flex flex-col relative overflow-hidden bg-onicord-base rounded-onicord-outer-p4 border border-onicord-island",
-                isPinnedClosing
-                  ? "onicord-animate-thread-out"
-                  : "onicord-animate-thread-in",
-              )}
-            >
-              <Suspense fallback={null}>
-                <PinnedMessagesSidePanel
-                  pinnedMessages={pinnedData.pinnedMessages}
-                  onUnpinMessage={(id) => pinnedData.unpin?.(id)}
-                  onClose={() => {
-                    soundEngine.playNav("close");
-                    setShowPinnedPanel(false);
-                  }}
-                  profile={profile}
-                  peers={sanitizedMembersList}
-                  server={server}
-                />
-              </Suspense>
-            </div>
-          )}
-
-          {/* Private AI Copilot Side Panel */}
-          {shouldRenderCopilot && (
-            <div
-              onPointerDown={startResizeThread}
-              className={cn(
-                "onicord-resizer-handle cursor-col-resize shrink-0 z-10 transition-opacity duration-fast",
-                isThreadClosing && "opacity-0 pointer-events-none",
-              )}
-            />
-          )}
-          {shouldRenderCopilot && (
-            <div
-              style={{
-                width: `${threadWidth}px`,
-                minWidth: `${threadWidth}px`,
-                maxWidth: `${threadWidth}px`,
-              }}
-              className={cn(
-                "h-full shrink-0 flex flex-col relative overflow-hidden bg-onicord-base rounded-onicord-outer-p4 border border-onicord-island",
-                isThreadClosing
-                  ? "onicord-animate-thread-out"
-                  : "onicord-animate-thread-in",
-              )}
-            >
-              <Suspense fallback={null}>
-                <AiCopilotSidePanel
-                  scopeKey={`${server.roomCode}:${textChannelId}`}
-                  roomContext={createAiCopilotRoomContext({
-                    server,
-                    textChannelId,
-                    activeTextChannel,
-                    resolvedDmUser,
-                    profile,
-                    sanitizedMembersList,
-                    voiceMembersDisplay,
-                    voice,
-                    selectedVoiceChannelId,
-                    onSelectVoiceChannel: selectVoiceChannel,
-                    onSelectTextChannel: selectTextChannel,
-                    onSendThreadReply: handleSendThreadReply,
-                    roomMessagesRef,
-                    onSendChatMessage: (text) =>
-                      window.electronAPI?.sendChatMessage?.(
-                        server.roomCode,
-                        textChannelId,
-                        text,
-                      ),
-                    onToggleReaction: (msgId, emoji) =>
+                {displayedSidePanel === "thread" && displayedThreadMsg && (
+                  <ThreadSidePanel
+                    parentMessage={displayedThreadMsg}
+                    messages={threadMessages}
+                    currentUserId={profile?.id}
+                    profile={profile}
+                    peers={sanitizedMembersList}
+                    server={server}
+                    searchQuery={searchQuery}
+                    isForum={activeTextChannel?.type === "forum"}
+                    onClose={() => {
+                      soundEngine.playNav("close");
+                      setActiveThreadMessage(null);
+                    }}
+                    onSendThreadReply={handleSendThreadReply}
+                    onToggleReaction={(msgId, emoji) =>
                       handleToggleReactionFromAnywhere(
                         msgId,
                         emoji,
-                        textChannelId,
-                      ),
-                    onProfileChange,
-                  })}
-                  onOpenSettings={() => onOpenAppSettings?.("aiCopilot")}
-                />
+                        displayedThreadMsg?.channelId || textChannelId,
+                      )
+                    }
+                  />
+                )}
+                {displayedSidePanel === "pinned" && (
+                  <PinnedMessagesSidePanel
+                    pinnedMessages={pinnedData.pinnedMessages}
+                    onUnpinMessage={(id) => pinnedData.unpin?.(id)}
+                    onClose={() => {
+                      soundEngine.playNav("close");
+                      setShowPinnedPanel(false);
+                    }}
+                    profile={profile}
+                    peers={sanitizedMembersList}
+                    server={server}
+                  />
+                )}
+                {displayedSidePanel === "copilot" && (
+                  <AiCopilotSidePanel
+                    scopeKey={`${server.roomCode}:${textChannelId}`}
+                    roomContext={createAiCopilotRoomContext({
+                      server,
+                      textChannelId,
+                      activeTextChannel,
+                      resolvedDmUser,
+                      profile,
+                      sanitizedMembersList,
+                      voiceMembersDisplay,
+                      voice,
+                      selectedVoiceChannelId,
+                      onSelectVoiceChannel: selectVoiceChannel,
+                      onSelectTextChannel: selectTextChannel,
+                      onSendThreadReply: handleSendThreadReply,
+                      roomMessagesRef,
+                      onSendChatMessage: (text) =>
+                        window.electronAPI?.sendChatMessage?.(
+                          server.roomCode,
+                          textChannelId,
+                          text,
+                        ),
+                      onToggleReaction: (msgId, emoji) =>
+                        handleToggleReactionFromAnywhere(
+                          msgId,
+                          emoji,
+                          textChannelId,
+                        ),
+                      onProfileChange,
+                    })}
+                    onOpenSettings={() => onOpenAppSettings?.("aiCopilot")}
+                  />
+                )}
               </Suspense>
             </div>
           )}

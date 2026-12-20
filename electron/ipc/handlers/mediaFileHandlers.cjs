@@ -1,9 +1,8 @@
-const { app, ipcMain, dialog } = require("electron");
+const { app, ipcMain, dialog, desktopCapturer } = require("electron");
 const path = require("path");
 const fs = require("fs");
 const fsPromises = require("fs/promises");
 const crypto = require("crypto");
-const mediaScannerService = require("../../services/mediaScannerService.cjs");
 const stickerService = require("../../services/stickerService.cjs");
 const emojiService = require("../../services/emojiService.cjs");
 const ytdlpService = require("../../services/ytdlpService.cjs");
@@ -530,7 +529,17 @@ function registerMediaFileHandlers() {
   });
 
   ipcMain.handle("stream:get-sources", async () => {
-    return mediaScannerService.getSources();
+    const sources = await desktopCapturer.getSources({
+      types: ["screen", "window"],
+      thumbnailSize: { width: 150, height: 150 },
+      fetchWindowIcons: true,
+    });
+    return sources.map((source) => ({
+      id: source.id,
+      name: source.name,
+      thumbnail: source.thumbnail.toDataURL(),
+      hasAudio: !!source.display_id,
+    }));
   });
 
   // === Stickers ===
@@ -681,10 +690,6 @@ function registerMediaFileHandlers() {
   });
 
   // === Music / YT-DLP ===
-  ipcMain.on("music:process-auto-queue-track", (_ev, subUrl) => {
-    ytdlpService.iniciarExtraccionTradicional(subUrl, true, () => {});
-  });
-
   ipcMain.handle("music:abort-all-downloads", async () => {
     ytdlpService.abortAllMusicDownloads();
     return { success: true };

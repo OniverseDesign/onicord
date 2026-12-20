@@ -26,6 +26,10 @@ function isNewerVersion(latest, current) {
   return lPatch > cPatch;
 }
 
+const BINARY_PLUGIN_EXTS = new Set([
+  ".png", ".jpg", ".jpeg", ".webp", ".gif", ".ico", ".bmp", ".ttf", ".woff", ".mp3",
+]);
+
 class PluginService {
   constructor() {
     this._pluginsCache = null;
@@ -201,15 +205,18 @@ class PluginService {
       return this._pluginsCache;
     }
 
-    const uninstalledList = this._getUninstalledPlugins().map((id) => String(id).trim().toLowerCase());
+    const uninstalledSet = new Set(
+      this._getUninstalledPlugins().map((id) => String(id).trim().toLowerCase())
+    );
     const pluginsDir = this.getPluginsDir();
     const entries = fs.readdirSync(pluginsDir, { withFileTypes: true });
     const plugins = [];
+    const seenPluginIds = new Set();
 
     for (const entry of entries) {
       if (entry.isDirectory()) {
         let activeDirName = entry.name;
-        if (uninstalledList.includes(activeDirName.toLowerCase())) continue;
+        if (uninstalledSet.has(activeDirName.toLowerCase())) continue;
 
         let currentDirPath = path.join(pluginsDir, entry.name);
         const manifestPath = path.join(currentDirPath, "manifest.json");
@@ -221,7 +228,7 @@ class PluginService {
 
             // AUTO-UNIFICATION: Force directory name on disk to strictly match manifest.id
             const cleanId = manifest.id ? manifest.id.replace(/[^a-zA-Z0-9._-]/g, "") : activeDirName;
-            if (uninstalledList.includes(cleanId.toLowerCase()) || (manifest.id && uninstalledList.includes(String(manifest.id).trim().toLowerCase()))) continue;
+            if (uninstalledSet.has(cleanId.toLowerCase()) || (manifest.id && uninstalledSet.has(String(manifest.id).trim().toLowerCase()))) continue;
 
             if (cleanId && activeDirName !== cleanId) {
               const targetDirPath = path.join(pluginsDir, cleanId);
@@ -246,7 +253,7 @@ class PluginService {
             const rawIcon = manifest.icon || manifest.avatar || null;
             const resolvedIcon = this.resolvePluginIcon(rawIcon, activeDirName);
 
-            plugins.push({
+            const pluginEntry = {
               ...manifest,
               icon: resolvedIcon,
               rawIcon,
@@ -254,7 +261,9 @@ class PluginService {
               hash,
               installedAt: fs.existsSync(updatedManifestPath) ? fs.statSync(updatedManifestPath).mtimeMs : Date.now(),
               enabled: manifest.enabled !== false,
-            });
+            };
+            plugins.push(pluginEntry);
+            if (pluginEntry.id) seenPluginIds.add(pluginEntry.id);
           } catch (err) {
             console.error(`[PLUGIN SERVICE] Error leyendo manifiesto en ${entry.name}:`, err);
           }
@@ -280,13 +289,13 @@ class PluginService {
                 const manifest = JSON.parse(raw);
                 const pluginId = manifest.id || entry.name;
                 if (
-                  uninstalledList.includes(String(pluginId).trim().toLowerCase()) ||
-                  uninstalledList.includes(String(entry.name).trim().toLowerCase())
+                  uninstalledSet.has(String(pluginId).trim().toLowerCase()) ||
+                  uninstalledSet.has(String(entry.name).trim().toLowerCase())
                 ) {
                   continue;
                 }
-                const alreadyIncluded = plugins.some((p) => p.id === pluginId);
-                if (!alreadyIncluded) {
+                if (!seenPluginIds.has(pluginId)) {
+                  seenPluginIds.add(pluginId);
                   const rawIcon = manifest.icon || manifest.avatar || null;
                   const resolvedIcon = this.resolvePluginIcon(rawIcon, entry.name);
                   plugins.push({
@@ -486,7 +495,7 @@ class PluginService {
           }
 
           const ext = path.extname(filePath).toLowerCase();
-          const isBinary = [".png", ".jpg", ".jpeg", ".webp", ".gif", ".ico", ".bmp", ".ttf", ".woff", ".mp3"].includes(ext);
+          const isBinary = BINARY_PLUGIN_EXTS.has(ext);
 
           if (typeof fileEntry === "string") {
             if (isBinary) {

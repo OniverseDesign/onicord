@@ -41,21 +41,7 @@ const EXT_TO_MIME = {
 };
 
 function ensureDirSync(targetDir) {
-  const resolved = path.resolve(targetDir);
-  if (fs.existsSync(resolved)) return;
-  const missing = [];
-  let cur = resolved;
-  while (cur && !fs.existsSync(cur)) {
-    missing.unshift(cur);
-    const parent = path.dirname(cur);
-    if (parent === cur) break;
-    cur = parent;
-  }
-  for (const dir of missing) {
-    if (!fs.existsSync(dir)) {
-      fs.mkdirSync(dir);
-    }
-  }
+  fs.mkdirSync(path.resolve(targetDir), { recursive: true });
 }
 
 class CasStore {

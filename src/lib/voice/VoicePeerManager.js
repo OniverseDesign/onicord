@@ -1275,14 +1275,21 @@ export class VoicePeerManager {
       if (!peer || peer.destroyed || !peer._pc) continue;
       peer.isGameMode = isGameMode;
 
-      try {
-        const senders = peer._pc.getSenders() || [];
-        const existingVideoSender = senders.find(
-          (s) =>
-            !forwardedTrackSet.has(s.track) &&
-            (s.track?.kind === "video" || (videoTrack && s.track === videoTrack)),
-        );
+      const senders = peer._pc.getSenders() || [];
+      let existingVideoSender = null;
+      let existingScreenAudioSender = null;
+      for (const s of senders) {
+        const track = s.track;
+        if (!track || forwardedTrackSet.has(track)) continue;
+        if (!existingVideoSender && (track.kind === "video" || (videoTrack && track === videoTrack))) {
+          existingVideoSender = s;
+        } else if (!existingScreenAudioSender && track.kind === "audio" && track !== micTrack) {
+          existingScreenAudioSender = s;
+        }
+        if (existingVideoSender && existingScreenAudioSender) break;
+      }
 
+      try {
         if (videoTrack) {
           if (existingVideoSender) {
             existingVideoSender.replaceTrack(videoTrack);
@@ -1301,43 +1308,27 @@ export class VoicePeerManager {
                   : baseBitrate;
                 params.encodings[0].active = true;
                 params.encodings[0].maxBitrate = targetBitrate;
-                if (isGameMode) {
-                  params.encodings[0].maxFramerate = 60;
-                } else {
-                  params.encodings[0].maxFramerate = 30;
-                }
+                params.encodings[0].maxFramerate = isGameMode ? 60 : 30;
                 sender.setParameters(params);
               }
             }
           } catch {}
-        } else {
-          if (existingVideoSender) {
-            peer.removeTrack(existingVideoSender.track, videoStream);
-          }
+        } else if (existingVideoSender) {
+          peer.removeTrack(existingVideoSender.track, videoStream);
         }
       } catch (err) {
         console.warn(`[voice mesh] Error video sync with ${peerId}:`, err.message);
       }
 
       try {
-        const senders = peer._pc.getSenders() || [];
-        const existingScreenAudioSender = senders.find(
-          (s) =>
-            !forwardedTrackSet.has(s.track) &&
-            s.track?.kind === "audio" &&
-            s.track !== micTrack,
-        );
-
         if (screenAudioTrack) {
           if (existingScreenAudioSender) {
             existingScreenAudioSender.replaceTrack(screenAudioTrack);
           } else {
             peer.addTrack(screenAudioTrack, videoStream);
           }
-        } else {
-          if (existingScreenAudioSender && existingScreenAudioSender.track) {
-            peer.removeTrack(existingScreenAudioSender.track, videoStream);
-          }
+        } else if (existingScreenAudioSender && existingScreenAudioSender.track) {
+          peer.removeTrack(existingScreenAudioSender.track, videoStream);
         }
       } catch (err) {
         console.warn(`[voice mesh] Error screen audio sync with ${peerId}:`, err.message);

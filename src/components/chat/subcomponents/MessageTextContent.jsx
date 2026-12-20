@@ -1,5 +1,12 @@
 import React, { useMemo } from "react";
-import { parseInlineStyles, isJumboEmojiOnlyMessage } from "../../../lib/messageParser";
+import {
+  parseInlineStyles,
+  isJumboEmojiOnlyMessage,
+  redactSpoilersForPreview,
+} from "../../../lib/messageParser";
+import { evaluateMessage } from "../../../lib/automod/automodEngine";
+import { checkPermission } from "../../../lib/permissionsHelper";
+import CensoredContent from "./CensoredContent";
 
 export function parseBlocks(text, allUsers, searchQuery, roles = []) {
   if (!text) return [];
@@ -184,7 +191,7 @@ export function parseMessageText(
   ];
 
   if (isReplyPreview) {
-    let cleanText = text;
+    let cleanText = redactSpoilersForPreview(text);
     cleanText = cleanText.replace(/```/g, "").replace(/^>\s?/gm, "");
     cleanText = cleanText.replace(/^#{1,3}\s?/gm, "");
     cleanText = cleanText.replace(/\n+/g, " ");
@@ -201,6 +208,8 @@ export default function MessageTextContent({
   profile,
   searchQuery = "",
   roles = [],
+  server = null,
+  msg = null,
 }) {
   const content = textContent || text;
 
@@ -215,6 +224,22 @@ export default function MessageTextContent({
     [profile?.id, profile?.nickname, peers]
   );
 
+  const automodResult = useMemo(() => {
+    if (!content || !server?.automodSettings?.enabled) return null;
+    const authorId = msg?.userId || msg?.senderId || null;
+    const rawRoles = authorId ? server?.userRoles?.[authorId] : null;
+    const authorRoleIds = rawRoles ? (Array.isArray(rawRoles) ? rawRoles : [rawRoles]) : [];
+    const isAuthorAdmin = authorId ? checkPermission(server, authorId, "admin") : false;
+    return evaluateMessage({
+      text: content,
+      authorId,
+      authorRoleIds,
+      isAuthorAdmin,
+      channelId: msg?.channelId || null,
+      automodSettings: server.automodSettings,
+    });
+  }, [content, server, msg?.userId, msg?.senderId, msg?.channelId]);
+
   const renderedContent = useMemo(() => {
     if (!content || content.length === 0) return null;
     if (content.startsWith('{"type":"sticker"')) {
@@ -225,8 +250,52 @@ export default function MessageTextContent({
         return "[Sticker]";
       }
     }
+    if (automodResult?.matched && automodResult.action === "delete") {
+      return (
+        <span className="italic text-xs text-onicord-muted select-none">
+          [Mensaje ocultado por AutoMod: {automodResult.reason}]
+        </span>
+      );
+    }
+    if (
+      automodResult?.matched &&
+      automodResult.action === "censor" &&
+      Array.isArray(automodResult.matches) &&
+      automodResult.matches.length > 0
+    ) {
+      const parts = [];
+      let cursor = 0;
+      automodResult.matches.forEach((m, idx) => {
+        if (m.start > cursor) {
+          parts.push(
+            <React.Fragment key={`pre-${idx}`}>
+              {parseInlineStyles(content.slice(cursor, m.start), allUsers, searchQuery, roles)}
+            </React.Fragment>
+          );
+        }
+        const originalWord = content.slice(m.start, m.end);
+        parts.push(
+          <CensoredContent
+            key={`censor-${idx}`}
+            mask="asterisks"
+            maskText={"*".repeat(Math.max(4, originalWord.length))}
+          >
+            {originalWord}
+          </CensoredContent>
+        );
+        cursor = m.end;
+      });
+      if (cursor < content.length) {
+        parts.push(
+          <React.Fragment key="post">
+            {parseInlineStyles(content.slice(cursor), allUsers, searchQuery, roles)}
+          </React.Fragment>
+        );
+      }
+      return <div className="min-h-[1.2em] text-left">{parts}</div>;
+    }
     return parseBlocks(content, allUsers, searchQuery, roles);
-  }, [content, allUsers, searchQuery, roles]);
+  }, [content, allUsers, searchQuery, roles, automodResult]);
 
   if (!content || content.length === 0) return null;
 

@@ -140,6 +140,7 @@ class ServerStore {
         channelId: null,
         timeout: 300,
       },
+      automodSettings: meta.automodSettings ?? null,
       music: meta.music ?? null,
       savedMembers: meta.savedMembers || {},
       roomSecret: joinedRow.room_secret || null,
@@ -643,6 +644,7 @@ class ServerStore {
         meta.defaultRoleSettings = settings.defaultRoleSettings;
       if (settings.welcomeSettings !== undefined) meta.welcomeSettings = settings.welcomeSettings;
       if (settings.afkSettings !== undefined) meta.afkSettings = settings.afkSettings;
+      if (settings.automodSettings !== undefined) meta.automodSettings = settings.automodSettings;
       if (settings.ownerPublicKey !== undefined) meta.ownerPublicKey = settings.ownerPublicKey;
       if (settings.adminPublicKeys !== undefined) meta.adminPublicKeys = settings.adminPublicKeys;
       if (settings.enforceV2Encryption !== undefined)

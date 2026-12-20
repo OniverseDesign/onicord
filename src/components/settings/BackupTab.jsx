@@ -4,6 +4,7 @@ import MaterialIcon from "../icons/MaterialIcon";
 import Select from "../ui/Select";
 import { notificationManager } from "../../lib/notificationManager";
 import { refreshCustomEmojis } from "../../lib/emojiData";
+import { formatBytes } from "../../lib/media";
 
 const CATEGORY_KEYS = [
   { id: "profile", icon: "person" },
@@ -49,14 +50,6 @@ function BackupProgressBar({ progress, className = "" }) {
       </div>
     </div>
   );
-}
-
-function formatBytes(bytes) {
-  if (!bytes || bytes === 0) return "0 B";
-  const k = 1024;
-  const sizes = ["B", "KB", "MB", "GB"];
-  const i = Math.floor(Math.log(bytes) / Math.log(k));
-  return `${parseFloat((bytes / Math.pow(k, i)).toFixed(1))} ${sizes[i]}`;
 }
 
 function formatDate(isoString) {
@@ -124,7 +117,7 @@ function ExportCard({ selectedCats, onToggleCat, estimatedSize, onExport, export
         <span className="text-onicord-muted">
           {t("settings.cloudBackup.estimatedSize", "Tamaño estimado")}
         </span>
-        <span className="font-mono font-semibold text-onicord-text">{formatBytes(estimatedSize)}</span>
+        <span className="font-mono font-semibold text-onicord-text">{formatBytes(estimatedSize, 1, true)}</span>
       </div>
 
       {/* Progress */}
@@ -231,7 +224,7 @@ function ImportCard({ onSelectFile, inspectedBackup, onCancelInspected, onConfir
                     : inspectedBackup.fileName}
                 </p>
                 <p className="text-2xs text-onicord-muted mt-0.5">
-                  {formatDate(inspectedBackup.createdAt)} · {formatBytes(inspectedBackup.fileSize)}
+                  {formatDate(inspectedBackup.createdAt)} · {formatBytes(inspectedBackup.fileSize, 1, true)}
                 </p>
               </div>
             </div>
@@ -454,7 +447,7 @@ function LocalVaultCard({
                   <p className="text-xs font-semibold text-onicord-text truncate">{b.name}</p>
                   <div className="flex items-center flex-wrap gap-2 mt-0.5">
                     <span className="text-2xs text-onicord-muted">{formatDate(b.createdAt)}</span>
-                    <span className="text-2xs font-mono text-onicord-muted">· {formatBytes(b.size)}</span>
+                    <span className="text-2xs font-mono text-onicord-muted">· {formatBytes(b.size, 1, true)}</span>
                   </div>
                   <div className="flex flex-wrap gap-1 mt-1.5">
                     {b.categories.map((c) => (
@@ -641,8 +634,8 @@ export default function BackupTab() {
           t("settings.cloudBackup.createBackupTitle", "Copia de Seguridad"),
           t("settings.cloudBackup.toasts.backupSuccess", {
             name: res.fileName,
-            size: formatBytes(res.size),
-            defaultValue: `Copia guardada: ${res.fileName} (${formatBytes(res.size)})`,
+            size: formatBytes(res.size, 1, true),
+            defaultValue: `Copia guardada: ${res.fileName} (${formatBytes(res.size, 1, true)})`,
           }),
           "success"
         );

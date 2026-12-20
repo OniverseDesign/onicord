@@ -324,7 +324,7 @@ export default function ChatMessageList({
                               showDivider ? "justify-center" : "justify-end"
                             }`}
                           >
-                            <div className="absolute inset-0 flex items-center">
+                            <div className="absolute inset-0 flex items-center px-3">
                               <div
                                 className={
                                   isUnreadStart
@@ -348,7 +348,7 @@ export default function ChatMessageList({
                               <span
                                 className={`${
                                   showDivider ? "absolute right-0" : "relative"
-                                } bg-onicord-accent text-onicord-on-accent text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full leading-none shadow-xs`}
+                                } bg-onicord-accent text-onicord-on-accent text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 mr-3 rounded-full leading-none shadow-xs`}
                               >
                                 {t("chat.newMessagesBadge", "NUEVO")}
                               </span>

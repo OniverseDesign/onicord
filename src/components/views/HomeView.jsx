@@ -928,7 +928,7 @@ export default function HomeView({
               }
 
               try {
-                await window.electronAPI.removeServer(targetId);
+                await window.electronAPI.deleteServer(targetId);
                 await refreshServers();
               } catch (err) {
                 console.error("Error al remover servidor del disco:", err);

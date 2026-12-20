@@ -227,6 +227,7 @@ async function handleRestoreZip({ filePath = null, zipBuffer = null, categoriesT
   const cats = Array.isArray(rawCats)
     ? rawCats
     : Object.keys(rawCats).filter((k) => Boolean(rawCats[k]));
+  const catSet = new Set(cats);
 
   const prefixMap = {
     profile: "profile/",
@@ -255,7 +256,7 @@ async function handleRestoreZip({ filePath = null, zipBuffer = null, categoriesT
         relPath = normalizedEntry.slice(prefix.length);
       }
     } else if (
-      cats.includes("profile") &&
+      catSet.has("profile") &&
       (normalizedEntry.startsWith("db/") ||
         normalizedEntry.startsWith("cas/") ||
         normalizedEntry.startsWith("profile/"))

@@ -1,3 +1,12 @@
+# Onicord v0.5.0
+
+## Changes
+
+- **Follow Me / Quiet Corner Private Voice Sessions**: Added `src/lib/voice/followSessionLogic.js` integrated into `VoiceContext.jsx`, `ChannelsSidebar.jsx`, `RoomOverlays.jsx`, `voicePacketHandlers.cjs`, and `voiceService.cjs` allowing users to invite peers into a private, hidden voice spot (`Quiet corner`) with automatic return to the previous voice channel on leave or when only one participant remains.
+- **AutoMod Engine & Content Censoring**: Added `src/lib/automod/` (`automodEngine.js`, `normalizeText.js`, `wordLists.js`), `ServerAutomodTab.jsx`, and `CensoredContent.jsx` wired into `ServerSettingsModal.jsx` and `ServerAuditTab.jsx` with accent/leetspeak-aware word filtering, spam burst and duplicate detection, link/mention/caps rules, and admin/role/channel exemptions.
+- **Modular Architecture Cleanup & Legacy Removal**: Split IPC handlers (`backupHandlers.cjs`, `pluginHandlers.cjs`, `updateOverlayHandlers.cjs`), added `electron/services/stageCaptureService.cjs`, extracted modular helpers (`CopilotFormattedContent.jsx`, `CopilotToolCallCard.jsx`, `aiCopilotToolExecutor.js`, `roomMemberHelpers.js`, `addonStageHelpers.js`, `whiteboardStageHelpers.js`, `src/lib/chat/chatMessageUtils.js`), moved `check-i18n.js` to `scripts/check-i18n.js`, updated architecture/feature/dev guides, and removed legacy Google Drive auth/sync (`driveAuthService.cjs`, `driveService.cjs`, `pluginDriveHandlers.cjs`) and obsolete scripts/helpers (`PinnedMessagesModal.jsx`, `StreamerModeContext.jsx`, `audioDevices.js`, `layoutPresets.js`, `unicodeUtils.js`, `useAppStore.js`, `mediaScannerService.cjs`, `scripts/check-databases.cjs`, `scripts/migrate-*.cjs`).
+- **Expanded Unit Test Coverage**: Added 6 new test suites (`automod`, `chatMessageUtils`, `emojiSearch`, `followMe`, `openGraphService`, `searchStore`) expanding automated `npm test` coverage to 97 passing tests across 17 suites with 100% parity across `en`, `es`, and `pt` locales (2,385 keys).
+
 # Onicord v0.4.9
 
 ## Changes

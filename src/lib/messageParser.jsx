@@ -1,6 +1,7 @@
 import React from "react";
 import ServerInviteCard from "../components/chat/ServerInviteCard";
 import InlineCustomEmoji from "../components/chat/subcomponents/InlineCustomEmoji";
+import CensoredContent from "../components/chat/subcomponents/CensoredContent";
 import Tooltip from "../components/ui/Tooltip";
 import { getEmojiShortcode } from "./emojiData";
 import { parseInviteUrl } from "./inviteUtils";
@@ -118,10 +119,15 @@ const CUSTOM_EMOJI_MESSAGE_REGEX =
 const UNICODE_EMOJI_SEQUENCE_REGEX =
   /(?:\p{Extended_Pictographic}(?:\uFE0F|\p{Emoji_Modifier})?(?:\u200D\p{Extended_Pictographic}(?:\uFE0F|\p{Emoji_Modifier})?)*|[\u2600-\u27BF]\uFE0F?)/gu;
 
+export function redactSpoilersForPreview(text, placeholder = "[spoiler]") {
+  if (!text || typeof text !== "string") return text || "";
+  return text.replace(/\|\|([^|](?:[\s\S]*?[^|])?)\|\|/g, placeholder);
+}
+
 export function isJumboEmojiOnlyMessage(text) {
   if (!text || typeof text !== "string") return false;
   const trimmed = text.trim();
-  if (!trimmed || trimmed.includes("`")) return false;
+  if (!trimmed || trimmed.includes("`") || trimmed.includes("||")) return false;
   if (/^(?:>|#{1,3}\s)/.test(trimmed)) return false;
 
   let count = 0;
@@ -262,6 +268,12 @@ export function parseInlineStyles(
     };
   });
 
+  // 4.7. Spoilers (||...||) parsed after code/URLs/emojis and before bold/italic/strike
+  tokens = parseRegexToken(tokens, /\|\|([^|](?:[\s\S]*?[^|])?)\|\|/g, (match) => ({
+    type: "spoiler",
+    content: match[1],
+  }));
+
   // 5. Negrita + Cursiva (***...*** o ___...___)
   tokens = parseRegexToken(tokens, /\*\*\*([^*]+)\*\*\*/g, (match) => ({
     type: "bold",
@@ -396,6 +408,12 @@ export function parseInlineStyles(
           <span key={i} className="line-through text-onicord-muted/70 select-text">
             {parseInlineStyles(token.content, allUsers, searchQuery, roles, options)}
           </span>
+        );
+      case "spoiler":
+        return (
+          <CensoredContent key={i} mask="block">
+            {parseInlineStyles(token.content, allUsers, searchQuery, roles, options)}
+          </CensoredContent>
         );
       case "customEmoji":
         return (

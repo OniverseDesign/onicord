@@ -1,5 +1,22 @@
 import { useState, useEffect, useCallback } from "react";
-import { ensureMicPermission, listAudioDevices } from "../lib/audioDevices";
+
+async function ensureMicPermission() {
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+    stream.getTracks().forEach((t) => t.stop());
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function listAudioDevices() {
+  const devices = await navigator.mediaDevices.enumerateDevices();
+  const inputs = devices.filter((d) => d.kind === "audioinput");
+  const outputs = devices.filter((d) => d.kind === "audiooutput");
+  const videoInputs = devices.filter((d) => d.kind === "videoinput");
+  return { inputs, outputs, videoInputs };
+}
 
 export function useAudioDevices(active = true) {
   const [inputs, setInputs] = useState([]);

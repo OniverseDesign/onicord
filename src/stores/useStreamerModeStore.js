@@ -91,3 +91,35 @@ export const useStreamerModeStore = create(
     }
   )
 );
+
+export function initStreamerModeSync() {
+  let isMounted = true;
+
+  if (window.electronAPI?.getStreamerStatus) {
+    window.electronAPI
+      .getStreamerStatus()
+      .then((status) => {
+        if (isMounted && status) {
+          useStreamerModeStore.getState().setDetectedStatus({
+            active: Boolean(status.active),
+            app: status.app || null,
+          });
+        }
+      })
+      .catch(console.error);
+  }
+
+  const unsub = window.electronAPI?.onStreamerModeDetected?.((data) => {
+    if (isMounted && data) {
+      useStreamerModeStore.getState().setDetectedStatus({
+        active: Boolean(data.active),
+        app: data.app || null,
+      });
+    }
+  });
+
+  return () => {
+    isMounted = false;
+    unsub?.();
+  };
+}

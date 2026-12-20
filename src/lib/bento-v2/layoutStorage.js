@@ -1,6 +1,16 @@
 import { clampGeo, DEFAULT_CONSTRAINTS, GRID_COLS } from "./bentoTypes";
 import { cloneLayout, compactVertical, findOpenSlot, pushDownCascading } from "./collisionSolver";
-import { DEFAULT_V2_LAYOUT } from "./layoutPresets";
+
+export const DEFAULT_V2_LAYOUT = {
+  hora: { x: 1, y: 1, w: 3, h: 3 },
+  weather: { x: 4, y: 1, w: 3, h: 2 },
+  hardware: { x: 4, y: 3, w: 3, h: 1 },
+  ares: { x: 7, y: 1, w: 3, h: 3 },
+  sketchpad: { x: 10, y: 1, w: 3, h: 6 },
+  "music-player": { x: 1, y: 4, w: 3, h: 3 },
+  gaming_stats: { x: 4, y: 4, w: 3, h: 3 },
+  conexion: { x: 7, y: 4, w: 3, h: 3 },
+};
 
 export const V2_LAYOUT_STORAGE_KEY = "onicord_dashboard_v2_layout";
 export const V2_STYLES_STORAGE_KEY = "onicord_dashboard_v2_styles";

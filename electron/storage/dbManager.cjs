@@ -322,6 +322,7 @@ const SERVER_SCHEMAS = {
       default_role_settings_json TEXT,
       welcome_settings_json TEXT,
       afk_settings_json TEXT,
+      automod_settings_json TEXT,
       music_json TEXT,
       version INTEGER NOT NULL DEFAULT 0,
       updated_by TEXT,
@@ -617,21 +618,7 @@ const DM_SCHEMA = `
 `;
 
 function ensureDirSync(targetDir) {
-  const resolved = path.resolve(targetDir);
-  if (fs.existsSync(resolved)) return;
-  const missing = [];
-  let cur = resolved;
-  while (cur && !fs.existsSync(cur)) {
-    missing.unshift(cur);
-    const parent = path.dirname(cur);
-    if (parent === cur) break;
-    cur = parent;
-  }
-  for (const dir of missing) {
-    if (!fs.existsSync(dir)) {
-      fs.mkdirSync(dir);
-    }
-  }
+  fs.mkdirSync(path.resolve(targetDir), { recursive: true });
 }
 
 class DbManager {
@@ -645,8 +632,14 @@ class DbManager {
       DbManager._instances.set(key, instance);
       instance.startPeriodicWalCheckpoints();
       try {
-        const { MigrationService } = require("./migrationService.cjs");
-        MigrationService.ensureMigrated(instance);
+        const appConfigDb = instance.getGlobalDb("app_config");
+        const migCount = appConfigDb
+          .prepare("SELECT COUNT(*) AS cnt FROM app_settings WHERE key IN ('sqlite_cas_migration_v1', 'legacy_stray_cleanup_v2')")
+          .get()?.cnt || 0;
+        if (migCount < 2) {
+          const { MigrationService } = require("./migrationService.cjs");
+          MigrationService.ensureMigrated(instance);
+        }
       } catch (err) {
         console.error("[DbManager] Migration check error:", err.message);
       }
@@ -687,6 +680,7 @@ class DbManager {
         "ALTER TABLE joined_servers ADD COLUMN key_ring_json TEXT;",
         "ALTER TABLE joined_servers ADD COLUMN key_envelopes_json TEXT;",
         "ALTER TABLE server_config ADD COLUMN afk_settings_json TEXT;",
+        "ALTER TABLE server_config ADD COLUMN automod_settings_json TEXT;",
         "ALTER TABLE server_config ADD COLUMN owner_public_key TEXT;",
         "ALTER TABLE server_config ADD COLUMN admin_public_keys_json TEXT;",
         "ALTER TABLE server_config ADD COLUMN meta_signature TEXT;",

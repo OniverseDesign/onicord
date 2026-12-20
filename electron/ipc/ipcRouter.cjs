@@ -7,7 +7,9 @@ const { registerP2PServerHandlers } = require("./handlers/p2pServerHandlers.cjs"
 const { registerChatHandlers } = require("./handlers/chatHandlers.cjs");
 const { registerMediaFileHandlers } = require("./handlers/mediaFileHandlers.cjs");
 const { registerSystemDiagHandlers } = require("./handlers/systemDiagHandlers.cjs");
-const { registerPluginDriveHandlers } = require("./handlers/pluginDriveHandlers.cjs");
+const { registerPluginHandlers } = require("./handlers/pluginHandlers.cjs");
+const { registerBackupHandlers } = require("./handlers/backupHandlers.cjs");
+const { registerUpdateOverlayHandlers } = require("./handlers/updateOverlayHandlers.cjs");
 const { registerWebhookHandlers } = require("./handlers/webhookHandlers.cjs");
 const { registerAiCopilotHandlers } = require("./handlers/aiCopilotHandlers.cjs");
 
@@ -24,7 +26,9 @@ function registerIPCHandlers() {
   registerChatHandlers();
   registerMediaFileHandlers();
   registerSystemDiagHandlers();
-  registerPluginDriveHandlers();
+  registerPluginHandlers();
+  registerBackupHandlers();
+  registerUpdateOverlayHandlers();
   registerWebhookHandlers();
   registerAiCopilotHandlers();
 }

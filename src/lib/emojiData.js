@@ -79,10 +79,17 @@ for (const category of EMOJI_CATEGORIES) {
 
     const normalizedShortcode = normalizeEmojiSearch(shortcode);
     const normalizedAliases = aliases.map(normalizeEmojiSearch).filter(Boolean);
+    const normalizedAliasSet = new Set(normalizedAliases);
     const normalizedKeywords = normalizeEmojiSearch(keywords);
     const normalizedKeywordTokens = normalizedKeywords
       .split(/\s+/)
       .filter(Boolean);
+    const searchText = [
+      normalizedShortcode,
+      ...normalizedAliases,
+      normalizedKeywords,
+      normalizedCategory,
+    ].filter(Boolean).join(" ");
 
     EMOJI_LIST.push({
       isCustom: false,
@@ -95,9 +102,11 @@ for (const category of EMOJI_CATEGORIES) {
       catalogIndex: EMOJI_LIST.length,
       normalizedShortcode,
       normalizedAliases,
+      normalizedAliasSet,
       normalizedKeywords,
       normalizedKeywordTokens,
       normalizedCategory,
+      searchText,
     });
 
     if (shortcode) {
@@ -160,6 +169,8 @@ export function setCustomEmojis(rawList = []) {
 
       const normalizedShortcode = normalizeEmojiSearch(shortcode);
       const normalizedKeywords = `${normalizedShortcode} custom`.trim();
+      const normalizedAliasSet = new Set();
+      const searchText = `${normalizedKeywords} custom`;
 
       const entry = {
         isCustom: true,
@@ -179,9 +190,11 @@ export function setCustomEmojis(rawList = []) {
         catalogIndex: EMOJI_LIST.length + nextList.length,
         normalizedShortcode,
         normalizedAliases: [],
+        normalizedAliasSet,
         normalizedKeywords,
         normalizedKeywordTokens: [normalizedShortcode, "custom"].filter(Boolean),
         normalizedCategory: "custom",
+        searchText,
       };
 
       nextList.push(entry);
@@ -332,7 +345,7 @@ export function searchEmojis(
     if (
       entry.emoji === rawTrimmed ||
       entry.normalizedShortcode === norm ||
-      entry.normalizedAliases.includes(norm)
+      entry.normalizedAliasSet.has(norm)
     ) {
       tier = 0;
     } else if (
@@ -344,12 +357,7 @@ export function searchEmojis(
       entry.normalizedKeywordTokens.some((token) => token.startsWith(norm))
     ) {
       tier = 2;
-    } else if (
-      entry.normalizedShortcode.includes(norm) ||
-      entry.normalizedAliases.some((alias) => alias.includes(norm)) ||
-      entry.normalizedKeywords.includes(norm) ||
-      entry.normalizedCategory.includes(norm)
-    ) {
+    } else if (entry.searchText.includes(norm)) {
       tier = 3;
     }
 

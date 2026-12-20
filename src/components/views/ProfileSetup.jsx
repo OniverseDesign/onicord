@@ -2,6 +2,7 @@ import { useState, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import MaterialIcon from "../icons/MaterialIcon";
 import AvatarPicker from "../ui/AvatarPicker";
+import { formatBytes } from "../../lib/media";
 
 const CATEGORY_KEYS = {
   profile: "profileSetup.catProfile",
@@ -37,14 +38,6 @@ function applyRestoredPacks(restoreResult) {
       localStorage.setItem(storageKey, JSON.stringify(merged));
     } catch {}
   }
-}
-
-function formatBytes(bytes) {
-  if (!bytes || bytes === 0) return "0 B";
-  const k = 1024;
-  const sizes = ["B", "KB", "MB", "GB"];
-  const i = Math.floor(Math.log(bytes) / Math.log(k));
-  return `${parseFloat((bytes / Math.pow(k, i)).toFixed(1))} ${sizes[i]}`;
 }
 
 function formatDate(isoString, lang = "es") {
@@ -213,7 +206,7 @@ function OnipkgRestorePanel({ onBack, onRestoreComplete }) {
                   {formatDate(inspectedBackup.createdAt, i18n?.language || "es")}
                 </p>
                 <span className="inline-block text-2xs font-mono text-onicord-faded mt-1">
-                  {formatBytes(inspectedBackup.fileSize)}
+                  {formatBytes(inspectedBackup.fileSize, 1, true)}
                 </span>
               </div>
             </div>

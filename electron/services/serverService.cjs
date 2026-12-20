@@ -288,6 +288,7 @@ class ServerService {
         channels: payload.channels,
         roles: payload.roles,
         afkSettings: payload.afkSettings,
+        automodSettings: payload.automodSettings ?? null,
         groupByRoles: payload.groupByRoles,
         ownerId,
         creatorId: ownerId,
@@ -525,6 +526,430 @@ class ServerService {
     return await this.getServerStore().list();
   }
 
+  _computeServerAuditLogs(before, data, preloadedMeta, roomManager, targetServerRoomCode) {
+    const auditLogs = [];
+    if (!before || !roomManager?.profile) return auditLogs;
+
+    const profileService = require("./profileService.cjs");
+    const baseProfile =
+      profileService.activeProfile?.id === roomManager.profile.id
+        ? profileService.activeProfile
+        : roomManager.profile;
+    const effectiveProfile =
+      profileService.getEffectiveProfile(baseProfile, targetServerRoomCode) || baseProfile;
+    const savedSelf =
+      preloadedMeta?.savedMembers?.[baseProfile.id] ||
+      before.savedMembers?.[baseProfile.id];
+    const editorInfo = {
+      userId: baseProfile.id,
+      nickname:
+        effectiveProfile?.nickname ||
+        savedSelf?.nickname ||
+        baseProfile.nickname ||
+        "Usuario",
+      avatar:
+        effectiveProfile?.avatar ??
+        savedSelf?.avatar ??
+        baseProfile.avatar ??
+        null,
+    };
+
+    const log = (action, target, details) => {
+      auditLogs.push({
+        id: crypto.randomUUID(),
+        userId: editorInfo.userId,
+        nickname: editorInfo.nickname,
+        avatar: editorInfo.avatar,
+        action,
+        target: safeSliceUnicode(String(target || ""), 100),
+        timestamp: Date.now(),
+        details: safeSliceUnicode(String(details || ""), 300),
+      });
+    };
+
+    const oldChannels = new Map((before.channels || []).filter(Boolean).map((c) => [c.id, c]));
+    const newChannels = new Map((data.channels || []).filter(Boolean).map((c) => [c.id, c]));
+    const oldRoles = new Map((before.roles || []).filter(Boolean).map((r, idx) => [r.id, { ...r, _index: idx }]));
+    const newRoles = new Map((data.roles || []).filter(Boolean).map((r, idx) => [r.id, { ...r, _index: idx }]));
+    const oldMembers = new Map(Object.entries(preloadedMeta?.savedMembers || before.savedMembers || {}));
+
+    const getRoleNameById = (id) => (id === "@everyone" ? "@everyone" : (newRoles.get(id)?.name || oldRoles.get(id)?.name || id));
+    const getChannelNameById = (id) => newChannels.get(id)?.name || oldChannels.get(id)?.name || id;
+    const getMemberNameById = (uId) => (uId === baseProfile.id ? editorInfo.nickname : (oldMembers.get(uId)?.nickname || uId));
+
+    if (data.name !== undefined && before.name !== data.name) {
+      log("update_settings", data.name, `Changed server name to "${data.name}"`);
+    }
+    if (data.icon !== undefined && before.icon !== data.icon) {
+      log("update_settings", "Icon", "Updated server icon");
+    }
+    if (data.banner !== undefined && before.banner !== data.banner) {
+      log("update_settings", "Banner", "Updated server banner");
+    }
+    if (data.disableFlameSystem !== undefined && before.disableFlameSystem !== data.disableFlameSystem) {
+      log("update_settings", "Flame Settings", data.disableFlameSystem ? "Disabled Flame system" : "Enabled Flame system");
+    }
+    if (data.groupByRoles !== undefined && before.groupByRoles !== data.groupByRoles) {
+      log("update_settings", "Member Settings", data.groupByRoles ? "Enabled grouping by user rank groups in sidebar" : "Disabled grouping by user rank groups in sidebar");
+    }
+    if (data.allowExecutableFiles !== undefined && before.allowExecutableFiles !== data.allowExecutableFiles) {
+      log("update_settings", "File Security", data.allowExecutableFiles ? "Allowed executable files sending and downloading" : "Restricted executable files sending");
+    }
+
+    if (data.defaultRoleSettings !== undefined) {
+      const bDef = before.defaultRoleSettings || {};
+      const nDef = data.defaultRoleSettings || {};
+      if (Boolean(bDef.enabled) !== Boolean(nDef.enabled)) {
+        log("update_settings", "Default Role", nDef.enabled ? "Enabled automatic default role assignment for new members" : "Disabled automatic default role assignment");
+      }
+      if (nDef.roleId && bDef.roleId !== nDef.roleId) {
+        log("update_settings", "Default Role", `Set default member role to "${getRoleNameById(nDef.roleId)}"`);
+      }
+    }
+
+    if (data.welcomeSettings !== undefined) {
+      const bWel = before.welcomeSettings || {};
+      const nWel = data.welcomeSettings || {};
+      if (Boolean(bWel.enabled) !== Boolean(nWel.enabled)) {
+        log("update_settings", "Welcome Messages", nWel.enabled ? "Enabled welcome messages for new members" : "Disabled welcome messages");
+      }
+      if (nWel.channelId && bWel.channelId !== nWel.channelId) {
+        log("update_settings", "Welcome Messages", `Set welcome channel to "#${getChannelNameById(nWel.channelId)}"`);
+      }
+      if (nWel.template && bWel.template !== nWel.template) {
+        log("update_settings", "Welcome Messages", `Updated welcome message template to: "${safeSliceUnicode(nWel.template, 100)}"`);
+      }
+    }
+
+    if (data.afkSettings !== undefined) {
+      const bAfk = before.afkSettings || {};
+      const nAfk = data.afkSettings || {};
+      if (bAfk.channelId !== nAfk.channelId || bAfk.timeout !== nAfk.timeout) {
+        const chName = nAfk.channelId ? getChannelNameById(nAfk.channelId) : "None";
+        log("update_settings", "AFK Channel", `Set AFK channel to "${chName}" with timeout ${nAfk.timeout || 300}s`);
+      }
+    }
+
+    if (data.automodSettings !== undefined && JSON.stringify(before.automodSettings || null) !== JSON.stringify(data.automodSettings || null)) {
+      log(
+        "automod_settings",
+        "AutoMod",
+        data.automodSettings?.enabled ? "Updated AutoMod configuration (enabled)" : "Updated AutoMod configuration (disabled)"
+      );
+    }
+
+    if (Array.isArray(data.channels)) {
+      this._diffChannelsAudit(before.channels || [], data.channels, oldChannels, newChannels, getRoleNameById, log);
+    }
+    if (Array.isArray(data.roles)) {
+      this._diffRolesAudit(before.roles || [], data.roles, oldRoles, newRoles, log);
+    }
+    if (Array.isArray(data.bannedUsers)) {
+      const beforeBanned = Array.isArray(before.bannedUsers) ? before.bannedUsers : [];
+      const beforeBannedSet = new Set(beforeBanned);
+      const newBannedSet = new Set(data.bannedUsers);
+      for (const uId of data.bannedUsers) {
+        if (!beforeBannedSet.has(uId)) {
+          const memberName = getMemberNameById(uId);
+          log("update_settings", memberName, `Banned user "${memberName}" from server`);
+        }
+      }
+      for (const uId of beforeBanned) {
+        if (!newBannedSet.has(uId)) {
+          const memberName = getMemberNameById(uId);
+          log("update_settings", memberName, `Unbanned user "${memberName}" from server`);
+        }
+      }
+    }
+    if (data.kickedUsers) {
+      const beforeKicked = before.kickedUsers || {};
+      for (const [uId, kickTime] of Object.entries(data.kickedUsers)) {
+        if (!beforeKicked[uId] || beforeKicked[uId] !== kickTime) {
+          const memberName = getMemberNameById(uId);
+          log("update_settings", memberName, `Kicked user "${memberName}" from server`);
+        }
+      }
+    }
+    if (Array.isArray(data.plugins)) {
+      this._diffPluginsAudit(before.plugins || [], data.plugins, log);
+    }
+    if (data.directConnectionEnabled !== undefined && before.directConnectionEnabled !== data.directConnectionEnabled) {
+      log("update_settings", "Direct Connection", data.directConnectionEnabled ? "Enabled direct P2P connection" : "Disabled direct P2P connection");
+    }
+    if (Array.isArray(data.iceServers) && JSON.stringify(before.iceServers) !== JSON.stringify(data.iceServers)) {
+      log("update_settings", "ICE/STUN Servers", `Updated ICE/STUN servers (${data.iceServers.length} configured)`);
+    }
+    if (data.userRoles && before.userRoles) {
+      this._diffUserRolesAudit(before.userRoles, data.userRoles, getMemberNameById, getRoleNameById, log);
+    }
+
+    return auditLogs;
+  }
+
+  _diffChannelsAudit(beforeChs, newChs, oldChannels, newChannels, getRoleNameById, log) {
+    const channelLabel = (c) =>
+      (c.type === "category" || String(c.id).startsWith("cat-")) ? "category"
+        : c.type === "voice" ? "voice channel"
+          : c.type === "forum" ? "forum channel"
+            : c.type === "whiteboard" ? "whiteboard channel"
+              : "text channel";
+
+    for (const bc of beforeChs) {
+      if (!newChannels.has(bc.id)) {
+        log("delete_channel", bc.name, `Deleted ${channelLabel(bc)} "${bc.name}"`);
+      }
+    }
+
+    for (const nc of newChs) {
+      const bc = oldChannels.get(nc.id);
+      const isCat = nc.type === "category" || String(nc.id).startsWith("cat-");
+      const chTypeLabel = channelLabel(nc);
+      if (!bc) {
+        log("create_channel", nc.name, `Created ${chTypeLabel} "${nc.name}"`);
+        continue;
+      }
+      if (bc.name !== nc.name) {
+        log(isCat ? "update_category" : "update_channel", nc.name, isCat ? `Renamed category "${bc.name}" to "${nc.name}"` : `Renamed ${chTypeLabel} "${bc.name}" to "${nc.name}"`);
+      }
+      if (bc.parentId !== nc.parentId) {
+        const oldCatName = bc.parentId ? (oldChannels.get(bc.parentId)?.name || "Category") : "Uncategorized";
+        const newCatName = nc.parentId ? (newChannels.get(nc.parentId)?.name || "Category") : "Uncategorized";
+        log("update_channel", nc.name, `Moved channel "${nc.name}" from category "${oldCatName}" to "${newCatName}"`);
+      }
+      if (Boolean(bc.isPrivate) !== Boolean(nc.isPrivate)) {
+        log("update_channel", nc.name, nc.isPrivate ? `Changed channel "${nc.name}" to private` : `Changed channel "${nc.name}" to public`);
+      }
+      if (Boolean(bc.nsfw) !== Boolean(nc.nsfw)) {
+        log("update_channel", nc.name, nc.nsfw ? `Enabled NSFW content on "${nc.name}"` : `Disabled NSFW content on "${nc.name}"`);
+      }
+      const beforeAllowed = Array.isArray(bc.allowedRoles) ? bc.allowedRoles : [];
+      const newAllowed = Array.isArray(nc.allowedRoles) ? nc.allowedRoles : [];
+      if (JSON.stringify(beforeAllowed) !== JSON.stringify(newAllowed)) {
+        const bSet = new Set(beforeAllowed);
+        const nSet = new Set(newAllowed);
+        const added = newAllowed.filter((id) => !bSet.has(id)).map(getRoleNameById);
+        const removed = beforeAllowed.filter((id) => !nSet.has(id)).map(getRoleNameById);
+        if (added.length > 0) log("update_channel", nc.name, `Granted private access in "${nc.name}" to: ${added.join(", ")}`);
+        if (removed.length > 0) log("update_channel", nc.name, `Removed private access in "${nc.name}" from: ${removed.join(", ")}`);
+      }
+      if (Boolean(bc.hasSpeakRestrictions) !== Boolean(nc.hasSpeakRestrictions)) {
+        const modeLabel = nc.type === "voice" ? "speak restrictions (listeners-only mode)" : "writing restrictions (read-only mode)";
+        log("update_channel", nc.name, nc.hasSpeakRestrictions ? `Enabled ${modeLabel} on "${nc.name}"` : `Disabled ${modeLabel} on "${nc.name}"`);
+      }
+      const beforeDisallowed = Array.isArray(bc.disallowedSpeakRoles) ? bc.disallowedSpeakRoles : [];
+      const newDisallowed = Array.isArray(nc.disallowedSpeakRoles) ? nc.disallowedSpeakRoles : [];
+      if (JSON.stringify(beforeDisallowed) !== JSON.stringify(newDisallowed)) {
+        const bSet = new Set(beforeDisallowed);
+        const nSet = new Set(newDisallowed);
+        const newlyRestricted = newDisallowed.filter((id) => !bSet.has(id)).map(getRoleNameById);
+        const newlyUnrestricted = beforeDisallowed.filter((id) => !nSet.has(id)).map(getRoleNameById);
+        if (newlyRestricted.length > 0) log("update_channel", nc.name, `Restricted communication in "${nc.name}" for: ${newlyRestricted.join(", ")}`);
+        if (newlyUnrestricted.length > 0) log("update_channel", nc.name, `Authorized communication in "${nc.name}" for: ${newlyUnrestricted.join(", ")}`);
+      }
+    }
+  }
+
+  _diffRolesAudit(beforeRoles, newRolesList, oldRoles, newRoles, log) {
+    for (const br of beforeRoles) {
+      if (!newRoles.has(br.id)) log("update_role", br.name, `Deleted role "${br.name}"`);
+    }
+    const permLabels = {
+      admin: "Administrator",
+      send_messages: "Send Messages",
+      connect_voice: "Connect Voice",
+      share_video: "Share Video",
+      view_advanced_settings: "View Advanced Settings",
+    };
+    for (let i = 0; i < newRolesList.length; i++) {
+      const nr = newRolesList[i];
+      const br = oldRoles.get(nr.id);
+      if (!br) {
+        log("update_role", nr.name, `Created role "${nr.name}"`);
+        continue;
+      }
+      if (br.name !== nr.name) log("update_role", nr.name, `Renamed role "${br.name}" to "${nr.name}"`);
+      if (br.color && nr.color && br.color !== nr.color) log("update_role", nr.name, `Changed role palette "${nr.name}" to ${nr.color}`);
+      if (br._index !== undefined && br._index !== i) log("update_role", nr.name, `Reordered role position for "${nr.name}"`);
+      const changedPerms = [];
+      for (const [pk, label] of Object.entries(permLabels)) {
+        const beforeVal = br.permissions?.[pk] ?? (pk !== "admin" && pk !== "view_advanced_settings");
+        const newVal = nr.permissions?.[pk] ?? (pk !== "admin" && pk !== "view_advanced_settings");
+        if (beforeVal !== newVal) changedPerms.push(`${label}: ${newVal ? "Allowed" : "Denied"}`);
+      }
+      if (changedPerms.length > 0) {
+        log("update_role", nr.name, `Modified permissions for role "${nr.name}": ${changedPerms.join(", ")}`);
+      }
+    }
+  }
+
+  _diffPluginsAudit(beforePlugins, newPlugins, log) {
+    const oldPluginsMap = new Map(beforePlugins.filter(Boolean).map((p) => [p.id, p]));
+    const newPluginsMap = new Map(newPlugins.filter(Boolean).map((p) => [p.id, p]));
+    for (const bp of beforePlugins) {
+      if (!newPluginsMap.has(bp.id)) {
+        const pName = bp.name || bp.id;
+        log("update_plugin", pName, `Removed plugin "${pName}" from server`);
+      }
+    }
+    for (const np of newPlugins) {
+      const bp = oldPluginsMap.get(np.id);
+      const pName = np.name || bp?.name || np.id;
+      if (!bp) {
+        log("update_plugin", pName, `Added plugin "${pName}" to server`);
+        continue;
+      }
+      if (bp.enabled !== false && np.enabled === false) {
+        log("update_plugin", pName, `Disabled plugin "${pName}" on server`);
+      } else if (bp.enabled === false && np.enabled !== false) {
+        log("update_plugin", pName, `Enabled plugin "${pName}" on server`);
+      }
+      const oldConfig = bp.config || {};
+      const newConfig = np.config || {};
+      const keys = Array.from(new Set([...Object.keys(oldConfig), ...Object.keys(newConfig)]));
+      const changedKeys = [];
+      for (const k of keys) {
+        if (JSON.stringify(oldConfig[k]) !== JSON.stringify(newConfig[k])) {
+          changedKeys.push(`${k}: ${JSON.stringify(newConfig[k])}`);
+        }
+      }
+      if (changedKeys.length > 0) {
+        log("update_plugin", pName, `Modified configuration for "${pName}": ${changedKeys.join(", ")}`);
+      }
+    }
+  }
+
+  _diffUserRolesAudit(beforeUserRoles, newUserRoles, getMemberNameById, getRoleNameById, log) {
+    const allUserIds = new Set([...Object.keys(beforeUserRoles), ...Object.keys(newUserRoles)]);
+    for (const uId of allUserIds) {
+      const bRoles = Array.isArray(beforeUserRoles[uId]) ? beforeUserRoles[uId] : (beforeUserRoles[uId] ? [beforeUserRoles[uId]] : []);
+      const nRoles = Array.isArray(newUserRoles[uId]) ? newUserRoles[uId] : (newUserRoles[uId] ? [newUserRoles[uId]] : []);
+      const bSet = new Set(bRoles);
+      const nSet = new Set(nRoles);
+      const memberName = getMemberNameById(uId);
+      for (const ar of nRoles) {
+        if (!bSet.has(ar)) log("assign_role", memberName, `Assigned role "${getRoleNameById(ar)}" to "${memberName}"`);
+      }
+      for (const rr of bRoles) {
+        if (!nSet.has(rr)) log("assign_role", memberName, `Removed role "${getRoleNameById(rr)}" from "${memberName}"`);
+      }
+    }
+  }
+
+  _evictPenalizedMembers(newlyPenalizedIds, updated, targetServerRoomCode, roomManager) {
+    if (!roomManager?.p2pService) return;
+    const normalizedTargetRoom = String(targetServerRoomCode || "").trim().toUpperCase();
+    const isViewingTargetRoom = Boolean(
+      roomManager.roomCode && String(roomManager.roomCode).trim().toUpperCase() === normalizedTargetRoom
+    );
+    const bannedSet = new Set(Array.isArray(updated.bannedUsers) ? updated.bannedUsers : []);
+    const allPeers = Array.from(roomManager.p2pService.peers.values());
+
+    for (const penalizedId of newlyPenalizedIds) {
+      const isBanned = bannedSet.has(penalizedId);
+      const matchingPeers = allPeers.filter(
+        (p) => p.userId === penalizedId || p.id === penalizedId || p.peerId === penalizedId
+      );
+      for (const peer of matchingPeers) {
+        const targetPeerId = peer.id || peer.peerId;
+        console.log(`[ServerService Moderation] Evicting peer ${targetPeerId} (userId: ${penalizedId}) from ${normalizedTargetRoom} due to ${isBanned ? "ban" : "kick"}`);
+        try {
+          const { safeWriteSocket, encodeMessage } = require("../network/p2pService.cjs");
+          const cryptoService = require("./cryptoService.cjs");
+          const kp = this._getLocalKeyPair();
+          const evictTs = Date.now();
+          const evictType = isBanned ? "banned" : "kicked";
+          const evictPayload = {
+            type: evictType,
+            roomCode: normalizedTargetRoom,
+            name: updated.name,
+            targetUserId: penalizedId,
+            timestamp: evictTs,
+          };
+          if (kp?.secretKey && kp?.publicKey) {
+            evictPayload.signedByPublicKey = Buffer.from(kp.publicKey).toString("hex").toLowerCase();
+            evictPayload.signature = cryptoService.signPayload(
+              { type: evictType, roomCode: normalizedTargetRoom, targetUserId: penalizedId, timestamp: evictTs },
+              kp.secretKey
+            );
+          }
+          safeWriteSocket(peer.socket, encodeMessage("evict", evictPayload));
+        } catch (e) {
+          console.error("[ServerService Moderation] Error sending evict socket message:", e);
+        }
+
+        roomManager.p2pService.peerRooms.get(targetPeerId)?.delete(normalizedTargetRoom);
+        peer.syncRequestedRooms?.delete(normalizedTargetRoom);
+
+        if (isViewingTargetRoom) {
+          roomManager._callbacks?.onPeerLeft?.({ id: penalizedId, peerId: targetPeerId, roomCode: normalizedTargetRoom });
+          roomManager.voiceService?.handlePeerLeft(targetPeerId, () => roomManager._emitVoiceState?.());
+        }
+      }
+
+      try {
+        roomManager.p2pService._broadcast("member-leave", { roomCode: normalizedTargetRoom, userId: penalizedId }, normalizedTargetRoom);
+      } catch (_) {}
+
+      if (matchingPeers.length === 0 && isViewingTargetRoom) {
+        roomManager._callbacks?.onPeerLeft?.({ id: penalizedId, peerId: penalizedId, roomCode: normalizedTargetRoom });
+      }
+    }
+  }
+
+  _resolveAdminPublicKeys(updated, latestMetaSnapshot, roomManager) {
+    const existingKeys = { ...(latestMetaSnapshot?.adminPublicKeys || {}) };
+    try {
+      const peersMap = roomManager?.p2pService?.peers;
+      const peerTrustService = require("./peerTrustService.cjs");
+      const userDataDir = app?.getPath?.("userData");
+      const adminRoleIds = new Set(
+        (Array.isArray(updated.roles) ? updated.roles : [])
+          .filter((r) => r?.permissions?.admin === true)
+          .map((r) => r.id)
+      );
+      const nextAdmins = {};
+      for (const [uId, rList] of Object.entries(updated.userRoles || {})) {
+        const arr = Array.isArray(rList) ? rList : [rList];
+        if (!arr.some((rid) => adminRoleIds.has(rid))) continue;
+        if (existingKeys[uId]) {
+          nextAdmins[uId] = existingKeys[uId];
+          continue;
+        }
+        let foundKey = null;
+        if (peersMap) {
+          for (const [pId, pObj] of peersMap.entries()) {
+            if (pObj.userId === uId) { foundKey = pId; break; }
+          }
+        }
+        if (!foundKey && userDataDir) {
+          const info = peerTrustService.getPeerVerification(userDataDir, { userId: uId });
+          if (info?.peerPublicKey) foundKey = info.peerPublicKey;
+        }
+        if (foundKey) nextAdmins[uId] = String(foundKey).toLowerCase();
+      }
+      return nextAdmins;
+    } catch {
+      return existingKeys;
+    }
+  }
+
+  async _syncDiscoverAfterUpdate(before, updated, metaSnapshot, targetServerRoomCode) {
+    try {
+      const discoverService = require("./discoverService.cjs");
+      if (before?.discoverConfig?.enabled && !updated?.discoverConfig?.enabled && targetServerRoomCode) {
+        await discoverService.unannounceServer(targetServerRoomCode, {
+          ownerPublicKey:
+            updated?.ownerPublicKey ||
+            metaSnapshot?.ownerPublicKey ||
+            before?.ownerPublicKey ||
+            null,
+          allowUnsignedFallback: true,
+        }).catch(() => {});
+      }
+      discoverService.syncAndAnnounceLocalServers().catch(() => {});
+    } catch (_) {}
+  }
+
   async updateServer(serverId, data, roomManager) {
     const store = this.getServerStore();
     const beforeObj = await store.get(serverId);
@@ -542,631 +967,135 @@ class ServerService {
       } catch (_) {}
     }
 
-    const auditLogs = [];
-    if (before && roomManager?.profile) {
-      const profileService = require("./profileService.cjs");
-      const baseProfile =
-        profileService.activeProfile?.id === roomManager.profile.id
-          ? profileService.activeProfile
-          : roomManager.profile;
-      const effectiveProfile =
-        profileService.getEffectiveProfile(baseProfile, targetServerRoomCode) || baseProfile;
-      const savedSelf =
-        preloadedMeta?.savedMembers?.[baseProfile.id] ||
-        before.savedMembers?.[baseProfile.id];
-      const editorInfo = {
-        userId: baseProfile.id,
-        nickname:
-          effectiveProfile?.nickname ||
-          savedSelf?.nickname ||
-          baseProfile.nickname ||
-          "Usuario",
-        avatar:
-          effectiveProfile?.avatar ??
-          savedSelf?.avatar ??
-          baseProfile.avatar ??
-          null,
-      };
-
-      const log = (action, target, details) => {
-        auditLogs.push({
-          id: crypto.randomUUID(),
-          userId: editorInfo.userId,
-          nickname: editorInfo.nickname,
-          avatar: editorInfo.avatar,
-          action,
-          target: safeSliceUnicode(String(target || ""), 100),
-          timestamp: Date.now(),
-          details: safeSliceUnicode(String(details || ""), 300),
-        });
-      };
-
-      // Pre-build O(1) lookup Maps for channels, roles, and members
-      const oldChannels = new Map((before.channels || []).filter(Boolean).map((c) => [c.id, c]));
-      const newChannels = new Map((data.channels || []).filter(Boolean).map((c) => [c.id, c]));
-      const oldRoles = new Map((before.roles || []).filter(Boolean).map((r, idx) => [r.id, { ...r, _index: idx }]));
-      const newRoles = new Map((data.roles || []).filter(Boolean).map((r, idx) => [r.id, { ...r, _index: idx }]));
-      const oldMembers = new Map(
-        Object.entries(preloadedMeta?.savedMembers || before.savedMembers || {})
-      );
-      const getRoleNameById = (id) => {
-        if (id === "@everyone") return "@everyone";
-        return newRoles.get(id)?.name || oldRoles.get(id)?.name || id;
-      };
-      const getChannelNameById = (id) => {
-        return newChannels.get(id)?.name || oldChannels.get(id)?.name || id;
-      };
-      const getMemberNameById = (uId) => {
-        if (uId === baseProfile.id) return editorInfo.nickname;
-        return oldMembers.get(uId)?.nickname || uId;
-      };
-
-      if (data.name !== undefined && before.name !== data.name) {
-        log("update_settings", data.name, `Changed server name to "${data.name}"`);
-      }
-      if (data.icon !== undefined && before.icon !== data.icon) {
-        log("update_settings", "Icon", "Updated server icon");
-      }
-      if (data.banner !== undefined && before.banner !== data.banner) {
-        log("update_settings", "Banner", "Updated server banner");
-      }
-      if (data.disableFlameSystem !== undefined && before.disableFlameSystem !== data.disableFlameSystem) {
-        log("update_settings", "Flame Settings", data.disableFlameSystem ? "Disabled Flame system" : "Enabled Flame system");
-      }
-      if (data.groupByRoles !== undefined && before.groupByRoles !== data.groupByRoles) {
-        log("update_settings", "Member Settings", data.groupByRoles ? "Enabled grouping by user rank groups in sidebar" : "Disabled grouping by user rank groups in sidebar");
-      }
-      if (data.allowExecutableFiles !== undefined && before.allowExecutableFiles !== data.allowExecutableFiles) {
-        log("update_settings", "File Security", data.allowExecutableFiles ? "Allowed executable files sending and downloading" : "Restricted executable files sending");
-      }
-
-      if (data.defaultRoleSettings !== undefined) {
-        const bDef = before.defaultRoleSettings || {};
-        const nDef = data.defaultRoleSettings || {};
-        if (Boolean(bDef.enabled) !== Boolean(nDef.enabled)) {
-          log("update_settings", "Default Role", nDef.enabled ? "Enabled automatic default role assignment for new members" : "Disabled automatic default role assignment");
-        }
-        if (nDef.roleId && bDef.roleId !== nDef.roleId) {
-          const rName = getRoleNameById(nDef.roleId);
-          log("update_settings", "Default Role", `Set default member role to "${rName}"`);
-        }
-      }
-
-      if (data.welcomeSettings !== undefined) {
-        const bWel = before.welcomeSettings || {};
-        const nWel = data.welcomeSettings || {};
-        if (Boolean(bWel.enabled) !== Boolean(nWel.enabled)) {
-          log("update_settings", "Welcome Messages", nWel.enabled ? "Enabled welcome messages for new members" : "Disabled welcome messages");
-        }
-        if (nWel.channelId && bWel.channelId !== nWel.channelId) {
-          const chName = getChannelNameById(nWel.channelId);
-          log("update_settings", "Welcome Messages", `Set welcome channel to "#${chName}"`);
-        }
-        if (nWel.template && bWel.template !== nWel.template) {
-          log("update_settings", "Welcome Messages", `Updated welcome message template to: "${safeSliceUnicode(nWel.template, 100)}"`);
-        }
-      }
-
-      if (data.afkSettings !== undefined) {
-        const bAfk = before.afkSettings || {};
-        const nAfk = data.afkSettings || {};
-        if (bAfk.channelId !== nAfk.channelId || bAfk.timeout !== nAfk.timeout) {
-          const chName = nAfk.channelId ? getChannelNameById(nAfk.channelId) : "None";
-          log("update_settings", "AFK Channel", `Set AFK channel to "${chName}" with timeout ${nAfk.timeout || 300}s`);
-        }
-      }
-
-      if (Array.isArray(data.channels)) {
-        const beforeChs = before.channels || [];
-        const newChs = data.channels || [];
-
-        for (const bc of beforeChs) {
-          if (!newChannels.has(bc.id)) {
-            const isCat = bc.type === "category" || String(bc.id).startsWith("cat-");
-            const chTypeLabel = isCat ? "category" : bc.type === "voice" ? "voice channel" : bc.type === "forum" ? "forum channel" : bc.type === "whiteboard" ? "whiteboard channel" : "text channel";
-            log("delete_channel", bc.name, `Deleted ${chTypeLabel} "${bc.name}"`);
-          }
-        }
-
-        for (const nc of newChs) {
-          const bc = oldChannels.get(nc.id);
-          const isCat = nc.type === "category" || String(nc.id).startsWith("cat-");
-          const chTypeLabel = isCat ? "category" : nc.type === "voice" ? "voice channel" : nc.type === "forum" ? "forum channel" : nc.type === "whiteboard" ? "whiteboard channel" : "text channel";
-
-          if (!bc) {
-            log("create_channel", nc.name, `Created ${chTypeLabel} "${nc.name}"`);
-          } else {
-            if (bc.name !== nc.name) {
-              if (isCat) {
-                log("update_category", nc.name, `Renamed category "${bc.name}" to "${nc.name}"`);
-              } else {
-                log("update_channel", nc.name, `Renamed ${chTypeLabel} "${bc.name}" to "${nc.name}"`);
-              }
-            }
-            if (bc.parentId !== nc.parentId) {
-              const oldCatName = bc.parentId ? (oldChannels.get(bc.parentId)?.name || "Category") : "Uncategorized";
-              const newCatName = nc.parentId ? (newChannels.get(nc.parentId)?.name || "Category") : "Uncategorized";
-              log("update_channel", nc.name, `Moved channel "${nc.name}" from category "${oldCatName}" to "${newCatName}"`);
-            }
-            if (Boolean(bc.isPrivate) !== Boolean(nc.isPrivate)) {
-              log("update_channel", nc.name, nc.isPrivate ? `Changed channel "${nc.name}" to private` : `Changed channel "${nc.name}" to public`);
-            }
-            if (Boolean(bc.nsfw) !== Boolean(nc.nsfw)) {
-              log("update_channel", nc.name, nc.nsfw ? `Enabled NSFW content on "${nc.name}"` : `Disabled NSFW content on "${nc.name}"`);
-            }
-
-            const beforeAllowed = Array.isArray(bc.allowedRoles) ? bc.allowedRoles : [];
-            const newAllowed = Array.isArray(nc.allowedRoles) ? nc.allowedRoles : [];
-            if (JSON.stringify(beforeAllowed) !== JSON.stringify(newAllowed)) {
-              const beforeAllowedSet = new Set(beforeAllowed);
-              const newAllowedSet = new Set(newAllowed);
-              const added = newAllowed.filter((id) => !beforeAllowedSet.has(id)).map(getRoleNameById);
-              const removed = beforeAllowed.filter((id) => !newAllowedSet.has(id)).map(getRoleNameById);
-              if (added.length > 0) {
-                log("update_channel", nc.name, `Granted private access in "${nc.name}" to: ${added.join(", ")}`);
-              }
-              if (removed.length > 0) {
-                log("update_channel", nc.name, `Removed private access in "${nc.name}" from: ${removed.join(", ")}`);
-              }
-            }
-
-            if (Boolean(bc.hasSpeakRestrictions) !== Boolean(nc.hasSpeakRestrictions)) {
-              const modeLabel = nc.type === "voice" ? "speak restrictions (listeners-only mode)" : "writing restrictions (read-only mode)";
-              log("update_channel", nc.name, nc.hasSpeakRestrictions ? `Enabled ${modeLabel} on "${nc.name}"` : `Disabled ${modeLabel} on "${nc.name}"`);
-            }
-
-            const beforeDisallowed = Array.isArray(bc.disallowedSpeakRoles) ? bc.disallowedSpeakRoles : [];
-            const newDisallowed = Array.isArray(nc.disallowedSpeakRoles) ? nc.disallowedSpeakRoles : [];
-            if (JSON.stringify(beforeDisallowed) !== JSON.stringify(newDisallowed)) {
-              const beforeDisallowedSet = new Set(beforeDisallowed);
-              const newDisallowedSet = new Set(newDisallowed);
-              const newlyRestricted = newDisallowed.filter((id) => !beforeDisallowedSet.has(id)).map(getRoleNameById);
-              const newlyUnrestricted = beforeDisallowed.filter((id) => !newDisallowedSet.has(id)).map(getRoleNameById);
-              if (newlyRestricted.length > 0) {
-                log("update_channel", nc.name, `Restricted communication in "${nc.name}" for: ${newlyRestricted.join(", ")}`);
-              }
-              if (newlyUnrestricted.length > 0) {
-                log("update_channel", nc.name, `Authorized communication in "${nc.name}" for: ${newlyUnrestricted.join(", ")}`);
-              }
-            }
-          }
-        }
-      }
-
-      if (Array.isArray(data.roles)) {
-        const beforeRoles = before.roles || [];
-        const newRolesList = data.roles || [];
-
-        for (const br of beforeRoles) {
-          if (!newRoles.has(br.id)) {
-            log("update_role", br.name, `Deleted role "${br.name}"`);
-          }
-        }
-
-        for (let i = 0; i < newRolesList.length; i++) {
-          const nr = newRolesList[i];
-          const br = oldRoles.get(nr.id);
-          if (!br) {
-            log("update_role", nr.name, `Created role "${nr.name}"`);
-          } else {
-            if (br.name !== nr.name) {
-              log("update_role", nr.name, `Renamed role "${br.name}" to "${nr.name}"`);
-            }
-            if (br.color && nr.color && br.color !== nr.color) {
-              log("update_role", nr.name, `Changed role palette "${nr.name}" to ${nr.color}`);
-            }
-
-            const oldIndex = br._index;
-            if (oldIndex !== undefined && oldIndex !== i) {
-              log("update_role", nr.name, `Reordered role position for "${nr.name}"`);
-            }
-
-            const permLabels = {
-              admin: "Administrator",
-              send_messages: "Send Messages",
-              connect_voice: "Connect Voice",
-              share_video: "Share Video",
-              view_advanced_settings: "View Advanced Settings",
-            };
-
-            const changedPerms = [];
-            for (const [pk, label] of Object.entries(permLabels)) {
-              const beforeVal = br.permissions?.[pk] ?? (pk !== "admin" && pk !== "view_advanced_settings");
-              const newVal = nr.permissions?.[pk] ?? (pk !== "admin" && pk !== "view_advanced_settings");
-              if (beforeVal !== newVal) {
-                changedPerms.push(`${label}: ${newVal ? "Allowed" : "Denied"}`);
-              }
-            }
-            if (changedPerms.length > 0) {
-              log("update_role", nr.name, `Modified permissions for role "${nr.name}": ${changedPerms.join(", ")}`);
-            }
-          }
-        }
-      }
-
-      if (Array.isArray(data.bannedUsers)) {
-        const beforeBanned = Array.isArray(before.bannedUsers) ? before.bannedUsers : [];
-        const beforeBannedSet = new Set(beforeBanned);
-        const newBanned = data.bannedUsers;
-        const newBannedSet = new Set(newBanned);
-
-        const newlyBanned = newBanned.filter((u) => !beforeBannedSet.has(u));
-        const newlyUnbanned = beforeBanned.filter((u) => !newBannedSet.has(u));
-
-        for (const uId of newlyBanned) {
-          const memberName = getMemberNameById(uId);
-          log("update_settings", memberName, `Banned user "${memberName}" from server`);
-        }
-
-        for (const uId of newlyUnbanned) {
-          const memberName = getMemberNameById(uId);
-          log("update_settings", memberName, `Unbanned user "${memberName}" from server`);
-        }
-      }
-
-      if (data.kickedUsers) {
-        const beforeKicked = before.kickedUsers || {};
-        const newKicked = data.kickedUsers;
-
-        for (const [uId, kickTime] of Object.entries(newKicked)) {
-          if (!beforeKicked[uId] || beforeKicked[uId] !== kickTime) {
-            const memberName = getMemberNameById(uId);
-            log("update_settings", memberName, `Kicked user "${memberName}" from server`);
-          }
-        }
-      }
-
-      if (Array.isArray(data.plugins)) {
-        const beforePlugins = before.plugins || [];
-        const newPlugins = data.plugins || [];
-        const oldPluginsMap = new Map(beforePlugins.filter(Boolean).map((p) => [p.id, p]));
-        const newPluginsMap = new Map(newPlugins.filter(Boolean).map((p) => [p.id, p]));
-
-        for (const bp of beforePlugins) {
-          if (!newPluginsMap.has(bp.id)) {
-            const pName = bp.name || bp.id;
-            log("update_plugin", pName, `Removed plugin "${pName}" from server`);
-          }
-        }
-
-        for (const np of newPlugins) {
-          const bp = oldPluginsMap.get(np.id);
-          const pName = np.name || bp?.name || np.id;
-
-          if (!bp) {
-            log("update_plugin", pName, `Added plugin "${pName}" to server`);
-          } else {
-            if (bp.enabled !== false && np.enabled === false) {
-              log("update_plugin", pName, `Disabled plugin "${pName}" on server`);
-            } else if (bp.enabled === false && np.enabled !== false) {
-              log("update_plugin", pName, `Enabled plugin "${pName}" on server`);
-            }
-
-            const oldConfig = bp.config || {};
-            const newConfig = np.config || {};
-            const keys = Array.from(new Set([...Object.keys(oldConfig), ...Object.keys(newConfig)]));
-            const changedKeys = [];
-
-            for (const k of keys) {
-              if (JSON.stringify(oldConfig[k]) !== JSON.stringify(newConfig[k])) {
-                changedKeys.push(`${k}: ${JSON.stringify(newConfig[k])}`);
-              }
-            }
-
-            if (changedKeys.length > 0) {
-              log("update_plugin", pName, `Modified configuration for "${pName}": ${changedKeys.join(", ")}`);
-            }
-          }
-        }
-      }
-
-      if (data.directConnectionEnabled !== undefined && before.directConnectionEnabled !== data.directConnectionEnabled) {
-        log("update_settings", "Direct Connection", data.directConnectionEnabled ? "Enabled direct P2P connection" : "Disabled direct P2P connection");
-      }
-      if (Array.isArray(data.iceServers) && JSON.stringify(before.iceServers) !== JSON.stringify(data.iceServers)) {
-        log("update_settings", "ICE/STUN Servers", `Updated ICE/STUN servers (${data.iceServers.length} configured)`);
-      }
-
-      if (data.userRoles && before.userRoles) {
-        const beforeUserIds = Object.keys(before.userRoles || {});
-        const newUserIds = Object.keys(data.userRoles || {});
-        const allUserIds = Array.from(new Set([...beforeUserIds, ...newUserIds]));
-
-        for (const uId of allUserIds) {
-          const bRoles = Array.isArray(before.userRoles[uId]) ? before.userRoles[uId] : (before.userRoles[uId] ? [before.userRoles[uId]] : []);
-          const nRoles = Array.isArray(data.userRoles[uId]) ? data.userRoles[uId] : (data.userRoles[uId] ? [data.userRoles[uId]] : []);
-          const bRolesSet = new Set(bRoles);
-          const nRolesSet = new Set(nRoles);
-
-          const addedRoles = nRoles.filter((r) => !bRolesSet.has(r));
-          const removedRoles = bRoles.filter((r) => !nRolesSet.has(r));
-
-          const memberName = getMemberNameById(uId);
-
-          for (const ar of addedRoles) {
-            const roleName = getRoleNameById(ar);
-            log("assign_role", memberName, `Assigned role "${roleName}" to "${memberName}"`);
-          }
-          for (const rr of removedRoles) {
-            const roleName = getRoleNameById(rr);
-            log("assign_role", memberName, `Removed role "${roleName}" from "${memberName}"`);
-          }
-        }
-      }
+    const auditLogs = this._computeServerAuditLogs(before, data, preloadedMeta, roomManager, targetServerRoomCode);
+    if (!targetServerRoomCode) {
+      await this._syncDiscoverAfterUpdate(before, updated, preloadedMeta, targetServerRoomCode);
+      return { ...updated, auditLog: [] };
     }
 
-    let mergedAuditLog = [];
-    if (targetServerRoomCode) {
-      try {
-        const meta = preloadedMeta || (await metaStore.load(targetServerRoomCode, true));
-        const existingLog = Array.isArray(meta.auditLog) ? meta.auditLog : [];
-        const logMap = new Map();
-        for (const entry of [...existingLog, ...auditLogs]) {
-          if (entry && entry.id) logMap.set(entry.id, entry);
-        }
-        mergedAuditLog = Array.from(logMap.values())
-          .sort((a, b) => b.timestamp - a.timestamp)
-          .slice(0, 100);
-      } catch (err) {
-        mergedAuditLog = auditLogs;
-      }
-
-      // Detect newly banned or kicked users BEFORE publishing metadata
-      const newlyPenalizedIds = new Set();
-      const newlyBannedIds = [];
-      if (Array.isArray(data.bannedUsers)) {
-        const beforeBanned = Array.isArray(before?.bannedUsers) ? before.bannedUsers : [];
-        for (const id of data.bannedUsers) {
-          if (!beforeBanned.includes(id)) {
-            newlyPenalizedIds.add(id);
-            newlyBannedIds.push(id);
-          }
-        }
-      }
-      if (data.kickedUsers) {
-        const beforeKicked = before?.kickedUsers || {};
-        for (const [id, kickTime] of Object.entries(data.kickedUsers)) {
-          if (!beforeKicked[id] || beforeKicked[id] !== kickTime) newlyPenalizedIds.add(id);
-        }
-      }
-
-      let cleanedSavedMembers = null;
-      let latestMetaSnapshot = preloadedMeta;
-      if (!latestMetaSnapshot) {
-        try {
-          latestMetaSnapshot = await metaStore.load(targetServerRoomCode);
-        } catch (_) {}
-      }
-
-      if (newlyPenalizedIds.size > 0) {
-        try {
-          for (const id of newlyPenalizedIds) {
-            latestMetaSnapshot = await metaStore.removeSavedMember(targetServerRoomCode, id);
-          }
-          if (latestMetaSnapshot?.savedMembers) {
-            cleanedSavedMembers = { ...latestMetaSnapshot.savedMembers };
-          }
-        } catch (_) {}
-
-        // Send lightweight "evict" message FIRST before queueing multi-MB publishServerMeta
-        if (roomManager && roomManager.p2pService) {
-          const normalizedTargetRoom = String(targetServerRoomCode || "").trim().toUpperCase();
-          const isViewingTargetRoom = Boolean(
-            roomManager.roomCode &&
-            String(roomManager.roomCode).trim().toUpperCase() === normalizedTargetRoom
-          );
-
-          for (const penalizedId of newlyPenalizedIds) {
-            const isBanned = Array.isArray(updated.bannedUsers) && updated.bannedUsers.includes(penalizedId);
-            const matchingPeers = Array.from(roomManager.p2pService.peers.values()).filter(
-              (p) => p.userId === penalizedId || p.id === penalizedId || p.peerId === penalizedId
-            );
-            for (const peer of matchingPeers) {
-              const targetPeerId = peer.id || peer.peerId;
-              console.log(`[ServerService Moderation] Evicting peer ${targetPeerId} (userId: ${penalizedId}) from ${normalizedTargetRoom} due to ${isBanned ? "ban" : "kick"}`);
-              try {
-                const { safeWriteSocket, encodeMessage } = require("../network/p2pService.cjs");
-                const cryptoService = require("./cryptoService.cjs");
-                const kp = this._getLocalKeyPair();
-                const evictTs = Date.now();
-                const evictType = isBanned ? "banned" : "kicked";
-                const evictPayload = {
-                  type: evictType,
-                  roomCode: normalizedTargetRoom,
-                  name: updated.name,
-                  targetUserId: penalizedId,
-                  timestamp: evictTs,
-                };
-                if (kp?.secretKey && kp?.publicKey) {
-                  const pubHex = Buffer.from(kp.publicKey).toString("hex").toLowerCase();
-                  evictPayload.signedByPublicKey = pubHex;
-                  evictPayload.signature = cryptoService.signPayload(
-                    { type: evictType, roomCode: normalizedTargetRoom, targetUserId: penalizedId, timestamp: evictTs },
-                    kp.secretKey
-                  );
-                }
-                safeWriteSocket(peer.socket, encodeMessage("evict", evictPayload));
-              } catch (e) {
-                console.error("[ServerService Moderation] Error sending evict socket message:", e);
-              }
-
-              // Isolate ONLY this room from peerRooms without destroying shared sockets for other servers
-              const peerRoomSet = roomManager.p2pService.peerRooms.get(targetPeerId);
-              if (peerRoomSet) {
-                peerRoomSet.delete(normalizedTargetRoom);
-              }
-              peer.syncRequestedRooms?.delete(normalizedTargetRoom);
-
-              if (isViewingTargetRoom) {
-                roomManager._callbacks?.onPeerLeft?.({
-                  id: penalizedId,
-                  peerId: targetPeerId,
-                  roomCode: normalizedTargetRoom,
-                });
-                roomManager.voiceService?.handlePeerLeft(targetPeerId, () => roomManager._emitVoiceState?.());
-              }
-            }
-
-            // Broadcast member-leave to remaining room peers so they immediately drop the evicted user
-            try {
-              roomManager.p2pService._broadcast(
-                "member-leave",
-                { roomCode: normalizedTargetRoom, userId: penalizedId },
-                normalizedTargetRoom
-              );
-            } catch (_) {}
-
-            // Even if peer wasn't actively connected, notify local UI if viewing this room
-            if (matchingPeers.length === 0 && isViewingTargetRoom) {
-              roomManager._callbacks?.onPeerLeft?.({
-                id: penalizedId,
-                peerId: penalizedId,
-                roomCode: normalizedTargetRoom,
-              });
-            }
-          }
-        }
-      }
-
-      let updatedAdminKeys = { ...(latestMetaSnapshot?.adminPublicKeys || {}) };
-      if (data.userRoles || data.roles) {
-        try {
-          const peersMap = roomManager?.p2pService?.peers;
-          const peerTrustService = require("./peerTrustService.cjs");
-          const userDataDir = app?.getPath?.("userData");
-          const targetRolesList = Array.isArray(updated.roles) ? updated.roles : [];
-          const targetUserRoles = updated.userRoles || {};
-          const nextAdmins = {};
-          for (const [uId, rList] of Object.entries(targetUserRoles)) {
-            const arr = Array.isArray(rList) ? rList : [rList];
-            const hasAdmin = arr.some((rid) => targetRolesList.find((r) => r.id === rid)?.permissions?.admin === true);
-            if (!hasAdmin) continue;
-            if (updatedAdminKeys[uId]) {
-              nextAdmins[uId] = updatedAdminKeys[uId];
-              continue;
-            }
-            let foundKey = null;
-            if (peersMap) {
-              for (const [pId, pObj] of peersMap.entries()) {
-                if (pObj.userId === uId) { foundKey = pId; break; }
-              }
-            }
-            if (!foundKey && userDataDir) {
-              const info = peerTrustService.getPeerVerification(userDataDir, { userId: uId });
-              if (info?.peerPublicKey) foundKey = info.peerPublicKey;
-            }
-            if (foundKey) nextAdmins[uId] = String(foundKey).toLowerCase();
-          }
-          updatedAdminKeys = nextAdmins;
-        } catch {}
-      }
-
-      const metaPayload = {
-        name: updated.name,
-        icon: updated.icon,
-        banner: updated.banner ?? null,
-        channels: updated.channels,
-        roles: updated.roles || [],
-        userRoles: updated.userRoles || {},
-        adminPublicKeys: updatedAdminKeys,
-        enforceV2Encryption: Boolean(updated.enforceV2Encryption),
-        plugins: updated.plugins || [],
-        iceServers: updated.iceServers || [],
-        bannedUsers: updated.bannedUsers || [],
-        kickedUsers: updated.kickedUsers || {},
-        disableFlameSystem: updated.disableFlameSystem || false,
-        groupByRoles: updated.groupByRoles || false,
-        allowExecutableFiles: updated.allowExecutableFiles || false,
-        directConnectionEnabled: updated.directConnectionEnabled || false,
-        directIP: updated.directIP || "",
-        directPort: updated.directPort || 7777,
-        auditLog: mergedAuditLog,
-        discoverConfig: updated.discoverConfig || null,
-        defaultRoleSettings: updated.defaultRoleSettings ?? { enabled: false, roleId: null },
-        welcomeSettings: updated.welcomeSettings ?? { enabled: false, channelId: null, template: "¡Bienvenido {user} a {server}! 🎉" },
-        afkSettings: updated.afkSettings ?? { channelId: null, timeout: 300 },
-        ...(cleanedSavedMembers ? { savedMembers: cleanedSavedMembers } : {}),
-      };
-
-      if (roomManager) {
-        const normalizedTargetRoom = String(targetServerRoomCode || "").trim().toUpperCase();
-        if (roomManager.roomCode === normalizedTargetRoom) {
-          roomManager._moderationCache = {
-            bannedUsers: metaPayload.bannedUsers,
-            kickedUsers: metaPayload.kickedUsers,
-          };
-        }
-        const roomEntry = roomManager.rooms?.get(normalizedTargetRoom);
-        if (roomEntry) {
-          roomEntry.moderationCache = {
-            bannedUsers: metaPayload.bannedUsers,
-            kickedUsers: metaPayload.kickedUsers,
-          };
-        }
-      }
-
-      if (roomManager?.publishServerMeta) {
-        try {
-          latestMetaSnapshot = await roomManager.publishServerMeta(metaPayload, targetServerRoomCode);
-        } catch (err) {
-          console.warn("[ServerService] publishServerMeta fallback to metaStore.bump:", err.message);
-          latestMetaSnapshot = await metaStore.bump(targetServerRoomCode, metaPayload, roomManager?.profile?.id || "local").catch(() => latestMetaSnapshot);
-        }
-      } else {
-        latestMetaSnapshot = await metaStore.bump(targetServerRoomCode, metaPayload, "local").catch(() => latestMetaSnapshot);
-      }
-
-      // Automatic room encryption key rotation when one or more users are banned
-      if (newlyBannedIds.length > 0 && roomManager?.rotateRoomKey) {
-        try {
-          await roomManager.rotateRoomKey(String(targetServerRoomCode).trim().toUpperCase(), {
-            reason: "user_banned",
-            actorId: roomManager.profile?.id || null,
-          });
-          latestMetaSnapshot = await metaStore.load(targetServerRoomCode).catch(() => latestMetaSnapshot);
-        } catch (rotErr) {
-          console.warn("[ServerService] Auto key rotation after ban skipped:", rotErr.message);
-        }
-      }
-
-      const freshServer = (await store.get(serverId)) || updated;
-
-      try {
-        const discoverService = require("./discoverService.cjs");
-        if (before?.discoverConfig?.enabled && !updated?.discoverConfig?.enabled && targetServerRoomCode) {
-          await discoverService.unannounceServer(targetServerRoomCode, {
-            ownerPublicKey:
-              updated?.ownerPublicKey ||
-              latestMetaSnapshot?.ownerPublicKey ||
-              before?.ownerPublicKey ||
-              null,
-            allowUnsignedFallback: true,
-          }).catch(() => {});
-        }
-        discoverService.syncAndAnnounceLocalServers().catch(() => {});
-      } catch (_) {}
-
-      return {
-        ...freshServer,
-        savedMembers: cleanedSavedMembers || latestMetaSnapshot?.savedMembers || {},
-        auditLog: mergedAuditLog,
-      };
-    }
+    let mergedAuditLog = auditLogs;
     try {
-      const discoverService = require("./discoverService.cjs");
-      if (before?.discoverConfig?.enabled && !updated?.discoverConfig?.enabled && targetServerRoomCode) {
-        await discoverService.unannounceServer(targetServerRoomCode, {
-          ownerPublicKey:
-            updated?.ownerPublicKey ||
-            preloadedMeta?.ownerPublicKey ||
-            before?.ownerPublicKey ||
-            null,
-          allowUnsignedFallback: true,
-        }).catch(() => {});
+      const meta = preloadedMeta || (await metaStore.load(targetServerRoomCode, true));
+      const existingLog = Array.isArray(meta.auditLog) ? meta.auditLog : [];
+      const logMap = new Map();
+      for (const entry of [...existingLog, ...auditLogs]) {
+        if (entry && entry.id) logMap.set(entry.id, entry);
       }
-      discoverService.syncAndAnnounceLocalServers().catch(() => {});
-    } catch (_) {}
-    return { ...updated, auditLog: mergedAuditLog };
+      mergedAuditLog = Array.from(logMap.values())
+        .sort((a, b) => b.timestamp - a.timestamp)
+        .slice(0, 100);
+    } catch {}
+
+    const newlyPenalizedIds = new Set();
+    const newlyBannedIds = [];
+    if (Array.isArray(data.bannedUsers)) {
+      const beforeBannedSet = new Set(Array.isArray(before?.bannedUsers) ? before.bannedUsers : []);
+      for (const id of data.bannedUsers) {
+        if (!beforeBannedSet.has(id)) {
+          newlyPenalizedIds.add(id);
+          newlyBannedIds.push(id);
+        }
+      }
+    }
+    if (data.kickedUsers) {
+      const beforeKicked = before?.kickedUsers || {};
+      for (const [id, kickTime] of Object.entries(data.kickedUsers)) {
+        if (!beforeKicked[id] || beforeKicked[id] !== kickTime) newlyPenalizedIds.add(id);
+      }
+    }
+
+    let cleanedSavedMembers = null;
+    let latestMetaSnapshot = preloadedMeta;
+    if (!latestMetaSnapshot) {
+      try {
+        latestMetaSnapshot = await metaStore.load(targetServerRoomCode);
+      } catch (_) {}
+    }
+
+    if (newlyPenalizedIds.size > 0) {
+      try {
+        for (const id of newlyPenalizedIds) {
+          latestMetaSnapshot = await metaStore.removeSavedMember(targetServerRoomCode, id);
+        }
+        if (latestMetaSnapshot?.savedMembers) cleanedSavedMembers = { ...latestMetaSnapshot.savedMembers };
+      } catch (_) {}
+      this._evictPenalizedMembers(newlyPenalizedIds, updated, targetServerRoomCode, roomManager);
+    }
+
+    const updatedAdminKeys = (data.userRoles || data.roles)
+      ? this._resolveAdminPublicKeys(updated, latestMetaSnapshot, roomManager)
+      : { ...(latestMetaSnapshot?.adminPublicKeys || {}) };
+
+    const metaPayload = {
+      name: updated.name,
+      icon: updated.icon,
+      banner: updated.banner ?? null,
+      channels: updated.channels,
+      roles: updated.roles || [],
+      userRoles: updated.userRoles || {},
+      adminPublicKeys: updatedAdminKeys,
+      enforceV2Encryption: Boolean(updated.enforceV2Encryption),
+      plugins: updated.plugins || [],
+      iceServers: updated.iceServers || [],
+      bannedUsers: updated.bannedUsers || [],
+      kickedUsers: updated.kickedUsers || {},
+      disableFlameSystem: updated.disableFlameSystem || false,
+      groupByRoles: updated.groupByRoles || false,
+      allowExecutableFiles: updated.allowExecutableFiles || false,
+      directConnectionEnabled: updated.directConnectionEnabled || false,
+      directIP: updated.directIP || "",
+      directPort: updated.directPort || 7777,
+      auditLog: mergedAuditLog,
+      discoverConfig: updated.discoverConfig || null,
+      defaultRoleSettings: updated.defaultRoleSettings ?? { enabled: false, roleId: null },
+      welcomeSettings: updated.welcomeSettings ?? { enabled: false, channelId: null, template: "¡Bienvenido {user} a {server}! 🎉" },
+      afkSettings: updated.afkSettings ?? { channelId: null, timeout: 300 },
+      automodSettings: updated.automodSettings ?? null,
+      ...(cleanedSavedMembers ? { savedMembers: cleanedSavedMembers } : {}),
+    };
+
+    if (roomManager) {
+      const normalizedTargetRoom = String(targetServerRoomCode).trim().toUpperCase();
+      if (roomManager.roomCode === normalizedTargetRoom) {
+        roomManager._moderationCache = { bannedUsers: metaPayload.bannedUsers, kickedUsers: metaPayload.kickedUsers };
+      }
+      const roomEntry = roomManager.rooms?.get(normalizedTargetRoom);
+      if (roomEntry) {
+        roomEntry.moderationCache = { bannedUsers: metaPayload.bannedUsers, kickedUsers: metaPayload.kickedUsers };
+      }
+    }
+
+    if (roomManager?.publishServerMeta) {
+      try {
+        latestMetaSnapshot = await roomManager.publishServerMeta(metaPayload, targetServerRoomCode);
+      } catch (err) {
+        console.warn("[ServerService] publishServerMeta fallback to metaStore.bump:", err.message);
+        latestMetaSnapshot = await metaStore.bump(targetServerRoomCode, metaPayload, roomManager?.profile?.id || "local").catch(() => latestMetaSnapshot);
+      }
+    } else {
+      latestMetaSnapshot = await metaStore.bump(targetServerRoomCode, metaPayload, "local").catch(() => latestMetaSnapshot);
+    }
+
+    if (newlyBannedIds.length > 0 && roomManager?.rotateRoomKey) {
+      try {
+        await roomManager.rotateRoomKey(String(targetServerRoomCode).trim().toUpperCase(), {
+          reason: "user_banned",
+          actorId: roomManager.profile?.id || null,
+        });
+        latestMetaSnapshot = await metaStore.load(targetServerRoomCode).catch(() => latestMetaSnapshot);
+      } catch (rotErr) {
+        console.warn("[ServerService] Auto key rotation after ban skipped:", rotErr.message);
+      }
+    }
+
+    const freshServer = (await store.get(serverId)) || updated;
+    await this._syncDiscoverAfterUpdate(before, updated, latestMetaSnapshot, targetServerRoomCode);
+
+    return {
+      ...freshServer,
+      savedMembers: cleanedSavedMembers || latestMetaSnapshot?.savedMembers || {},
+      auditLog: mergedAuditLog,
+    };
   }
 
   async setChannel(serverId, channelId) {

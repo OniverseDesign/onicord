@@ -538,7 +538,7 @@ function renderTextWithLinks(text, keyPrefix) {
             onClick={(e) => {
               e.preventDefault();
               e.stopPropagation();
-              window.electronAPI?.openExternal?.(href);
+              window.electronAPI?.openExternalLink?.(href);
             }}
             className="underline text-onicord-accent hover:opacity-80 cursor-pointer pointer-events-auto"
           >

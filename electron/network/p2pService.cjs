@@ -231,6 +231,10 @@ const RATE_TYPE_CATEGORY = {
   "file-block-res": "file",
   "whiteboard-event": "draw",
   "sketch-draw": "draw",
+  "voice-follow-request": "general",
+  "voice-follow-accept": "general",
+  "voice-follow-reject": "general",
+  "voice-follow-leave": "general",
 };
 
 class P2PService {

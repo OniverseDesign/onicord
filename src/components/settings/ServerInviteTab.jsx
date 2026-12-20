@@ -11,7 +11,7 @@ import {
   formatInviteToken,
   formatManagedInviteToken,
 } from "../../lib/inviteUtils";
-import { useStreamerMode } from "../../context/StreamerModeContext";
+import { useStreamerModeStore } from "../../stores/useStreamerModeStore";
 
 const INVITE_DURATIONS = [
   { key: "30m", shortKey: "serverSettings.invites.duration30mShort", shortFallback: "30m", fullKey: "serverSettings.invites.duration30m", fullFallback: "30 min" },
@@ -43,7 +43,7 @@ export default function ServerInviteTab({
   onServerUpdated,
 }) {
   const { t } = useTranslation();
-  const { isStreamerMode } = useStreamerMode();
+  const isStreamerMode = useStreamerModeStore((s) => s.isStreamerMode);
   const [revealedInStream, setRevealedInStream] = useState(false);
   const [shareFormat, setShareFormat] = useState("web");
   const [copiedValue, setCopiedValue] = useState(false);

@@ -7,7 +7,7 @@ import NetworkPopover from "../ui/NetworkPopover";
 import ContextMenu from "../ui/ContextMenu";
 import Tooltip from "../ui/Tooltip";
 import MaterialIcon from "../icons/MaterialIcon";
-import { useStreamerMode } from "../../context/StreamerModeContext";
+import { useStreamerModeStore } from "../../stores/useStreamerModeStore";
 import { notificationManager } from "../../lib/notificationManager";
 import {
   WebcamStreamCompositor,
@@ -45,7 +45,8 @@ export default function UserPanel({
   canShareVideo = true,
 }) {
   const { t, i18n } = useTranslation();
-  const { isStreamerMode, detectedApp } = useStreamerMode();
+  const isStreamerMode = useStreamerModeStore((s) => s.isStreamerMode);
+  const detectedApp = useStreamerModeStore((s) => s.detectedApp);
   const [targetRect, setTargetRect] = useState(null);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [contextMenu, setContextMenu] = useState(null);

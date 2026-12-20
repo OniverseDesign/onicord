@@ -17,10 +17,6 @@ function registerProfileStorageHandlers() {
     return saved;
   });
 
-  ipcMain.handle("profile:load", async () => {
-    return profileService.loadProfile();
-  });
-
   ipcMain.handle("profile:get", async () => {
     return profileService.getProfile();
   });
@@ -112,14 +108,6 @@ function registerProfileStorageHandlers() {
     } catch {
       return false;
     }
-  });
-
-  ipcMain.handle("storage:fetchUploadedLocalPath", async (_event, roomCode, fileId) => {
-    return cacheService.getFilePath(roomCode, fileId);
-  });
-
-  ipcMain.handle("storage:fetchMediaLocalPath", async (_event, fileId) => {
-    return cacheService.getFilePath(null, fileId);
   });
 
   ipcMain.handle("storage:getAudioCover", async (_event, filePath) => {
@@ -330,27 +318,6 @@ function registerProfileStorageHandlers() {
       return { success: true };
     } catch (err) {
       return { success: false, error: err.message };
-    }
-  });
-
-  ipcMain.handle("clipboard:writeText", async (_event, text) => {
-    try {
-      const { clipboard } = require("electron");
-      clipboard.writeText(String(text || ""));
-      return { success: true };
-    } catch (err) {
-      console.error("[Clipboard IPC] Error writing text:", err);
-      return { success: false, error: err.message };
-    }
-  });
-
-  ipcMain.handle("clipboard:readText", async () => {
-    try {
-      const { clipboard } = require("electron");
-      return clipboard.readText();
-    } catch (err) {
-      console.error("[Clipboard IPC] Error reading text:", err);
-      return "";
     }
   });
 

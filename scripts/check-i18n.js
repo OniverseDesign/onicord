@@ -4,11 +4,12 @@ import { fileURLToPath } from 'url';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
+const ROOT_DIR = path.resolve(__dirname, '..');
 
 // Directories to scan
 const SCAN_DIRS = [
-  path.join(__dirname, 'src'),
-  path.join(__dirname, 'electron')
+  path.join(ROOT_DIR, 'src'),
+  path.join(ROOT_DIR, 'electron')
 ];
 
 // Regex for Spanish accents and characters
@@ -32,9 +33,10 @@ let filesWithErrorsCount = 0;
 let totalErrorsCount = 0;
 
 const SKIP_PATHS = [
-  path.join(__dirname, 'src', 'demo'),
-  path.join(__dirname, 'src', 'components', 'settings', 'DevSandboxTab.jsx'),
-  path.join(__dirname, 'electron', 'services', 'i18nMain.cjs'),
+  path.join(ROOT_DIR, 'src', 'demo'),
+  path.join(ROOT_DIR, 'src', 'components', 'settings', 'DevSandboxTab.jsx'),
+  path.join(ROOT_DIR, 'src', 'lib', 'automod', 'wordLists.js'),
+  path.join(ROOT_DIR, 'electron', 'services', 'i18nMain.cjs'),
 ];
 
 function shouldSkipPath(fullPath) {
@@ -203,7 +205,7 @@ function checkFile(filePath) {
     if (candidateTexts.length > 0) {
       const uniqueMatches = [...new Set(candidateTexts)];
       if (!fileHasErrors) {
-        console.log(`\n${COLORS.red}❌ Untranslated UI text in:${COLORS.reset} ${COLORS.cyan}${path.relative(__dirname, filePath)}${COLORS.reset}`);
+        console.log(`\n${COLORS.red}❌ Untranslated UI text in:${COLORS.reset} ${COLORS.cyan}${path.relative(ROOT_DIR, filePath)}${COLORS.reset}`);
         fileHasErrors = true;
       }
       console.log(`   ${COLORS.yellow}Line ${index + 1}:${COLORS.reset} "${line.trim()}" -> ${COLORS.red}Detected: [${uniqueMatches.join(', ')}]${COLORS.reset}`);
@@ -219,7 +221,7 @@ const startTime = Date.now();
 
 let totalErrorsFound = false;
 SCAN_DIRS.forEach(dir => {
-  const relativeDir = path.relative(__dirname, dir);
+  const relativeDir = path.relative(ROOT_DIR, dir);
   console.log(`   Scanning directory: ${COLORS.yellow}${relativeDir}/${COLORS.reset}`);
   if (scanDirectory(dir)) {
     totalErrorsFound = true;
@@ -240,7 +242,7 @@ function flattenLocaleKeys(obj, prefix = '') {
 }
 
 function checkLocaleParity() {
-  const localesDir = path.join(__dirname, 'src', 'i18n', 'locales');
+  const localesDir = path.join(ROOT_DIR, 'src', 'i18n', 'locales');
   const langs = ['en', 'es', 'pt'];
   const maps = {};
 

@@ -11,6 +11,7 @@ export const useVoiceStore = create((set, get) => ({
   isMuted: false,
   isDeafened: false,
   isScreenSharing: false,
+  followSession: null, // { sessionId, ephemeralChannelId, originChannelId, participants: [], pendingInvitees: [] }
 
   setPeerSpeaking: (peerId, isSpeaking, volume = 0) => {
     if (!peerId) return;
@@ -42,6 +43,14 @@ export const useVoiceStore = create((set, get) => ({
     set((state) => ({ ...state, ...patch }));
   },
 
+  setFollowSession: (followSession) => {
+    set({ followSession });
+  },
+
+  clearFollowSession: () => {
+    set({ followSession: null });
+  },
+
   resetVoice: () => {
     set({
       speakingPeers: {},
@@ -49,6 +58,7 @@ export const useVoiceStore = create((set, get) => ({
       isMuted: false,
       isDeafened: false,
       isScreenSharing: false,
+      followSession: null,
     });
   },
 }));

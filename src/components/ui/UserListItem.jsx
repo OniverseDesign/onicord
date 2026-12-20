@@ -134,6 +134,7 @@ export default function UserListItem({
   isOwner = false,
   serverId = "",
   prioritizeActivity = false,
+  hideAvatar = false,
 }) {
   const { t } = useTranslation();
   const [isRowHovered, setIsRowHovered] = useState(false);
@@ -250,7 +251,12 @@ export default function UserListItem({
       <div className="relative z-10 flex min-w-0 flex-1 items-center gap-[10px]">
         {}
         <div
-          className={`relative flex shrink-0 items-center justify-center ${avatarSize === "sm" ? "h-6 w-6" : "h-8 w-8"}`}
+          data-voice-avatar-slot="true"
+          className={cn(
+            "relative flex shrink-0 items-center justify-center",
+            avatarSize === "sm" ? "h-6 w-6" : "h-8 w-8",
+            hideAvatar && "opacity-0",
+          )}
         >
           {showStatusDot ? (
             <UserAvatarWithStatus

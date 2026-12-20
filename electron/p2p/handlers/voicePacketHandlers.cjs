@@ -37,6 +37,24 @@ async function handleVoicePacket(roomManager, peerId, type, payload) {
     return true;
   }
 
+  if (
+    (type === "voice-follow-request" ||
+      type === "voice-follow-accept" ||
+      type === "voice-follow-reject" ||
+      type === "voice-follow-leave") &&
+    payload
+  ) {
+    const senderPeer = roomManager.p2pService.peers.get(peerId);
+    global.mainWindow?.webContents.send("voice:follow-event", {
+      ...payload,
+      type,
+      fromPeerId: peerId,
+      fromUserId: senderPeer?.userId || payload.fromUserId || null,
+      fromNickname: senderPeer?.nickname || payload.fromNickname || "Usuario",
+    });
+    return true;
+  }
+
   if (type === "voice-move-member" && payload) {
     const { roomCode, targetUserId, targetPeerId, targetChannelId, operatorNickname } = payload;
     const myProfile = roomManager.profile || roomManager.p2pService.profile;
