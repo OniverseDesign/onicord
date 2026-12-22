@@ -4,10 +4,17 @@ import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprot
 
 const BASE_PORTS = [42884, 42885, 42886, 42887, 42888];
 
+function getMethodTimeout(method) {
+  if (method === "request_peer_logs") return 8000;
+  if (method === "get_webrtc_stats" || method === "join_voice_channel") return 3000;
+  return 800;
+}
+
 async function callSinglePort(port, method, params) {
   const url = `http://127.0.0.1:${port}`;
   const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), 800); // Fast timeout for local ports
+  const timeoutMs = getMethodTimeout(method);
+  const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
   
   try {
     const response = await fetch(url, {
@@ -21,12 +28,16 @@ async function callSinglePort(port, method, params) {
 
     if (!response.ok) {
       const errText = await response.text();
-      throw new Error(`Bridge port ${port} returned HTTP ${response.status}: ${errText}`);
+      const err = new Error(`Bridge port ${port} returned HTTP ${response.status}: ${errText}`);
+      err.isBridgeError = true;
+      throw err;
     }
 
     const data = await response.json();
     if (!data.success) {
-      throw new Error(data.error || "Bridge request failed.");
+      const err = new Error(data.error || "Bridge request failed.");
+      err.isBridgeError = true;
+      throw err;
     }
     return data;
   } catch (err) {
@@ -43,17 +54,24 @@ async function callBridge(method, params = {}) {
 
   // Scan all active ports (42884..42888)
   const activeResults = [];
+  const bridgeErrors = [];
 
   for (const port of BASE_PORTS) {
     try {
       const res = await callSinglePort(port, method, params);
       activeResults.push(res);
     } catch (e) {
+      if (e?.isBridgeError) {
+        bridgeErrors.push(e);
+      }
       // Instance not listening on this port
     }
   }
 
   if (activeResults.length === 0) {
+    if (bridgeErrors.length > 0) {
+      throw bridgeErrors[0];
+    }
     throw new Error(
       "Ninguna instancia de Onicord está escuchando en los puertos 42884..42888. ¡Asegúrate de iniciar Onicord con 'npm run start'!"
     );

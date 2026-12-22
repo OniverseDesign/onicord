@@ -9,6 +9,7 @@ import Tooltip from "../ui/Tooltip";
 import MaterialIcon from "../icons/MaterialIcon";
 import { useStreamerModeStore } from "../../stores/useStreamerModeStore";
 import { notificationManager } from "../../lib/notificationManager";
+import { useAudioDevices } from "../../hooks/useAudioDevices";
 import {
   WebcamStreamCompositor,
   DESKTOP_AUDIO_CONSTRAINTS,
@@ -40,7 +41,9 @@ export default function UserPanel({
   managerRef = null,
   micHardwareError = false,
   micErrorMessage = null,
+  voiceConnectionState = "connected",
   onRetryMicrophone = null,
+  onReconnectVoice = null,
   onProfileChange,
   canShareVideo = true,
 }) {
@@ -48,9 +51,13 @@ export default function UserPanel({
   const isStreamerMode = useStreamerModeStore((s) => s.isStreamerMode);
   const detectedApp = useStreamerModeStore((s) => s.detectedApp);
   const [targetRect, setTargetRect] = useState(null);
+  const [isNetworkPinned, setIsNetworkPinned] = useState(false);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [contextMenu, setContextMenu] = useState(null);
+  const [deviceMenu, setDeviceMenu] = useState(null); // { type: 'input' | 'output', x, y }
+  const [isNetworkDegraded, setIsNetworkDegraded] = useState(false);
   const [voiceButtons, setVoiceButtons] = useState([]);
+  const { inputs, outputs } = useAudioDevices(Boolean(deviceMenu));
 
   useEffect(() => {
     let isMounted = true;
@@ -117,10 +124,34 @@ export default function UserPanel({
   }, []);
 
   useEffect(() => {
-    if (!inVoice && isModalOpen) {
-      setIsModalOpen(false);
+    if (!inVoice) {
+      if (isModalOpen) setIsModalOpen(false);
+      setIsNetworkPinned(false);
+      setTargetRect(null);
+      setIsNetworkDegraded(false);
     }
   }, [inVoice, isModalOpen]);
+
+  useEffect(() => {
+    if (!inVoice) return undefined;
+    const manager = managerRef?.current;
+    if (!manager?.subscribePeerStats) return undefined;
+    const evaluateStats = (snapshot) => {
+      let degraded = false;
+      for (const s of Object.values(snapshot || {})) {
+        if (
+          (typeof s?.ping === "number" && s.ping >= 180) ||
+          (typeof s?.packetLoss === "number" && s.packetLoss >= 5)
+        ) {
+          degraded = true;
+          break;
+        }
+      }
+      setIsNetworkDegraded(degraded);
+    };
+    evaluateStats(manager.getLivePeerStats?.());
+    return manager.subscribePeerStats(evaluateStats);
+  }, [inVoice, managerRef, voiceConnectionState]);
 
   useEffect(() => {
     if (!canShareVideo && isModalOpen) {
@@ -154,11 +185,54 @@ export default function UserPanel({
   };
 
   const handleMouseEnter = (e) => {
+    if (isNetworkPinned) return;
     setTargetRect(e.currentTarget.getBoundingClientRect());
   };
 
   const handleMouseLeave = () => {
+    if (isNetworkPinned) return;
     setTargetRect(null);
+  };
+
+  const handleToggleNetworkPopover = (e) => {
+    e.stopPropagation();
+    if (isNetworkPinned) {
+      setIsNetworkPinned(false);
+      setTargetRect(null);
+    } else {
+      setTargetRect(e.currentTarget.getBoundingClientRect());
+      setIsNetworkPinned(true);
+    }
+  };
+
+  const handleSwitchAudioDevice = async (type, device) => {
+    setDeviceMenu(null);
+    const updates =
+      type === "input"
+        ? { inputDeviceId: device.deviceId || "", inputDeviceLabel: device.label || "" }
+        : { outputDeviceId: device.deviceId || "", outputDeviceLabel: device.label || "" };
+    const nextProfile = {
+      ...profile,
+      audio: {
+        ...(profile?.audio || {}),
+        ...updates,
+      },
+    };
+    if (window.electronAPI?.saveProfile) {
+      try {
+        const saved = await window.electronAPI.saveProfile(nextProfile);
+        onProfileChange?.(saved);
+      } catch (err) {
+        console.error("[UserPanel] Error cambiando dispositivo de audio:", err);
+      }
+    }
+    managerRef?.current?.applyDeviceSettings?.(updates);
+  };
+
+  const handleDeviceContextMenu = (e, type) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setDeviceMenu({ type, x: e.clientX, y: e.clientY });
   };
 
   const handleSelectSource = async (source, resolution, streamOptions = {}) => {
@@ -327,7 +401,9 @@ export default function UserPanel({
         : (profile?.status || "online");
 
   let subtitleText = null;
-  if (customStatus) {
+  if (!connected) {
+    subtitleText = t("userPanel.offline");
+  } else if (customStatus) {
     subtitleText = customStatus;
   } else if (inVoice && deafened) {
     subtitleText = t("userPanel.deafened");
@@ -446,16 +522,39 @@ export default function UserPanel({
         </div>
 
         {/* Mute toggle button */}
-        <Tooltip content={muted ? t("userPanel.unmute") : t("userPanel.mute")} side="top">
+        <Tooltip
+          content={
+            micHardwareError
+              ? `${micErrorMessage || t("voice.listenOnlyNotice")} · ${t("userPanel.micRetryHint")}`
+              : muted
+                ? t("userPanel.unmute")
+                : t("userPanel.mute")
+          }
+          side="top"
+        >
           <button
             type="button"
             onClick={(e) => {
               e.stopPropagation();
+              if (micHardwareError && onRetryMicrophone) {
+                onRetryMicrophone();
+                return;
+              }
               onToggleMute?.();
             }}
-            className={`onicord-icon-btn shrink-0 ${muted ? "onicord-icon-btn-active text-onicord-danger" : ""}`}
+            onContextMenu={(e) => handleDeviceContextMenu(e, "input")}
+            className={`onicord-icon-btn relative shrink-0 ${
+              micHardwareError
+                ? "text-onicord-warning"
+                : muted
+                  ? "onicord-icon-btn-active text-onicord-danger"
+                  : ""
+            }`}
           >
             {muted ? <MaterialIcon name="mic_off" size="lg" /> : <MaterialIcon name="mic" size="lg" />}
+            {micHardwareError && (
+              <span className="absolute -top-0.5 -right-0.5 flex h-2.5 w-2.5 items-center justify-center rounded-full bg-onicord-warning-vivid ring-2 ring-onicord-base" />
+            )}
           </button>
         </Tooltip>
 
@@ -467,6 +566,7 @@ export default function UserPanel({
               e.stopPropagation();
               onToggleDeafen?.();
             }}
+            onContextMenu={(e) => handleDeviceContextMenu(e, "output")}
             className={`onicord-icon-btn shrink-0 ${deafened ? "onicord-icon-btn-active text-onicord-danger" : ""}`}
           >
             {deafened ? <MaterialIcon name="headset_off" size="lg" /> : <MaterialIcon name="headset_mic" size="lg" />}
@@ -498,6 +598,74 @@ export default function UserPanel({
     );
   };
 
+  const isVoiceConnecting = inVoice && voiceConnectionState === "connecting";
+  const isVoiceReconnecting = inVoice && voiceConnectionState === "reconnecting";
+  const isVoicePending = isVoiceConnecting || isVoiceReconnecting;
+  const voiceBadgeClass = isVoicePending
+    ? "onicord-btn-warning"
+    : isNetworkDegraded
+      ? "onicord-btn-danger-icon"
+      : "onicord-btn-success";
+  const voiceTitleText = isVoiceConnecting
+    ? t("userPanel.voiceConnecting")
+    : isVoiceReconnecting
+      ? t("userPanel.voiceReconnecting")
+      : voiceServerName || t("userPanel.voiceConnected");
+
+  const activeDeviceId =
+    deviceMenu?.type === "input"
+      ? profile?.audio?.inputDeviceId || ""
+      : profile?.audio?.outputDeviceId || "";
+  const availableDevices = deviceMenu?.type === "input" ? inputs : outputs;
+  const deviceMenuItems = deviceMenu
+    ? [
+        ...availableDevices.map((d) => {
+          const isSelected =
+            activeDeviceId === d.deviceId ||
+            (!activeDeviceId && d.deviceId === "default");
+          return {
+            label: d.label || t("userPanel.defaultDevice"),
+            icon: (
+              <MaterialIcon
+                name={isSelected ? "check" : deviceMenu.type === "input" ? "mic" : "volume_up"}
+                size="sm"
+                className={isSelected ? "text-onicord-accent" : "text-onicord-muted"}
+              />
+            ),
+            onClick: () => handleSwitchAudioDevice(deviceMenu.type, d),
+          };
+        }),
+        "SEPARATOR",
+        ...(deviceMenu.type === "input" && micHardwareError
+          ? [
+              {
+                label:
+                  managerRef?.current?.micErrorName === "NotAllowedError" ||
+                  managerRef?.current?.micErrorName === "PermissionDeniedError"
+                    ? t("userPanel.openMicPrivacySettings")
+                    : t("userPanel.openSystemSoundSettings"),
+                icon: <MaterialIcon name="open_in_new" size="sm" className="text-onicord-warning" />,
+                onClick: () => {
+                  const isPerm =
+                    managerRef?.current?.micErrorName === "NotAllowedError" ||
+                    managerRef?.current?.micErrorName === "PermissionDeniedError";
+                  setDeviceMenu(null);
+                  window.electronAPI?.openOsAudioSettings?.(isPerm ? "privacy-mic" : "sound");
+                },
+              },
+            ]
+          : []),
+        {
+          label: t("network.audioSettings"),
+          icon: <MaterialIcon name="tune" size="sm" className="text-onicord-muted" />,
+          onClick: () => {
+            setDeviceMenu(null);
+            onOpenAppSettings?.("audio");
+          },
+        },
+      ]
+    : [];
+
   return (
     <div className="w-full shrink-0 bg-onicord-base rounded-onicord-outer-p4 p-2 border border-onicord-island box-border flex flex-col overflow-hidden select-none">
       <div
@@ -508,16 +676,23 @@ export default function UserPanel({
         }`}
       >
         <div className="onicord-user-panel-profile-btn">
-          <div
+          <button
+            type="button"
             onMouseEnter={handleMouseEnter}
             onMouseLeave={handleMouseLeave}
-            className="onicord-btn-success cursor-help"
+            onClick={handleToggleNetworkPopover}
+            aria-label={t("network.title")}
+            className={`${voiceBadgeClass} cursor-pointer`}
           >
-            <MaterialIcon name="podcasts" size="xl" />
-          </div>
+            <MaterialIcon name="podcasts" size="xl" className={isVoicePending ? "animate-pulse" : ""} />
+          </button>
           <div className="min-w-0 flex-1">
-            <p className="truncate text-sm font-medium text-onicord-success">
-              {voiceServerName || t("userPanel.voiceConnected")}
+            <p
+              className={`truncate text-sm font-medium transition-colors duration-fast ${
+                isVoicePending ? "text-onicord-warning" : "text-onicord-success"
+              }`}
+            >
+              {voiceTitleText}
             </p>
             <p className="truncate text-xs font-medium text-onicord-muted">
               {voiceChannelName}
@@ -570,6 +745,27 @@ export default function UserPanel({
           voiceMembers={voiceMembers}
           managerRef={managerRef}
           alwaysRelay={Boolean(profile?.general?.alwaysRelayVoice)}
+          interactive={isNetworkPinned}
+          onClose={() => {
+            setIsNetworkPinned(false);
+            setTargetRect(null);
+          }}
+          onReconnectVoice={onReconnectVoice}
+          onOpenAudioSettings={() => onOpenAppSettings?.("audio")}
+        />
+      )}
+      {deviceMenu && (
+        <ContextMenu
+          x={deviceMenu.x}
+          y={deviceMenu.y}
+          openUpward
+          title={
+            deviceMenu.type === "input"
+              ? t("userPanel.inputDeviceTitle")
+              : t("userPanel.outputDeviceTitle")
+          }
+          onClose={() => setDeviceMenu(null)}
+          items={deviceMenuItems}
         />
       )}
       {contextMenu && (

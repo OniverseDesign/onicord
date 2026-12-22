@@ -302,7 +302,7 @@ export default function MusicIsland({ musicState }) {
               }}
               className="w-full h-1 bg-onicord-tint/10 rounded-full appearance-none accent-onicord-accent cursor-pointer"
               style={{
-                background: `linear-gradient(to right, #ffffff ${volume * 100}%, rgba(255, 255, 255, 0.1) ${volume * 100}%)`,
+                background: `linear-gradient(to right, rgb(var(--onicord-on-scrim-rgb)) ${volume * 100}%, rgb(var(--onicord-tint-rgb) / 0.1) ${volume * 100}%)`,
               }}
             />
           </div>

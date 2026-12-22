@@ -16,6 +16,7 @@ import {
   MAX_CUSTOM_CSS_BYTES,
 } from "../../lib/customCss";
 import { cn } from "../../lib/cn";
+import { copyTextToClipboard } from "../../lib/clipboard";
 
 const STORAGE_THEME_KEY = "onicord_active_accent";
 const STORAGE_BG_SATURATION_KEY = "onicord_bg_saturation";
@@ -264,12 +265,10 @@ export default function ThemeManagerTab({ profile }) {
   };
 
   const handleCopyToken = async (token) => {
-    try {
-      await navigator.clipboard.writeText(token);
+    const ok = await copyTextToClipboard(token);
+    if (ok) {
       setCopiedToken(token);
       setTimeout(() => setCopiedToken((prev) => (prev === token ? null : prev)), 1400);
-    } catch {
-      // Clipboard may be unavailable
     }
   };
 

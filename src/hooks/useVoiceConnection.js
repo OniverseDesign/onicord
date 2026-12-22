@@ -31,6 +31,7 @@ export function useVoiceConnection(activeVoiceChannelId, profile, serverIceServe
   const [error, setError] = useState(null);
   const [micHardwareError, setMicHardwareError] = useState(false);
   const [micErrorMessage, setMicErrorMessage] = useState(null);
+  const [voiceConnectionState, setVoiceConnectionState] = useState("idle");
   const [sessionReadyKey, setSessionReadyKey] = useState(null);
   const managerRef = useRef(null);
   const managerSessionKeyRef = useRef(null);
@@ -243,6 +244,7 @@ export function useVoiceConnection(activeVoiceChannelId, profile, serverIceServe
       window.voiceManager = null;
       pendingSignalsRef.current = [];
       setSessionReadyKey(null);
+      setVoiceConnectionState("idle");
       if (activeVoiceChannelIdRef.current) {
         onBackendVoiceLeaveRef.current?.();
       }
@@ -392,6 +394,9 @@ export function useVoiceConnection(activeVoiceChannelId, profile, serverIceServe
       sameHostPeers: sameHostPeersRef.current,
       initialMuted: mutedRef.current,
       initialDeafened: deafenedRef.current,
+      onConnectionStatusChange: (status) => {
+        setVoiceConnectionState(status);
+      },
       onDeviceRebound: (updates) => {
         if (profileRef.current && updates && typeof updates === "object") {
           const nextAudio = {
@@ -574,6 +579,7 @@ export function useVoiceConnection(activeVoiceChannelId, profile, serverIceServe
         console.log(
           "[voice] Creando manager por primera vez y encendiendo hardware...",
         );
+        setVoiceConnectionState("connecting");
         manager = createManager(localPeerId, voiceChannelId);
 
         // Apply current topology to the newly created manager!
@@ -584,10 +590,18 @@ export function useVoiceConnection(activeVoiceChannelId, profile, serverIceServe
         if (manager.micHardwareError) {
           setMicHardwareError(true);
           setMicErrorMessage(manager.micErrorMessage);
+          const isPermissionError =
+            manager.micErrorName === "NotAllowedError" ||
+            manager.micErrorName === "PermissionDeniedError";
           notificationManager.showToast(
             t("voice.listenOnlyNotice", "Solo escuchar (Mic ocupado)"),
             manager.micErrorMessage || t("voice.micErrorFallback", "Error en el micrófono"),
-            "warning"
+            "warning",
+            9000,
+            {
+              type: "open_os_audio_settings",
+              section: isPermissionError ? "privacy-mic" : "sound",
+            }
           );
         } else {
           setMicHardwareError(false);
@@ -626,7 +640,10 @@ export function useVoiceConnection(activeVoiceChannelId, profile, serverIceServe
         if (members && members.length > 0) {
           manager.updatePeerIdentities(members);
         }
-        syncPeerConnections(manager, voiceChannelId).catch(console.error);
+        await syncPeerConnections(manager, voiceChannelId).catch(console.error);
+        if (activeTokenRef.current === effectToken && managerRef.current === manager) {
+          setVoiceConnectionState(manager.getVoiceConnectionStatus());
+        }
 
         if (pendingSignalsRef.current.length > 0) {
           const signalsToProcess = [...pendingSignalsRef.current];
@@ -693,9 +710,14 @@ export function useVoiceConnection(activeVoiceChannelId, profile, serverIceServe
 
   useEffect(() => {
     if (managerRef.current && inVoice && voiceChannelId) {
-      syncPeerConnections(managerRef.current, voiceChannelId).catch(
-        console.error,
-      );
+      const activeManager = managerRef.current;
+      syncPeerConnections(activeManager, voiceChannelId)
+        .catch(console.error)
+        .finally(() => {
+          if (managerRef.current === activeManager) {
+            setVoiceConnectionState(activeManager.getVoiceConnectionStatus());
+          }
+        });
     }
   }, [membersSignature, inVoice, voiceChannelId, syncPeerConnections, networkTopology, sfuHostId]);
 
@@ -889,6 +911,7 @@ export function useVoiceConnection(activeVoiceChannelId, profile, serverIceServe
 
     setInVoice(false);
     setVoiceChannelId(null);
+    setVoiceConnectionState("idle");
     useVoiceStore.getState().resetVoice();
     setIsStreaming(false);
     await refreshState();
@@ -907,12 +930,20 @@ export function useVoiceConnection(activeVoiceChannelId, profile, serverIceServe
         );
       } else {
         const errDesc = managerRef.current?.micErrorMessage || t("voice.micRetryFailed", "No se pudo acceder al micrófono aún.");
+        const isPermissionError =
+          managerRef.current?.micErrorName === "NotAllowedError" ||
+          managerRef.current?.micErrorName === "PermissionDeniedError";
         setMicHardwareError(true);
         setMicErrorMessage(errDesc);
         notificationManager.showToast(
           t("voice.listenOnlyNotice", "Solo escuchar (Mic ocupado)"),
           errDesc,
-          "warning"
+          "warning",
+          9000,
+          {
+            type: "open_os_audio_settings",
+            section: isPermissionError ? "privacy-mic" : "sound",
+          }
         );
         return;
       }
@@ -964,8 +995,10 @@ export function useVoiceConnection(activeVoiceChannelId, profile, serverIceServe
       currentSessionKeyRef.current = null;
       isJoiningChannelRef.current = null;
       setSessionReadyKey(null);
+      setVoiceConnectionState("idle");
       return;
     }
+    setVoiceConnectionState("connecting");
     const api = window.electronAPI;
     if (!api) return;
 
@@ -1113,18 +1146,37 @@ export function useVoiceConnection(activeVoiceChannelId, profile, serverIceServe
         );
       } else {
         const errDesc = managerRef.current.micErrorMessage || t("voice.micRetryFailed", "No se pudo acceder al micrófono aún.");
+        const isPermissionError =
+          managerRef.current?.micErrorName === "NotAllowedError" ||
+          managerRef.current?.micErrorName === "PermissionDeniedError";
         setMicHardwareError(true);
         setMicErrorMessage(errDesc);
         notificationManager.showToast(
           t("voice.listenOnlyNotice", "Solo escuchar (Mic ocupado)"),
           errDesc,
-          "warning"
+          "warning",
+          9000,
+          {
+            type: "open_os_audio_settings",
+            section: isPermissionError ? "privacy-mic" : "sound",
+          }
         );
       }
     } catch (err) {
       console.error("[Voice Hardware] Error al reclamar micrófono:", err);
     }
   }, [inVoice, t]);
+
+  const forceVoiceReconnect = useCallback(() => {
+    const manager = managerRef.current;
+    if (!manager || !inVoice) return;
+    console.log("[Voice] Forzando reconexión ICE con todos los pares...");
+    setVoiceConnectionState("reconnecting");
+    manager.forceIceRestart?.();
+    if (voiceChannelId) {
+      syncPeerConnections(manager, voiceChannelId).catch(console.error);
+    }
+  }, [inVoice, voiceChannelId, syncPeerConnections]);
 
   return useMemo(
     () => ({
@@ -1137,6 +1189,7 @@ export function useVoiceConnection(activeVoiceChannelId, profile, serverIceServe
       error,
       micHardwareError,
       micErrorMessage,
+      voiceConnectionState,
       leaveVoice,
       toggleMute,
       toggleDeafen,
@@ -1146,6 +1199,7 @@ export function useVoiceConnection(activeVoiceChannelId, profile, serverIceServe
       setLocalVideoStream,
       setIsStreaming,
       reclaimMicrophoneAccess,
+      forceVoiceReconnect,
       managerRef,
       networkTopology,
       sfuHostId,
@@ -1162,6 +1216,7 @@ export function useVoiceConnection(activeVoiceChannelId, profile, serverIceServe
       error,
       micHardwareError,
       micErrorMessage,
+      voiceConnectionState,
       leaveVoice,
       toggleMute,
       toggleDeafen,
@@ -1171,6 +1226,7 @@ export function useVoiceConnection(activeVoiceChannelId, profile, serverIceServe
       setLocalVideoStream,
       setIsStreaming,
       reclaimMicrophoneAccess,
+      forceVoiceReconnect,
       networkTopology,
       sfuHostId,
       localPeerId,

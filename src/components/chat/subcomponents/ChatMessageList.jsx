@@ -1,4 +1,4 @@
-import React, { useMemo, useCallback, useEffect } from "react";
+import React, { useState, useMemo, useCallback, useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import MaterialIcon from "../../icons/MaterialIcon";
@@ -11,6 +11,7 @@ import { buildPeerLookup, resolveAuthorDisplay } from "../../../lib/profileUtils
 import { useAnimatedMount } from "../../../hooks/useAnimatedMount";
 
 const EMPTY_PARTICIPANTS = [];
+const SKELETON_SHOW_DELAY_MS = 150;
 
 export function isSameDay(ts1, ts2) {
   if (!ts1 || !ts2) return false;
@@ -67,7 +68,18 @@ export default function ChatMessageList({
   searchQuery,
 }) {
   const { t } = useTranslation();
-  const { shouldRender: showSkeleton, isAnimatingOut: isSkeletonFadingOut } = useAnimatedMount(loading, 200);
+  const [delayedLoading, setDelayedLoading] = useState(false);
+
+  useEffect(() => {
+    if (!loading) {
+      setDelayedLoading(false);
+      return;
+    }
+    const timer = setTimeout(() => setDelayedLoading(true), SKELETON_SHOW_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, [loading]);
+
+  const { shouldRender: showSkeleton, isAnimatingOut: isSkeletonFadingOut } = useAnimatedMount(delayedLoading, 200);
 
   const userRoleColorMap = useMemo(() => {
     if (!server?.roles || !server?.userRoles) return new Map();
@@ -348,7 +360,7 @@ export default function ChatMessageList({
                               <span
                                 className={`${
                                   showDivider ? "absolute right-0" : "relative"
-                                } bg-onicord-accent text-onicord-on-accent text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 mr-3 rounded-full leading-none shadow-xs`}
+                                } bg-onicord-accent text-onicord-on-accent text-2xs font-bold uppercase tracking-wider px-2 py-0.5 mr-3 rounded-full leading-none shadow-xs`}
                               >
                                 {t("chat.newMessagesBadge", "NUEVO")}
                               </span>

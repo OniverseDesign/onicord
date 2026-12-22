@@ -128,6 +128,10 @@ export default function ToastContainer() {
           }
           break;
 
+        case "open_os_audio_settings":
+          window.electronAPI?.openOsAudioSettings?.(toast.action.section || "sound");
+          break;
+
         default:
           console.warn("[ToastContainer] Unknown toast action type:", type);
           break;

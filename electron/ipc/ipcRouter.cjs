@@ -12,6 +12,7 @@ const { registerBackupHandlers } = require("./handlers/backupHandlers.cjs");
 const { registerUpdateOverlayHandlers } = require("./handlers/updateOverlayHandlers.cjs");
 const { registerWebhookHandlers } = require("./handlers/webhookHandlers.cjs");
 const { registerAiCopilotHandlers } = require("./handlers/aiCopilotHandlers.cjs");
+const { registerMobilePairingHandlers } = require("./handlers/mobilePairingHandlers.cjs");
 
 /**
  * Registers all Inter-Process Communication (IPC) invocation handlers and event listeners.
@@ -31,6 +32,7 @@ function registerIPCHandlers() {
   registerUpdateOverlayHandlers();
   registerWebhookHandlers();
   registerAiCopilotHandlers();
+  registerMobilePairingHandlers();
 }
 
 module.exports = { registerIPCHandlers };

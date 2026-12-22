@@ -373,6 +373,10 @@ export function applyDynamicTheme({
     root.style.colorScheme = "dark";
   }
 
+  if (typeof window !== "undefined") {
+    window.electronAPI?.setNativeTheme?.(isLight ? "light" : "dark");
+  }
+
   // Apply adaptive interaction & border tokens
   root.style.setProperty("--onicord-tint-rgb", isLight ? "15 23 42" : "255 255 255");
   root.style.setProperty(

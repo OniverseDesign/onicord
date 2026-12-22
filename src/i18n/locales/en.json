@@ -198,7 +198,16 @@
     "muted": "Muted",
     "inVoiceChannel": "In voice channel",
     "online": "Online",
+    "offline": "Disconnected",
     "voiceConnected": "Voice Connected",
+    "voiceConnecting": "Connecting...",
+    "voiceReconnecting": "Reconnecting...",
+    "micRetryHint": "Click to retry",
+    "inputDeviceTitle": "Input device",
+    "outputDeviceTitle": "Output device",
+    "defaultDevice": "System default",
+    "openSystemSoundSettings": "Open system sound settings",
+    "openMicPrivacySettings": "Open microphone permissions",
     "settingsTitle": "App Settings",
     "shareScreen": "Share screen",
     "unmute": "Unmute mic",
@@ -1265,6 +1274,7 @@
       "stickersAndEmojis": "Stickers & Emojis",
       "cloud": "Backups",
       "backup": "Backups",
+      "mobileApp": "Mobile App",
       "aiCopilot": "Onicord Agent"
     },
     "about": {
@@ -1812,6 +1822,61 @@
       "stunPlaceholder": "stun:stun.l.google.com:19302",
       "turnPlaceholder": "turn:relay.myserver.com:3478"
     },
+    "mobileApp": {
+      "sectionTitle": "P2P Pairing",
+      "pairTitle": "Link Onicord Android (P2P QR)",
+      "pairDesc": "Transfer your profile and servers directly to your phone over encrypted Hyperswarm DHT, with no files or central servers.",
+      "emptyTitle": "Connect your phone directly",
+      "emptyHint": "Generate a temporary QR code valid for 2 minutes to pair your profile and servers over an encrypted channel.",
+      "generateQr": "Generate QR",
+      "generating": "Generating...",
+      "sasLabel": "Verification code (SAS)",
+      "sasHint": "Verify that this code matches the one displayed on your phone before approving.",
+      "statusLabel": "Status",
+      "expiresIn": "Expires in",
+      "copyPayload": "Copy JSON",
+      "copied": "Copied",
+      "regenerate": "Regenerate",
+      "copiedToast": "QR payload copied to clipboard",
+      "pairedToast": "Mobile device linked successfully",
+      "privacyNote": "End-to-end encrypted: a one-time ephemeral key protects your profile and servers during direct P2P transfer.",
+      "comingSoonBadge": "Coming soon",
+      "futureTitle": "Sync options",
+      "futureDesc": "Linked devices list, automatic sync for new servers, and LAN connection priority will live here.",
+      "steps": {
+        "step1Title": "Open Onicord Android",
+        "step1Desc": "Choose link device on the start screen.",
+        "step2Title": "Scan the QR code",
+        "step2Desc": "Point your camera at the QR code on screen.",
+        "step3Title": "Verify the SAS code",
+        "step3Desc": "Confirm that all 6 digits match."
+      },
+      "states": {
+        "idle": "Idle",
+        "waiting": "Starting...",
+        "ready": "Ready to scan",
+        "sas": "Confirm code",
+        "transferring": "Transferring...",
+        "completed": "Linked",
+        "expired": "Expired",
+        "cancelled": "Cancelled",
+        "rejected": "Rejected",
+        "error": "Error"
+      },
+      "messages": {
+        "completedWithCount": "Device linked successfully ({{count}} servers transferred).",
+        "rejected": "Pairing was rejected from your phone.",
+        "expired": "The QR code has expired. Generate a new one to try again."
+      },
+      "upcoming": {
+        "devicesTitle": "Linked devices",
+        "devicesDesc": "View and revoke authorized mobile sessions at any time.",
+        "autoSyncTitle": "Automatic sync",
+        "autoSyncDesc": "Push new servers and profile updates to your linked phones.",
+        "lanPriorityTitle": "LAN connection priority",
+        "lanPriorityDesc": "Prefer the local network for faster pairing and transfers."
+      }
+    },
     "backup": {
       "exportTitle": "Export backup in .onipkg format",
       "exportDesc": "Select which data you want to include. A compressed .onipkg package will be generated that you can safely store or move to another device.",
@@ -2011,7 +2076,9 @@
     "alwaysRelayBadge": "Always Relay",
     "viaSfu": "Via SFU ({{host}})",
     "connectingVoice": "Negotiating WebRTC…",
-    "dataPlane": "P2P"
+    "dataPlane": "P2P",
+    "reconnectVoice": "Reconnect voice",
+    "audioSettings": "Audio settings"
   },
   "inviteModal": {
     "invited": "You've been invited to join",

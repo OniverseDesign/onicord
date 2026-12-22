@@ -106,9 +106,11 @@ export class VoicePeerManager {
     this._remoteVideoStreams = new Map();
     this.micHardwareError = false;
     this.micErrorMessage = null;
+    this.micErrorName = null;
     this._negotiationWatchdogs = new Map();
     this._peerSerialCounters = new Map();
     this._pendingRemoteSignals = new Map();
+    this._hasEverConnectedPeer = false;
 
     // Sub-modules
     this.audioEngine = new VoiceAudioEngine({
@@ -363,6 +365,28 @@ export class VoicePeerManager {
     } catch {}
   }
 
+  _formatMicError(err) {
+    if (err?.name === "NotReadableError") {
+      return "El micrófono está siendo ocupado por otra app (ej. Discord, Zoom) o Windows en modo exclusivo.";
+    }
+    if (err?.name === "NotAllowedError" || err?.name === "PermissionDeniedError") {
+      return "Permiso de micrófono denegado.";
+    }
+    if (err?.name === "NotFoundError" || err?.name === "DevicesNotFoundError") {
+      return "No se encontró ningún micrófono conectado.";
+    }
+    return err?.message || "Could not access microphone";
+  }
+
+  async _releaseMicForReacquire(delayMs = 150) {
+    if (this._rawMicStream) {
+      this._stopRawMicStream();
+      if (delayMs > 0) {
+        await new Promise((resolve) => setTimeout(resolve, delayMs));
+      }
+    }
+  }
+
   _stopRawMicStream() {
     if (this._rawMicStream) {
       try {
@@ -423,14 +447,10 @@ export class VoicePeerManager {
       { ...baseConfig, channelCount: { ideal: 1 }, sampleRate: { ideal: 48000 } },
       { ...baseConfig },
       {
-        echoCancellation: baseConfig.echoCancellation,
         noiseSuppression: baseConfig.noiseSuppression,
         autoGainControl: baseConfig.autoGainControl,
       },
-      {
-        noiseSuppression: baseConfig.noiseSuppression,
-        autoGainControl: baseConfig.autoGainControl,
-      },
+      true,
     ];
 
     let lastErr = null;
@@ -442,6 +462,9 @@ export class VoicePeerManager {
         });
       } catch (err) {
         lastErr = err;
+        if (err?.name === "NotReadableError") {
+          await new Promise((resolve) => setTimeout(resolve, 120));
+        }
       }
     }
 
@@ -473,6 +496,7 @@ export class VoicePeerManager {
     console.log("[voice] Intentando recuperar el hardware del micrófono...");
     try {
       await this._resolveValidDeviceId();
+      await this._releaseMicForReacquire(150);
       const rawStream = await this._acquireRawMicStream(this.audioSettings);
 
       if (rawStream) {
@@ -508,6 +532,7 @@ export class VoicePeerManager {
           await this.replaceAudioTrackInPeers(newAudioTrack);
           this.micHardwareError = false;
           this.micErrorMessage = null;
+          this.micErrorName = null;
           console.log("[voice] Microfono recuperado con exito y aplicado a los peers");
           return true;
         }
@@ -515,7 +540,8 @@ export class VoicePeerManager {
     } catch (err) {
       console.warn("[voice] Reclamo de micrófono fallido:", err.message);
       this.micHardwareError = true;
-      this.micErrorMessage = err.message;
+      this.micErrorMessage = this._formatMicError(err);
+      this.micErrorName = err?.name || null;
     }
     return false;
   }
@@ -526,6 +552,7 @@ export class VoicePeerManager {
     if (options.forceReclaim) {
       this.stopLocalAudioTracks();
       this.localStream = null;
+      await new Promise((resolve) => setTimeout(resolve, 150));
     }
 
     let rawStream = null;
@@ -537,30 +564,28 @@ export class VoicePeerManager {
       rawStream = await this._acquireRawMicStream(this.audioSettings);
       this.micHardwareError = false;
       this.micErrorMessage = null;
+      this.micErrorName = null;
     } catch (err5) {
       console.error("[voice] Fallaron todas las etapas de captura multimedia de hardware:", err5);
 
-      if (!options.isRetryAttempt && err5?.name === "NotReadableError") {
-        await new Promise((resolve) => setTimeout(resolve, 500));
-        return this.startMicrophone({ ...options, isRetryAttempt: true });
+      const retryDelays = [400, 900];
+      const retryCount = options.retryCount || 0;
+      if (err5?.name === "NotReadableError" && retryCount < retryDelays.length) {
+        await new Promise((resolve) => setTimeout(resolve, retryDelays[retryCount]));
+        return this.startMicrophone({ ...options, retryCount: retryCount + 1 });
       }
 
       this.micHardwareError = true;
-      let friendlyMsg = err5?.message || "Could not access microphone";
-      if (err5?.name === "NotReadableError") {
-        friendlyMsg = "El micrófono está siendo ocupado por otra app (ej. Discord, Zoom) o Windows en modo exclusivo.";
-      } else if (err5?.name === "NotAllowedError" || err5?.name === "PermissionDeniedError") {
-        friendlyMsg = "Permiso de micrófono denegado.";
-      } else if (err5?.name === "NotFoundError" || err5?.name === "DevicesNotFoundError") {
-        friendlyMsg = "No se encontró ningún micrófono conectado.";
-      }
+      const friendlyMsg = this._formatMicError(err5);
       this.micErrorMessage = friendlyMsg;
+      this.micErrorName = err5?.name || null;
       this.onError?.(err5);
 
       const silentTrack = this.createSilentAudioTrack();
       if (silentTrack) {
         this.localStream = new MediaStream([silentTrack]);
         this._flushPendingSignals();
+        this._notifyConnectionStatus();
         return this.localStream;
       }
       throw err5;
@@ -583,6 +608,7 @@ export class VoicePeerManager {
 
     this.localStream = processedStream;
     this._flushPendingSignals();
+    this._notifyConnectionStatus();
 
     return this.localStream;
   }
@@ -637,7 +663,18 @@ export class VoicePeerManager {
     if ((inputChanged || hardwareFiltersChanged) && this.localStream) {
       try {
         const oldTrack = this.localStream.getAudioTracks()[0];
-        const rawStream = await this._acquireRawMicStream(this.audioSettings);
+        await this._releaseMicForReacquire(150);
+        let rawStream;
+        try {
+          rawStream = await this._acquireRawMicStream(this.audioSettings);
+        } catch (acquireErr) {
+          if (acquireErr?.name === "NotReadableError") {
+            await new Promise((resolve) => setTimeout(resolve, 500));
+            rawStream = await this._acquireRawMicStream(this.audioSettings);
+          } else {
+            throw acquireErr;
+          }
+        }
 
         this._stopRawMicStream();
         this._rawMicStream = rawStream;
@@ -872,6 +909,7 @@ export class VoicePeerManager {
     );
     peer._pcSerial = serial;
     this.peers.set(remotePeerId, peer);
+    this._notifyConnectionStatus();
 
     if (this._negotiationWatchdogs.has(remotePeerId)) {
       clearTimeout(this._negotiationWatchdogs.get(remotePeerId));
@@ -916,6 +954,8 @@ export class VoicePeerManager {
         this._negotiationWatchdogs.delete(remotePeerId);
       }
       this.reconnectAttempts.delete(remotePeerId);
+      this._hasEverConnectedPeer = true;
+      this._notifyConnectionStatus();
       const amigoConectado = this.peerIdentities[remotePeerId] || {
         nickname: "Usuario",
       };
@@ -1035,15 +1075,21 @@ export class VoicePeerManager {
       this._ensureRemoteAudio(ownerId, track, remoteStream);
     });
 
+    peer.on("connection-state", () => {
+      this._notifyConnectionStatus();
+    });
+
     peer.on("error", (err) => {
       const nickname = this.peerIdentities[remotePeerId]?.nickname || remotePeerId;
       this.onError?.(new Error(`WebRTC connection failed with ${nickname}: ${err.message}`));
       this.disconnectPeer(remotePeerId);
+      this._notifyConnectionStatus();
       this.attemptReconnection(remotePeerId);
     });
 
     peer.on("close", () => {
       this.disconnectPeer(remotePeerId);
+      this._notifyConnectionStatus();
       this.attemptReconnection(remotePeerId);
     });
 
@@ -1191,6 +1237,7 @@ export class VoicePeerManager {
     this._remoteVideoStreams.delete(peerId);
     this.statsMonitor.removePeer(peerId);
     this.audioEngine.disposePeerAudio(peerId);
+    this._notifyConnectionStatus();
   }
 
   getAdaptiveVideoBitrate(isRealStream = true) {
@@ -1386,8 +1433,67 @@ export class VoicePeerManager {
     return this.audioEngine.peerAudio.get(peerId)?.stream || null;
   }
 
+  getVoiceConnectionStatus() {
+    if (!this.localStream) return this._hasEverConnectedPeer ? "reconnecting" : "connecting";
+    const remoteMembers = (this.voiceMembers || []).filter(
+      (m) => m && m.peerId && m.peerId !== this.localPeerId && this._isMemberInCurrentChannel(m),
+    );
+    const pendingState = this._hasEverConnectedPeer ? "reconnecting" : "connecting";
+    if (this.networkTopology === "sfu" && !this.isLocalHost) {
+      if (remoteMembers.length === 0) return "connected";
+      if (!this.sfuHostId) return pendingState;
+      const connected = this.peers.get(this.sfuHostId)?._pc?.connectionState === "connected";
+      if (connected) {
+        this._hasEverConnectedPeer = true;
+        return "connected";
+      }
+      return pendingState;
+    }
+    if (remoteMembers.length === 0) return "connected";
+    const anyConnected = remoteMembers.some(
+      (m) => this.peers.get(m.peerId)?._pc?.connectionState === "connected",
+    );
+    if (anyConnected) {
+      this._hasEverConnectedPeer = true;
+      return "connected";
+    }
+    return pendingState;
+  }
+
+  forceIceRestart() {
+    let restarted = 0;
+    for (const [peerId, peer] of this.peers.entries()) {
+      if (!peer || peer.destroyed || !peer._pc) {
+        this.disconnectPeer(peerId, true);
+        this.attemptReconnection(peerId);
+        restarted++;
+        continue;
+      }
+      const state = peer._pc.connectionState;
+      if (state === "failed" || state === "closed") {
+        this.disconnectPeer(peerId, true);
+        this.attemptReconnection(peerId);
+        restarted++;
+      } else {
+        try {
+          peer._pc.restartIce?.();
+          restarted++;
+        } catch (err) {
+          console.warn(`[voice] restartIce error for ${peerId}:`, err?.message);
+        }
+      }
+    }
+    this._notifyConnectionStatus();
+    return restarted;
+  }
+
+  _notifyConnectionStatus() {
+    this.options.onConnectionStatusChange?.(this.getVoiceConnectionStatus());
+  }
+
   setTopology(topology, sfuHostId) {
     this.sfuRouter.setTopology(topology, sfuHostId, (peerId, silent) => this.disconnectPeer(peerId, silent));
+    this._notifyConnectionStatus();
   }
 
   updatePeerIdentities(members) {

@@ -4,14 +4,14 @@ import { ModalInput } from "../ui/ModalShell";
 import MaterialIcon from "../icons/MaterialIcon";
 
 function hexToRgba(hex, alpha = 0.25) {
-  if (!hex) return `rgba(255, 255, 255, ${alpha})`;
+  if (!hex) return `rgb(var(--onicord-tint-rgb) / ${alpha})`;
   if (hex.startsWith("rgba") || hex.startsWith("rgb")) return hex;
   let c = hex.replace("#", "");
   if (c.length === 3) {
     c = c.split("").map((x) => x + x).join("");
   }
   const num = parseInt(c, 16);
-  if (isNaN(num)) return `rgba(255, 255, 255, ${alpha})`;
+  if (isNaN(num)) return `rgb(var(--onicord-tint-rgb) / ${alpha})`;
   return `rgba(${(num >> 16) & 255}, ${(num >> 8) & 255}, ${num & 255}, ${alpha})`;
 }
 

@@ -1,6 +1,7 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
+import MaterialIcon from "../icons/MaterialIcon";
 
 const POPOVER_FALLBACK_WIDTH = 304;
 const POPOVER_FALLBACK_HEIGHT = 180;
@@ -52,6 +53,10 @@ export default function NetworkPopover({
   voiceMembers = [],
   managerRef = null,
   alwaysRelay = false,
+  interactive = false,
+  onClose = null,
+  onReconnectVoice = null,
+  onOpenAudioSettings = null,
 }) {
   const { t } = useTranslation();
   const popoverRef = useRef(null);
@@ -60,11 +65,32 @@ export default function NetworkPopover({
     () => managerRef?.current?.getLivePeerStats?.() || {},
   );
 
+  // Close pinned interactive popover on outside click or Escape
+  useEffect(() => {
+    if (!interactive || !onClose) return undefined;
+    const handlePointerDown = (e) => {
+      if (popoverRef.current && popoverRef.current.contains(e.target)) return;
+      onClose();
+    };
+    const handleKeyDown = (e) => {
+      if (e.key === "Escape") onClose();
+    };
+    const timer = setTimeout(() => {
+      window.addEventListener("pointerdown", handlePointerDown);
+      window.addEventListener("keydown", handleKeyDown);
+    }, 10);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener("pointerdown", handlePointerDown);
+      window.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [interactive, onClose]);
+
   // 1. Left-aligned position calculation using actual rendered dimensions
   useLayoutEffect(() => {
     if (!rect) return;
     setCoords(calculateNetworkCoords(rect, popoverRef.current));
-  }, [rect, voiceMembers.length, alwaysRelay, peerStats]);
+  }, [rect, voiceMembers.length, alwaysRelay, peerStats, interactive]);
 
   // 2. Subscribe to unified VoiceStatsMonitor telemetry (immediate snapshot + 1.5s refresh while open)
   useEffect(() => {
@@ -114,7 +140,9 @@ export default function NetworkPopover({
     }
   }
   const healthDotClass = !hasMeasuredStats
-    ? "bg-onicord-success"
+    ? otherMembers.length > 0
+      ? "bg-onicord-warning"
+      : "bg-onicord-success"
     : maxLoss >= 5 || maxPing >= 180
       ? "bg-onicord-danger"
       : maxLoss >= 2 || maxPing >= 80
@@ -134,7 +162,9 @@ export default function NetworkPopover({
         top: `${coords.top}px`,
         left: `${coords.left}px`,
       }}
-      className="onicord-popover-card w-[304px] p-3 pointer-events-none text-left"
+      className={`onicord-popover-card w-[304px] p-3 text-left ${
+        interactive ? "pointer-events-auto" : "pointer-events-none"
+      }`}
     >
       <div className="flex items-center gap-2 mb-2 pb-2 border-b border-onicord-border">
         <div className={`w-2.5 h-2.5 rounded-full shrink-0 shadow-sm animate-pulse ${healthDotClass}`} />
@@ -177,6 +207,18 @@ export default function NetworkPopover({
             const badgeClass = getRouteBadgeMeta(routeKind, isIndirectViaSfu);
 
             const hasPing = typeof stats?.ping === "number";
+            const peerConnState = managerRef?.current?.peers?.get?.(
+              isIndirectViaSfu ? sfuHostId : m.peerId,
+            )?._pc?.connectionState;
+            const isPeerConnected = peerConnState === "connected" || Boolean(stats?.connectionType);
+            const peerDotClass = !isPeerConnected
+              ? "bg-onicord-warning animate-pulse"
+              : (stats?.packetLoss ?? 0) >= 5 || (hasPing && stats.ping >= 180)
+                ? "bg-onicord-danger"
+                : (stats?.packetLoss ?? 0) >= 2 || (hasPing && stats.ping >= 80)
+                  ? "bg-onicord-warning"
+                  : "bg-onicord-success";
+
             const pingColor = !hasPing
               ? "text-onicord-muted"
               : stats.ping < 60 && (stats.packetLoss ?? 0) < 2
@@ -199,9 +241,12 @@ export default function NetworkPopover({
                 className="rounded-lg bg-onicord-mantle/70 border border-onicord-border px-2 py-1.5 space-y-1"
               >
                 <div className="flex items-center justify-between gap-2 text-xs">
-                  <span className="text-onicord-text font-semibold truncate max-w-[140px]">
-                    {m.nickname}
-                  </span>
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <span className={`w-2 h-2 rounded-full shrink-0 ${peerDotClass}`} />
+                    <span className="text-onicord-text font-semibold truncate max-w-[140px]">
+                      {m.nickname}
+                    </span>
+                  </div>
                   <span className={`font-mono text-2xs font-bold shrink-0 ${pingColor}`}>
                     {pingText}
                   </span>
@@ -243,6 +288,37 @@ export default function NetworkPopover({
           </span>
         )}
       </div>
+
+      {interactive && (onReconnectVoice || onOpenAudioSettings) && (
+        <div className="flex items-center gap-1.5 mt-2 pt-2 border-t border-onicord-border">
+          {onReconnectVoice && (
+            <button
+              type="button"
+              onClick={() => {
+                onReconnectVoice();
+                onClose?.();
+              }}
+              className="flex-1 inline-flex items-center justify-center gap-1.5 h-7 px-2 rounded-lg bg-onicord-surface hover:bg-onicord-overlay border border-onicord-border text-xs font-medium text-onicord-text transition-colors duration-fast cursor-pointer"
+            >
+              <MaterialIcon name="refresh" size="sm" />
+              <span className="truncate">{t("network.reconnectVoice")}</span>
+            </button>
+          )}
+          {onOpenAudioSettings && (
+            <button
+              type="button"
+              onClick={() => {
+                onOpenAudioSettings();
+                onClose?.();
+              }}
+              className="flex-1 inline-flex items-center justify-center gap-1.5 h-7 px-2 rounded-lg bg-onicord-surface hover:bg-onicord-overlay border border-onicord-border text-xs font-medium text-onicord-text transition-colors duration-fast cursor-pointer"
+            >
+              <MaterialIcon name="tune" size="sm" />
+              <span className="truncate">{t("network.audioSettings")}</span>
+            </button>
+          )}
+        </div>
+      )}
     </div>,
     document.body
   );

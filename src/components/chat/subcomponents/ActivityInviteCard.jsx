@@ -6,6 +6,7 @@ import Text from "../../ui/Text";
 import { useVoiceChannelInfo } from "../../../context/VoiceContext";
 import { checkPermission } from "../../../lib/permissionsHelper";
 import { notificationManager } from "../../../lib/notificationManager";
+import { copyTextToClipboard } from "../../../lib/clipboard";
 
 /**
  * Componente unificado de tarjeta de invitación interactiva para actividades (Arcade, Cinema, Watch Party, etc.).
@@ -44,14 +45,14 @@ export default function ActivityInviteCard({
     voiceChannelId && inVoice && currentVoiceChannelId === voiceChannelId
   );
 
-  const handleCopyCode = (e) => {
+  const handleCopyCode = async (e) => {
     e.stopPropagation();
     if (!roomCode) return;
-    if (navigator.clipboard?.writeText) {
-      navigator.clipboard.writeText(roomCode);
+    const ok = await copyTextToClipboard(roomCode);
+    if (ok) {
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
     }
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
   };
 
   const handleJoin = () => {

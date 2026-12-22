@@ -676,6 +676,8 @@ function handleDiagResponse({ roomManager, peerId, payload }) {
       peerId,
       nickname: payload.nickname,
       logs: payload.logs,
+      rejected: Boolean(payload.rejected),
+      reason: payload.reason || null,
     });
   }
   global.mainWindow?.webContents.send("diagnostics:peer-logs", {

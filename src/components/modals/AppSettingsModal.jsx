@@ -26,6 +26,7 @@ const PluginsTab = lazy(() => import("../settings/PluginsTab"));
 const AiCopilotTab = lazy(() => import("../settings/AiCopilotTab"));
 const KeybindingsTab = lazy(() => import("../settings/KeybindingsTab"));
 const BackupTab = lazy(() => import("../settings/BackupTab"));
+const MobileAppTab = lazy(() => import("../settings/MobileAppTab"));
 const OverlayTab = lazy(() => import("../settings/OverlayTab"));
 const GamesActivityTab = lazy(() => import("../settings/GamesActivityTab"));
 
@@ -211,6 +212,15 @@ export default function AppSettingsModal({
           { id: "exportBackup", label: t("settings.backup.exportTitle", "Exportar copia en formato .onipkg"), keywords: ["exportar", "guardar", "onipkg", "backup"] },
           { id: "importBackup", label: t("settings.backup.importTitle", "Restaurar desde paquete .onipkg"), keywords: ["importar", "restaurar", "cargar", "backup"] },
           { id: "vaultBackup", label: t("settings.backup.vaultTitle", "Bóveda local y copias automáticas"), keywords: ["boveda", "auto", "programacion", "frecuencia"] },
+        ],
+      },
+      {
+        id: "mobileApp",
+        label: t("settings.tabs.mobileApp", "App Móvil"),
+        icon: "smartphone",
+        keywords: ["movil", "mobile", "android", "qr", "vincular", "telefono", "pairing", "sincronizar"],
+        features: [
+          { id: "pairQr", label: t("settings.mobileApp.pairTitle", "Vincular Onicord Android (QR P2P)"), keywords: ["qr", "vincular", "android", "mobile", "movil", "sas"] },
         ],
       },
       {
@@ -748,6 +758,8 @@ export default function AppSettingsModal({
       )}
 
       {section === "backup" && <BackupTab />}
+
+      {section === "mobileApp" && <MobileAppTab />}
 
       {section === "about" && <AboutTab />}
 

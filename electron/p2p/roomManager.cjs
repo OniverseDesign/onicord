@@ -2691,6 +2691,66 @@ class RoomManager {
       }
     });
   }
+
+  async requestPeerLogs(targetPeerId, timeoutMs = 5000) {
+    if (!this.p2pService || !this.p2pService.peers) {
+      return { peerId: targetPeerId, logs: [], error: "P2P service unavailable" };
+    }
+
+    const peerObj = this.p2pService.peers.get(targetPeerId);
+    if (!peerObj) {
+      throw new Error(`Peer "${targetPeerId}" is not connected.`);
+    }
+
+    return new Promise((resolve) => {
+      const prevListener = this._peerLogListener;
+      let settled = false;
+
+      const cleanup = () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        if (this._peerLogListener === listener) {
+          this._peerLogListener = prevListener;
+        }
+      };
+
+      const timer = setTimeout(() => {
+        cleanup();
+        resolve({
+          peerId: targetPeerId,
+          nickname: peerObj.nickname || "Peer",
+          logs: [],
+          rejected: false,
+          timedOut: true,
+        });
+      }, timeoutMs);
+      if (typeof timer.unref === "function") timer.unref();
+
+      const listener = (data) => {
+        if (typeof prevListener === "function") {
+          try {
+            prevListener(data);
+          } catch {}
+        }
+        if (data && data.peerId === targetPeerId) {
+          cleanup();
+          resolve({
+            peerId: targetPeerId,
+            nickname: data.nickname || peerObj.nickname || "Peer",
+            logs: data.logs || [],
+            rejected: Boolean(data.rejected),
+            reason: data.reason || null,
+            timedOut: false,
+          });
+        }
+      };
+
+      this._peerLogListener = listener;
+      const requestId = crypto.randomUUID();
+      this.p2pService._sendToPeer(targetPeerId, "diag-request", { requestId });
+    });
+  }
 }
 
 module.exports = { RoomManager, generateRoomCode, topicFromRoomCode };

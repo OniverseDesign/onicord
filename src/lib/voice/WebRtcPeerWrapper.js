@@ -379,6 +379,7 @@ export function createNativePeer({
     console.log(
       `[WebRTC] Connection state with ${remotePeerId}: ${pc.connectionState}`,
     );
+    emit("connection-state", pc.connectionState);
     if (pc.connectionState === "connected") {
       negotiationAllowed = true;
       if (!hasConnected) {

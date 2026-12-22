@@ -4,6 +4,7 @@ import MaterialIcon from "../icons/MaterialIcon";
 import { ModalInput } from "../ui/ModalShell";
 import ConfirmDialogModal from "../modals/ConfirmDialogModal";
 import Select from "../ui/Select";
+import { copyTextToClipboard } from "../../lib/clipboard";
 
 export default function ServerWebhooksTab({ server, onUpdateServer, profile }) {
   const { t } = useTranslation();
@@ -220,9 +221,9 @@ export default function ServerWebhooksTab({ server, onUpdateServer, profile }) {
     setTimeout(() => setStatusMsg(null), 4000);
   };
 
-  const handleCopy = (text, id) => {
-    if (navigator.clipboard?.writeText) {
-      navigator.clipboard.writeText(text);
+  const handleCopy = async (text, id) => {
+    const ok = await copyTextToClipboard(text);
+    if (ok) {
       setCopiedUrlId(id);
       setTimeout(() => setCopiedUrlId(null), 2000);
     }

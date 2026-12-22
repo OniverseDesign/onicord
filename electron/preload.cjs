@@ -26,6 +26,7 @@ const ALLOWED_CHANNELS = [
   "onicord:global-keybind",
   "voice:join-channel", "voice:leave-channel", "voice:toggle-media",
   "suggestions:updated", "security:peer-key-changed", "diagnostics:consent-request",
+  "mobile:pairing-event",
 ];
 
 contextBridge.exposeInMainWorld("electronAPI", {
@@ -40,6 +41,7 @@ contextBridge.exposeInMainWorld("electronAPI", {
   getLinuxButtonPosition: () => ipcRenderer.invoke("window:getLinuxButtonPosition"),
   setWindowBackgroundMaterial: (material) =>
     ipcRenderer.invoke("window:setBackgroundMaterial", material),
+  setNativeTheme: (mode) => ipcRenderer.send("window:setNativeTheme", mode),
   showItemInFolder: (fullPath) =>
     ipcRenderer.send("show-item-in-folder", fullPath),
   updateAppIcon: (dataUrl) => ipcRenderer.send("app:update-icon", dataUrl),
@@ -294,6 +296,8 @@ contextBridge.exposeInMainWorld("electronAPI", {
   getScreenSources: () => ipcRenderer.invoke("stream:get-sources"),
 
   openExternalLink: (url) => ipcRenderer.send("window:open-external", url),
+  openOsAudioSettings: (section = "sound") =>
+    ipcRenderer.send("system:open-os-audio-settings", section),
   fetchOpenGraph: (url) => ipcRenderer.invoke("opengraph:fetch", url),
   fetchMediaLocalPath: (fileId, roomCode) =>
     ipcRenderer.invoke("files:getLocalPath", fileId, roomCode),
@@ -418,4 +422,10 @@ contextBridge.exposeInMainWorld("electronAPI", {
   aiPrepareAttachment: (payload) => ipcRenderer.invoke("ai:prepare-attachment", payload),
   onAiStreamEvent: createIpcListener("ai:stream-event"),
   onAiConfigUpdated: createIpcListener("ai:config-updated"),
+
+  // --- Mobile App (Android P2P Pairing) ---
+  startMobilePairing: () => ipcRenderer.invoke("mobile:start-pairing"),
+  cancelMobilePairing: () => ipcRenderer.invoke("mobile:cancel-pairing"),
+  getMobilePairingStatus: () => ipcRenderer.invoke("mobile:get-pairing-status"),
+  onMobilePairingEvent: createIpcListener("mobile:pairing-event"),
 });

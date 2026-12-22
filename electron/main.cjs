@@ -11,6 +11,7 @@ const {
   Menu,
   Notification,
   powerMonitor,
+  nativeTheme,
 } = require("electron");
 const path = require("path");
 const fs = require("fs");
@@ -31,6 +32,9 @@ app.commandLine.appendSwitch("enable-gpu-rasterization");
 app.commandLine.appendSwitch("enable-zero-copy");
 app.commandLine.appendSwitch("ignore-gpu-blocklist");
 app.commandLine.appendSwitch("canvas-oop-rasterization");
+
+// Default Electron & Chromium UI to dark mode; synced dynamically with app theme via IPC
+nativeTheme.themeSource = "dark";
 
 protocol.registerSchemesAsPrivileged([
   {

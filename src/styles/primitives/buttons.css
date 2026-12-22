@@ -40,6 +40,18 @@
     @apply h-9 w-9 text-xs rounded-onicord-button bg-onicord-success/20 text-onicord-success border border-onicord-success/20 hover:bg-onicord-success/30 shadow-sm box-border;
   }
 
+  /* Variant: Warning */
+  .onicord-btn-warning {
+    @apply inline-flex items-center justify-center font-bold select-none cursor-pointer transition-colors duration-fast active:scale-[0.98] disabled:opacity-40 disabled:cursor-not-allowed disabled:pointer-events-none;
+    @apply h-9 w-9 text-xs rounded-onicord-button bg-onicord-warning/20 text-onicord-warning border border-onicord-warning/20 hover:bg-onicord-warning/30 shadow-sm box-border;
+  }
+
+  /* Variant: Danger Icon */
+  .onicord-btn-danger-icon {
+    @apply inline-flex items-center justify-center font-bold select-none cursor-pointer transition-colors duration-fast active:scale-[0.98] disabled:opacity-40 disabled:cursor-not-allowed disabled:pointer-events-none;
+    @apply h-9 w-9 text-xs rounded-onicord-button bg-onicord-danger/20 text-onicord-danger border border-onicord-danger/20 hover:bg-onicord-danger/30 shadow-sm box-border;
+  }
+
   /* Variant: Text/Link style */
   .onicord-btn-link {
     @apply text-onicord-accent hover:underline active:scale-100 bg-transparent p-0 cursor-pointer font-medium text-sm;

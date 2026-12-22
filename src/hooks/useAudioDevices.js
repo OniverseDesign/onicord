@@ -28,8 +28,14 @@ export function useAudioDevices(active = true) {
     if (!active) return;
     setDevicesLoading(true);
     try {
-      await ensureMicPermission();
-      const { inputs: ins, outputs: outs, videoInputs: cams } = await listAudioDevices();
+      let { inputs: ins, outputs: outs, videoInputs: cams } = await listAudioDevices();
+      const hasLabels = ins.some((d) => Boolean(d.label && d.label.trim()));
+      if (!hasLabels && !window.voiceManager?.localStream) {
+        const granted = await ensureMicPermission();
+        if (granted) {
+          ({ inputs: ins, outputs: outs, videoInputs: cams } = await listAudioDevices());
+        }
+      }
       setInputs(ins);
       setOutputs(outs);
       setVideoInputs(cams || []);

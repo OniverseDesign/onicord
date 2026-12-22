@@ -121,7 +121,7 @@ const PdfPageItem = memo(function PdfPageItem({
 
   return (
     <div
-      className="relative rounded-lg shadow-lg overflow-hidden bg-white select-text pointer-events-auto shrink-0 transition-shadow"
+      className="relative rounded-lg shadow-lg overflow-hidden bg-onicord-on-scrim select-text pointer-events-auto shrink-0 transition-shadow"
       style={{
         width: typeof currentW === "number" ? `${currentW}px` : currentW,
         height: typeof currentH === "number" ? `${currentH}px` : currentH,

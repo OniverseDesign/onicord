@@ -1,3 +1,11 @@
+# Onicord v0.5.1
+
+## Changes
+
+- **Android Mobile App P2P Pairing**: Added `electron/services/mobilePairingService.cjs`, `electron/ipc/handlers/mobilePairingHandlers.cjs`, `MobileAppTab.jsx`, and the `qrcode` dependency (`package.json`, `package-lock.json`) enabling encrypted QR-code pairing (`AES-256-GCM` with HKDF and 6-digit SAS verification) over Hyperswarm/LAN to sync profile and servers with the mobile app (`mobile:start-pairing`, `mobile:cancel-pairing`, `mobile:get-pairing-status`), integrated into `AppSettingsModal.jsx` and `preload.cjs` with 100% parity across `en`, `es`, and `pt` locales (2,442 keys).
+- **Voice Diagnostics, Quick Device Switching & Reconnect Controls**: Upgraded `UserPanel.jsx`, `NetworkPopover.jsx`, `useVoiceConnection.js`, `VoicePeerManager.js`, `WebRtcPeerWrapper.js`, and `ToastContainer.jsx` with right-click input/output audio device switchers, connecting/reconnecting status badges, degraded-network indicators, manual `forceVoiceReconnect`, live `applyDeviceSettings`, and direct OS sound/microphone privacy settings links (`system:open-os-audio-settings`).
+- **Channel History Caching, Native Theme Sync & UI/MCP Refinements**: Added a 30-channel LRU history cache in `useChatMessages.js`, synced `nativeTheme.themeSource` and window background colors (`window:setNativeTheme`) in `systemDiagHandlers.cjs`, added `requestPeerLogs` in `roomManager.cjs`, updated `mcpBridgeService.cjs` and `mcp-server/index.js`, and refined styling across `ThemeManagerTab.jsx`, `CustomCssEditorModal.jsx`, `ActivityInviteCard.jsx`, `ChatMessageList.jsx`, `ServerChannelsTab.jsx`, `ServerMembersTab.jsx`, `ServerWebhooksTab.jsx`, `MusicIsland.jsx`, `PdfViewer.jsx`, `colors.js`, and `buttons.css`.
+
 # Onicord v0.5.0
 
 ## Changes

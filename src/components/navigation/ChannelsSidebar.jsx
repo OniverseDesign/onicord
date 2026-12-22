@@ -1006,7 +1006,9 @@ export default function ChannelsSidebar({
         managerRef={voice.managerRef}
         micHardwareError={voice.micHardwareError}
         micErrorMessage={voice.micErrorMessage}
+        voiceConnectionState={voice.voiceConnectionState}
         onRetryMicrophone={voice.reclaimMicrophoneAccess}
+        onReconnectVoice={voice.forceVoiceReconnect}
         onProfileChange={onProfileChange}
         onStreamStarted={async (stream, streamOptions = {}, compositor = null) => {
           if (onStartLocalStream) {

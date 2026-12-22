@@ -117,11 +117,18 @@ class McpBridgeService {
           throw new Error("No active room manager or P2P service.");
         }
         const p2p = global.roomManager.p2pService;
-        let targetPeerId = target;
+        const normalizedTarget = typeof target === "string" ? target.trim().toLowerCase() : "";
+        let targetPeerId = null;
 
         if (target && p2p.peers) {
           for (const [id, peerObj] of p2p.peers.entries()) {
-            if (peerObj.profile?.nickname?.toLowerCase() === target.toLowerCase()) {
+            const nick = peerObj?.nickname?.toLowerCase();
+            const profileNick = peerObj?.profile?.nickname?.toLowerCase();
+            if (
+              id === target ||
+              peerObj?.userId === target ||
+              (normalizedTarget && (nick === normalizedTarget || profileNick === normalizedTarget))
+            ) {
               targetPeerId = id;
               break;
             }
@@ -132,7 +139,7 @@ class McpBridgeService {
           throw new Error(`Peer "${target}" not found in current connected peers.`);
         }
 
-        const logData = await p2p.requestPeerLogs(targetPeerId);
+        const logData = await global.roomManager.requestPeerLogs(targetPeerId, 5000);
         return { peerId: targetPeerId, logData };
       }
 

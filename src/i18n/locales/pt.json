@@ -198,7 +198,16 @@
     "muted": "Mutado",
     "inVoiceChannel": "No canal de voz",
     "online": "Online",
+    "offline": "Sem conexão",
     "voiceConnected": "Voz Conectada",
+    "voiceConnecting": "Conectando...",
+    "voiceReconnecting": "Reconectando...",
+    "micRetryHint": "Clique para tentar novamente",
+    "inputDeviceTitle": "Dispositivo de entrada",
+    "outputDeviceTitle": "Dispositivo de saída",
+    "defaultDevice": "Padrão do sistema",
+    "openSystemSoundSettings": "Abrir som do sistema",
+    "openMicPrivacySettings": "Abrir permissões de microfone",
     "settingsTitle": "Configurações do aplicativo",
     "shareScreen": "Compartilhar tela",
     "unmute": "Ativar microfone",
@@ -1265,6 +1274,7 @@
       "stickersAndEmojis": "Figurinhas e Emojis",
       "cloud": "Cópias de Segurança",
       "backup": "Cópias de Segurança",
+      "mobileApp": "App Móvel",
       "aiCopilot": "Onicord Agent"
     },
     "about": {
@@ -1812,6 +1822,61 @@
       "stunPlaceholder": "stun:stun.l.google.com:19302",
       "turnPlaceholder": "turn:relay.meuservidor.com:3478"
     },
+    "mobileApp": {
+      "sectionTitle": "Vinculação P2P",
+      "pairTitle": "Vincular Onicord Android (QR P2P)",
+      "pairDesc": "Transfira seu perfil e servidores diretamente para o telefone via Hyperswarm DHT criptografado, sem arquivos nem servidores centrais.",
+      "emptyTitle": "Conecte seu telefone diretamente",
+      "emptyHint": "Gere um código QR temporário válido por 2 minutos para emparelhar seu perfil e servidores por um canal criptografado.",
+      "generateQr": "Gerar QR",
+      "generating": "Gerando...",
+      "sasLabel": "Código de verificação (SAS)",
+      "sasHint": "Verifique se este código corresponde exatamente ao exibido no seu telefone antes de aprovar.",
+      "statusLabel": "Estado",
+      "expiresIn": "Expira em",
+      "copyPayload": "Copiar JSON",
+      "copied": "Copiado",
+      "regenerate": "Regenerar",
+      "copiedToast": "Payload QR copiado para a área de transferência",
+      "pairedToast": "Dispositivo móvel vinculado com sucesso",
+      "privacyNote": "Criptografia de ponta a ponta: uma chave temporária de uso único protege seu perfil e servidores durante a transferência direta P2P.",
+      "comingSoonBadge": "Em breve",
+      "futureTitle": "Opções de sincronização",
+      "futureDesc": "Aqui ficarão a lista de dispositivos vinculados, sincronização automática de novos servidores e prioridade de conexão LAN.",
+      "steps": {
+        "step1Title": "Abra o Onicord Android",
+        "step1Desc": "Selecione vincular dispositivo na tela inicial.",
+        "step2Title": "Escaneie o código QR",
+        "step2Desc": "Aponte a câmera para o QR exibido na tela.",
+        "step3Title": "Verifique o código SAS",
+        "step3Desc": "Confirme que os 6 dígitos coincidem."
+      },
+      "states": {
+        "idle": "Inativo",
+        "waiting": "Iniciando...",
+        "ready": "Pronto para escanear",
+        "sas": "Confirme o código",
+        "transferring": "Transferindo...",
+        "completed": "Vinculado",
+        "expired": "Expirado",
+        "cancelled": "Cancelado",
+        "rejected": "Rejeitado",
+        "error": "Erro"
+      },
+      "messages": {
+        "completedWithCount": "Dispositivo vinculado com sucesso ({{count}} servidores transferidos).",
+        "rejected": "O emparelhamento foi rejeitado no telefone.",
+        "expired": "O código QR expirou. Gere um novo para tentar novamente."
+      },
+      "upcoming": {
+        "devicesTitle": "Dispositivos vinculados",
+        "devicesDesc": "Consulte e revogue sessões móveis autorizadas a qualquer momento.",
+        "autoSyncTitle": "Sincronização automática",
+        "autoSyncDesc": "Envie novos servidores e atualizações de perfil para seus telefones vinculados.",
+        "lanPriorityTitle": "Prioridade de conexão LAN",
+        "lanPriorityDesc": "Prefira a rede local para emparelhamento e transferências mais rápidas."
+      }
+    },
     "backup": {
       "exportTitle": "Exportar cópia no formato .onipkg",
       "exportDesc": "Selecione quais dados deseja incluir. Será gerado um pacote comprimido .onipkg que você pode armazenar com segurança ou transferir para outro dispositivo.",
@@ -2011,7 +2076,9 @@
     "alwaysRelayBadge": "Always Relay",
     "viaSfu": "Via SFU ({{host}})",
     "connectingVoice": "Negociando WebRTC…",
-    "dataPlane": "P2P"
+    "dataPlane": "P2P",
+    "reconnectVoice": "Reconectar voz",
+    "audioSettings": "Configurações de áudio"
   },
   "inviteModal": {
     "invited": "Você foi convidado para participar de:",

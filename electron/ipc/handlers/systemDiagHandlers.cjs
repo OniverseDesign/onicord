@@ -1,4 +1,4 @@
-const { app, ipcMain, shell, Notification, BrowserWindow, nativeImage, dialog } = require("electron");
+const { app, ipcMain, shell, Notification, BrowserWindow, nativeImage, dialog, nativeTheme } = require("electron");
 const path = require("path");
 const fs = require("fs");
 const os = require("os");
@@ -120,6 +120,16 @@ function registerSystemDiagHandlers() {
     }
   });
 
+  let isMicaActive = false;
+
+  ipcMain.on("window:setNativeTheme", (_event, mode) => {
+    const target = mode === "light" ? "light" : "dark";
+    nativeTheme.themeSource = target;
+    if (!isMicaActive && global.mainWindow && !global.mainWindow.isDestroyed()) {
+      global.mainWindow.setBackgroundColor(target === "light" ? "#eff1f5" : "#1e1e2e");
+    }
+  });
+
   ipcMain.handle("window:setBackgroundMaterial", (_event, material) => {
     if (!global.mainWindow || global.mainWindow.isDestroyed()) {
       return { ok: false, supported: false };
@@ -130,11 +140,15 @@ function registerSystemDiagHandlers() {
     try {
       const target = material === "mica" ? "mica" : "none";
       if (target === "mica") {
+        isMicaActive = true;
         global.mainWindow.setBackgroundColor("#00000000");
         global.mainWindow.setBackgroundMaterial("mica");
       } else {
+        isMicaActive = false;
         global.mainWindow.setBackgroundMaterial("none");
-        global.mainWindow.setBackgroundColor("#1e1e2e");
+        global.mainWindow.setBackgroundColor(
+          nativeTheme.themeSource === "light" ? "#eff1f5" : "#1e1e2e"
+        );
       }
       return { ok: true, supported: true, material: target };
     } catch (err) {
@@ -225,6 +239,29 @@ function registerSystemDiagHandlers() {
       }
     } catch (err) {
       console.error("⚠️ URL inválida rechazada:", err);
+    }
+  });
+
+  ipcMain.on("system:open-os-audio-settings", (_event, section = "sound") => {
+    const allowedWin = {
+      sound: "ms-settings:sound",
+      "privacy-mic": "ms-settings:privacy-microphone",
+    };
+    const allowedMac = {
+      sound: "x-apple.systempreferences:com.apple.preference.sound?input",
+      "privacy-mic": "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone",
+    };
+    const key = section === "privacy-mic" ? "privacy-mic" : "sound";
+    const target =
+      process.platform === "win32"
+        ? allowedWin[key]
+        : process.platform === "darwin"
+          ? allowedMac[key]
+          : null;
+    if (target) {
+      shell.openExternal(target).catch((err) => {
+        console.warn("[AudioSettings] No se pudo abrir la configuración de sonido del sistema:", err?.message);
+      });
     }
   });
 

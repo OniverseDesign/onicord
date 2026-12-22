@@ -19,6 +19,24 @@ export {
   matchParsedSearchQuery,
 };
 
+const MAX_CACHED_CHANNELS = 30;
+const channelHistoryCache = new Map();
+
+function getChannelCacheKey(roomCode, channelId) {
+  return roomCode && channelId ? `${roomCode}:${channelId}` : null;
+}
+
+function writeChannelCache(key, entry) {
+  if (!key) return;
+  if (channelHistoryCache.has(key)) {
+    channelHistoryCache.delete(key);
+  } else if (channelHistoryCache.size >= MAX_CACHED_CHANNELS) {
+    const oldestKey = channelHistoryCache.keys().next().value;
+    if (oldestKey) channelHistoryCache.delete(oldestKey);
+  }
+  channelHistoryCache.set(key, entry);
+}
+
 export function useChatMessages({
   roomCode,
   channelId,
@@ -31,13 +49,16 @@ export function useChatMessages({
   bottomRef,
   chatContainerRef,
 }) {
-  const [messages, setMessages] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const initialCacheKey = getChannelCacheKey(roomCode, channelId);
+  const initialCacheEntry = initialCacheKey ? channelHistoryCache.get(initialCacheKey) : null;
+  const [messages, setMessages] = useState(() => initialCacheEntry?.messages || []);
+  const [loading, setLoading] = useState(() => !initialCacheEntry);
   const [fileProgress, setFileProgress] = useState({});
-  const [pinnedMsgIds, setPinnedMsgIds] = useState([]);
+  const [pinnedMsgIds, setPinnedMsgIds] = useState(() => initialCacheEntry?.pinnedIds || []);
   const [typingUsers, setTypingUsers] = useState({});
   const [isNudging, setIsNudging] = useState(false);
   const [historicalSearchResults, setHistoricalSearchResults] = useState([]);
+  const loadedCacheKeyRef = useRef(initialCacheEntry ? initialCacheKey : null);
   const focusTimeoutRef = useRef(null);
   const checkedAttachmentIdsRef = useRef(new Set());
   const autoDownloadingIdsRef = useRef(new Set());
@@ -270,15 +291,27 @@ export function useChatMessages({
     checkDownloadsAndAutoDownload();
   }, [messages, roomCode, profile?.id, profile?.nickname]);
 
+  // Keep the in-memory channel cache synced with live updates for the active loaded channel
+  useEffect(() => {
+    const cacheKey = getChannelCacheKey(roomCode, channelId);
+    if (!cacheKey || loadedCacheKeyRef.current !== cacheKey) return;
+    writeChannelCache(cacheKey, { messages, pinnedIds: pinnedMsgIds });
+  }, [roomCode, channelId, messages, pinnedMsgIds]);
+
   // Main chat synchronization and history loading
   useEffect(() => {
     const api = window.electronAPI;
     if (!api) return;
 
     if (!roomCode || !channelId) {
+      loadedCacheKeyRef.current = null;
       setLoading(false);
       return;
     }
+
+    const cacheKey = getChannelCacheKey(roomCode, channelId);
+    const cached = cacheKey ? channelHistoryCache.get(cacheKey) : null;
+    let isCancelled = false;
 
     const fetchFreshHistory = (showLoading = true) => {
       if (showLoading) {
@@ -288,23 +321,27 @@ export function useChatMessages({
       api
         .getChatHistory(roomCode, channelId)
         .then((history) => {
+          if (isCancelled) return;
           const raw = history || [];
           const now = Date.now();
           const { messages: processedHistory, pinnedIds } = processHistoryWithReactions(raw);
-          setPinnedMsgIds(pinnedIds);
           const historialMensajes = processedHistory.filter(
             (m) => !(m?.isEphemeral && m?.expiresAt && m.expiresAt <= now)
           );
           const sortedHistory = [...historialMensajes].sort(
             (a, b) => (a.timestamp || 0) - (b.timestamp || 0)
           );
+          loadedCacheKeyRef.current = cacheKey;
+          writeChannelCache(cacheKey, { messages: sortedHistory, pinnedIds });
+          setPinnedMsgIds(pinnedIds);
           setMessages(sortedHistory);
-          setVisibleCount?.(Math.min(40, historialMensajes.length));
           if (showLoading) {
+            setVisibleCount?.(Math.min(40, historialMensajes.length));
             setLoading(false);
           }
         })
         .catch((err) => {
+          if (isCancelled) return;
           console.error("Error cargando historial", err);
           if (showLoading) {
             setLoading(false);
@@ -312,7 +349,17 @@ export function useChatMessages({
         });
     };
 
-    fetchFreshHistory(true);
+    if (cached) {
+      loadedCacheKeyRef.current = cacheKey;
+      setMessages(cached.messages);
+      setPinnedMsgIds(cached.pinnedIds);
+      setVisibleCount?.(Math.min(40, cached.messages.length));
+      setLoading(false);
+      fetchFreshHistory(false);
+    } else {
+      loadedCacheKeyRef.current = null;
+      fetchFreshHistory(true);
+    }
 
     const unsubRoomJoined = api.onRoomJoined?.((data) => {
       if (data?.code === roomCode) fetchFreshHistory(false);
@@ -655,6 +702,7 @@ export function useChatMessages({
     });
 
     return () => {
+      isCancelled = true;
       unsubRoomJoined?.();
       unsubRoomCreated?.();
       unsubSyncComplete?.();
