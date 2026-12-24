@@ -619,7 +619,7 @@ export function tryBuildMarkdownLinkFromPaste(rawText, selectionStart, selection
   if (/^https?:\/\/\S+$/i.test(selected.trim())) return null;
   if (/\[[^\]]+\]\(https?:\/\/[^\s)]+\)/.test(selected)) return null;
 
-  const safeLabel = selected.replace(/[\[\]]/g, "");
+  const safeLabel = selected.replace(/[[\]]/g, "");
   if (!safeLabel.trim()) return null;
 
   const replacement = `[${safeLabel}](${safeUrl})`;
