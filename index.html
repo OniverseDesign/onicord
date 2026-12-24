@@ -8,19 +8,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Noto+Color+Emoji&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
-    <script>
-      if (typeof global === "undefined") {
-        window.global = window;
-      }
-      try {
-        if (localStorage.getItem("onicord_theme_mode") === "light") {
-          var root = document.documentElement;
-          root.classList.add("light-mode");
-          root.setAttribute("data-theme", "light");
-          root.style.colorScheme = "light";
-        }
-      } catch (_) {}
-    </script>
+    <script src="./theme-init.js"></script>
     <title>Onicord</title>
   </head>
   <body class="bg-onicord-base text-onicord-text antialiased">

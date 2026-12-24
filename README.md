@@ -105,6 +105,7 @@ For detailed technical references, explore the guides in [`docs/guides/`](docs/g
 | **[Features Guide](docs/guides/features.md)** | Onicord Agent, DeepFilterNet3, Bento Dashboard v2, Discover, Watch Party, Jukebox, Whiteboard, Forums, Custom CSS, Discord import, Backups & Plugins |
 | **[MCP Server (`onicord-mcp`)](docs/guides/mcp-server.md)** | Multi-instance bridge setup, JSON config, and all 10 AI diagnostic/control tools |
 | **[Development & Packaging](docs/guides/development.md)** | Prerequisites, local setup, `npm test` (75 unit tests), i18n/theme audit scripts, tech stack, and `electron-builder` targets |
+| **[Self-Hosted Node (`onicord-node`)](docs/guides/self-hosted-node.md)** | Standalone Docker node (`amd64`/`arm64`) for 24/7 Hyperswarm sync, CAS caching, admin API, and Desktop pairing |
 | **[Privacy Policy](PRIVACY.md)** | Local persistence, P2P IP exposure & Always Relay, encryption, retention, and consent ([Web](https://oniversedesign.github.io/onicord/privacy.html)) |
 | **[Terms & Moderation](TERMS.md)** | Terms of use, public content guidelines, and reporting/moderation/removal mechanisms ([Web](https://oniversedesign.github.io/onicord/terms.html)) |
 

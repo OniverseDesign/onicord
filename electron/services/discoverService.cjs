@@ -51,6 +51,7 @@ const LIMITS = {
 function sanitizeString(str, maxLength, fallback = "") {
   if (typeof str !== "string") return fallback;
   // Strip control characters (except common whitespace) and trim
+  // eslint-disable-next-line no-control-regex
   const clean = str.replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g, "").trim();
   return clean.slice(0, maxLength);
 }
@@ -618,7 +619,7 @@ class DiscoverService {
 
   async unannounceServer(roomCode, options = {}) {
     const code = sanitizeString(roomCode || "", LIMITS.roomCode).toUpperCase();
-    if (!code || !/^[A-Z0-9_\-]+$/.test(code)) {
+    if (!code || !/^[A-Z0-9_-]+$/.test(code)) {
       return { success: false, error: tMain("discover.invalidCode") };
     }
 
@@ -843,7 +844,7 @@ class DiscoverService {
 
     const rawCode = sanitizeString(serverMeta.roomCode, LIMITS.roomCode).toUpperCase();
     // Validate roomCode: strictly alphanumeric and dashes
-    if (!rawCode || !/^[A-Z0-9_\-]+$/.test(rawCode)) return;
+    if (!rawCode || !/^[A-Z0-9_-]+$/.test(rawCode)) return;
 
     const now = Date.now();
     const rawTs = Number(serverMeta.announcedAt || serverMeta.lastSeen || 0);

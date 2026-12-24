@@ -1,0 +1,42 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+      - master
+  pull_request:
+
+jobs:
+  checks:
+    name: Lint, Test, i18n, Tokens & Build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: 'npm'
+
+      - name: Install Dependencies
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: npm ci
+
+      - name: Run ESLint (Errors)
+        run: npm run lint:errors
+
+      - name: Run Unit Tests
+        run: npm test
+
+      - name: Check i18n Parity
+        run: npm run check:i18n
+
+      - name: Audit Theme Tokens
+        run: npm run audit:tokens
+
+      - name: Production Build
+        run: npm run build

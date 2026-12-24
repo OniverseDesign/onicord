@@ -250,6 +250,7 @@ function registerMediaFileHandlers() {
       throw new Error("No hay sala activa");
     const id = String(fileId || "");
     const safeFileName =
+      // eslint-disable-next-line no-control-regex
       path.basename(String(fileName || "archivo")).replace(/[<>:"/\\|?*\x00-\x1F]/g, "_") || "archivo";
     const defaultName = safeFileName;
 

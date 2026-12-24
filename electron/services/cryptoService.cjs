@@ -494,6 +494,81 @@ class CryptoService {
       formatted: groups.join(" "),
     };
   }
+
+  /**
+   * Advances a DM symmetric Hash Ratchet chain key by one step (Forward Secrecy).
+   * Returns an ephemeral 32-byte messageKey and the next chainKey.
+   */
+  deriveDmRatchetStep(chainKeyBuf) {
+    const ck = Buffer.isBuffer(chainKeyBuf) ? chainKeyBuf : Buffer.from(chainKeyBuf || "", "hex");
+    if (ck.length !== 32) {
+      throw new Error("[CryptoService] Invalid 32-byte chain key for deriveDmRatchetStep");
+    }
+    const salt = Buffer.from("Onicord::DM::Ratchet::v2");
+    const messageKey = Buffer.from(crypto.hkdfSync("sha256", ck, salt, Buffer.from("msg"), 32));
+    const nextChainKey = Buffer.from(crypto.hkdfSync("sha256", ck, salt, Buffer.from("next"), 32));
+    return { messageKey, nextChainKey };
+  }
+
+  encryptDMRatchet(messageKeyBuf, senderPublicKeyHex, recipientPublicKeyHex, epoch, seq, plaintext) {
+    if (!plaintext || typeof plaintext !== "string") return plaintext;
+    const mk = Buffer.isBuffer(messageKeyBuf) ? messageKeyBuf : Buffer.from(messageKeyBuf || "", "hex");
+    const senderNorm = this._normalizePublicKeyHex(senderPublicKeyHex);
+    const recipientNorm = this._normalizePublicKeyHex(recipientPublicKeyHex);
+    if (mk.length !== 32 || !senderNorm || !recipientNorm) {
+      throw new Error("[CryptoService] Invalid arguments for encryptDMRatchet");
+    }
+    const ep = Math.max(1, parseInt(epoch, 10) || 1);
+    const sq = Math.max(0, parseInt(seq, 10) || 0);
+    const iv = crypto.randomBytes(12);
+    const cipher = crypto.createCipheriv("aes-256-gcm", mk, iv);
+    let encrypted = cipher.update(plaintext, "utf8", "hex");
+    encrypted += cipher.final("hex");
+    const authTag = cipher.getAuthTag().toString("hex");
+    return `[E2EE-DM2:e${ep}:s${sq}]:${senderNorm}:${recipientNorm}:${iv.toString("hex")}:${encrypted}:${authTag}`;
+  }
+
+  parseDMRatchetHeader(ciphertext) {
+    if (!ciphertext || typeof ciphertext !== "string" || !ciphertext.startsWith("[E2EE-DM2:")) {
+      return null;
+    }
+    const match = ciphertext.match(/^\[E2EE-DM2:e(\d+):s(\d+)\]:/);
+    if (!match) return null;
+    const body = ciphertext.slice(match[0].length);
+    const parts = body.split(":");
+    if (parts.length !== 5) return null;
+    return {
+      epoch: Math.max(1, parseInt(match[1], 10) || 1),
+      seq: Math.max(0, parseInt(match[2], 10) || 0),
+      senderPub: this._normalizePublicKeyHex(parts[0]),
+      recipientPub: this._normalizePublicKeyHex(parts[1]),
+      ivHex: parts[2],
+      encryptedHex: parts[3],
+      authTagHex: parts[4],
+    };
+  }
+
+  decryptDMRatchet(messageKeyBuf, ciphertext) {
+    const parsed = this.parseDMRatchetHeader(ciphertext);
+    if (!parsed || !parsed.senderPub || !parsed.recipientPub) {
+      return "[Cifrado - No disponible]";
+    }
+    const mk = Buffer.isBuffer(messageKeyBuf) ? messageKeyBuf : Buffer.from(messageKeyBuf || "", "hex");
+    if (mk.length !== 32) {
+      return "[Cifrado - No disponible]";
+    }
+    try {
+      const iv = Buffer.from(parsed.ivHex, "hex");
+      const authTag = Buffer.from(parsed.authTagHex, "hex");
+      const decipher = crypto.createDecipheriv("aes-256-gcm", mk, iv);
+      decipher.setAuthTag(authTag);
+      let decrypted = decipher.update(parsed.encryptedHex, "hex", "utf8");
+      decrypted += decipher.final("utf8");
+      return decrypted;
+    } catch {
+      return "[Cifrado - No disponible]";
+    }
+  }
 }
 
 module.exports = new CryptoService();

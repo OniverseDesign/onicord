@@ -304,7 +304,7 @@ export default function OverlayTab({ overlay, setOverlay }) {
           <div className="mt-4 flex justify-center">
             <div
               className="rounded-xl p-2.5 flex flex-col gap-2 border border-onicord-border-strong transition-all shadow-md min-w-[170px]"
-              style={{ background: `rgba(0, 0, 0, ${opacity})` }}
+              style={{ background: `color-mix(in srgb, var(--onicord-scrim) ${Math.round(opacity * 100)}%, transparent)` }}
             >
               {/* Demo Member 1: Speaking (Green ring #a6e3a1) */}
               <div className="flex items-center gap-2">

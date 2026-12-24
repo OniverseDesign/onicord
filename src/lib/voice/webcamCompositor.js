@@ -372,7 +372,7 @@ export class WebcamStreamCompositor {
 
     // Soft drop shadow behind PiP box
     ctx.save();
-    ctx.shadowColor = "rgba(0, 0, 0, 0.55)";
+    ctx.shadowColor = "rgb(0 0 0 / 0.55)";
     ctx.shadowBlur = Math.max(12, Math.round(cw * 0.012));
     ctx.shadowOffsetX = 0;
     ctx.shadowOffsetY = 4;
@@ -401,7 +401,7 @@ export class WebcamStreamCompositor {
     ctx.save();
     ctx.beginPath();
     drawRoundedRectPath(ctx, x, y, pipW, pipH, radius);
-    ctx.strokeStyle = "rgba(255, 255, 255, 0.24)";
+    ctx.strokeStyle = "rgb(255 255 255 / 0.24)";
     ctx.lineWidth = Math.max(1.5, cw * 0.0016);
     ctx.stroke();
     ctx.restore();
@@ -413,19 +413,19 @@ export class WebcamStreamCompositor {
     const r = Math.min(cw, ch) * 0.08;
 
     ctx.save();
-    ctx.fillStyle = "rgba(255, 255, 255, 0.06)";
+    ctx.fillStyle = "rgb(255 255 255 / 0.06)";
     ctx.beginPath();
     ctx.arc(cx, cy, r, 0, Math.PI * 2);
     ctx.fill();
 
-    ctx.strokeStyle = "rgba(255, 255, 255, 0.22)";
+    ctx.strokeStyle = "rgb(255 255 255 / 0.22)";
     ctx.lineWidth = Math.max(2, cw * 0.002);
     ctx.stroke();
 
     // Simple camera-off icon glyph
     const iconW = r * 0.68;
     const iconH = r * 0.48;
-    ctx.strokeStyle = "rgba(255, 255, 255, 0.55)";
+    ctx.strokeStyle = "rgb(255 255 255 / 0.55)";
     ctx.lineWidth = Math.max(2, cw * 0.0025);
     ctx.beginPath();
     drawRoundedRectPath(ctx, cx - iconW * 0.6, cy - iconH * 0.5, iconW, iconH, 6);

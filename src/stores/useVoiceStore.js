@@ -70,3 +70,19 @@ export const useVoiceStore = create((set, get) => ({
 export const usePeerIsSpeaking = (peerId) => {
   return useVoiceStore((s) => Boolean(s.speakingPeers[peerId]?.isSpeaking));
 };
+
+export const usePeerSpeakingVolume = (peerId) => {
+  return useVoiceStore((s) => s.speakingPeers[peerId]?.volume || 0);
+};
+
+export const useActiveVoiceChannelId = () => {
+  return useVoiceStore((s) => s.activeVoiceChannelId);
+};
+
+export const useLocalVoiceFlags = () => {
+  return useVoiceStore((s) => ({
+    isMuted: s.isMuted,
+    isDeafened: s.isDeafened,
+    isScreenSharing: s.isScreenSharing,
+  }));
+};

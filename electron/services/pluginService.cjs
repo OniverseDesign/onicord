@@ -81,7 +81,7 @@ class PluginService {
         return null;
       }
 
-      const cleanRelative = trimmed.replace(/^[\/\\]+/, "").replace(/^\.\//, "");
+      const cleanRelative = trimmed.replace(/^[/\\]+/, "").replace(/^\.\//, "");
       let targetPath = path.join(pluginFolder, cleanRelative);
 
       if (!fs.existsSync(targetPath)) {
@@ -357,7 +357,7 @@ class PluginService {
     if (packageData.files) {
       const targetRoot = path.resolve(targetDir) + path.sep;
       for (const [filename, fileEntry] of Object.entries(packageData.files)) {
-        const safeName = path.normalize(filename).replace(/^(\.\.[\/\\])+/, "");
+        const safeName = path.normalize(filename).replace(/^(\.\.[/\\])+/, "");
         const filePath = path.resolve(targetDir, safeName);
         if (!path.resolve(filePath).startsWith(targetRoot)) {
           throw new Error("Ruta de archivo insegura en el paquete (Zip-Slip bloqueado).");
@@ -484,7 +484,7 @@ class PluginService {
       if (packageData.files) {
         const targetRoot = path.resolve(targetDir) + path.sep;
         for (const [filename, fileEntry] of Object.entries(packageData.files)) {
-          const safeName = path.normalize(filename).replace(/^(\.\.[\/\\])+/, "");
+          const safeName = path.normalize(filename).replace(/^(\.\.[/\\])+/, "");
           const filePath = path.join(targetDir, safeName);
           if (!path.resolve(filePath).startsWith(targetRoot)) {
             throw new Error("Ruta de archivo insegura en el paquete (Zip-Slip bloqueado).");

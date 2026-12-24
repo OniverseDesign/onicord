@@ -19,6 +19,7 @@ import {
 } from "../../../lib/inputFormatter";
 import { getReadableSuggestionText } from "../composer/useQuickSuggestions";
 import { formatBytes } from "../../../lib/media";
+import ComposerLinkPreview from "./ComposerLinkPreview";
 
 export default function ChatInputArea({
   channel = {},
@@ -59,6 +60,9 @@ export default function ChatInputArea({
     isInputFocused,
     setIsInputFocused,
     applyFormatting,
+    detectedLinkUrl = null,
+    isLinkPreviewDismissed = false,
+    onDismissLinkPreview = null,
   } = composer;
   const {
     showCommandsPopup,
@@ -444,6 +448,11 @@ export default function ChatInputArea({
           });
         }}
       >
+        <ComposerLinkPreview
+          url={detectedLinkUrl}
+          dismissed={isLinkPreviewDismissed}
+          onDismiss={onDismissLinkPreview}
+        />
         <div
           className={`w-full overflow-hidden transition-all duration-relaxed ease-in-out shrink-0 ${
             (pendingFiles.length > 0 || pendingFile)

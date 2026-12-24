@@ -1,10 +1,53 @@
 const crypto = require("crypto");
+const fs = require("fs");
 const http = require("http");
 const os = require("os");
+const path = require("path");
+const { app } = require("electron");
 const Hyperswarm = require("hyperswarm");
 const QRCode = require("qrcode");
 const profileService = require("./profileService.cjs");
 const serverService = require("./serverService.cjs");
+
+const EXT_TO_MIME = {
+  ".webp": "image/webp",
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".gif": "image/gif",
+  ".avif": "image/avif",
+};
+
+function resolveMediaToDataUri(rawUrl, maxBytes = 1_500_000) {
+  if (!rawUrl || typeof rawUrl !== "string") return undefined;
+  const trimmed = rawUrl.trim();
+  if (/^https?:\/\//i.test(trimmed)) return trimmed;
+  if (/^data:image\//i.test(trimmed)) {
+    return trimmed.length <= maxBytes * 1.4 ? trimmed : undefined;
+  }
+  if (trimmed.startsWith("onicord-media://cas/")) {
+    try {
+      const rel = trimmed.slice("onicord-media://cas/".length).split("?")[0];
+      const safeName = path.basename(rel);
+      const casDir = path.join(app.getPath("userData"), "cas");
+      const shardedFile = path.join(casDir, safeName.slice(0, 2).toLowerCase(), safeName);
+      const flatFile = path.join(casDir, safeName);
+      const casFile = fs.existsSync(shardedFile) ? shardedFile : flatFile;
+      if (fs.existsSync(casFile)) {
+        const stat = fs.statSync(casFile);
+        if (stat.size > 0 && stat.size <= maxBytes) {
+          const ext = path.extname(safeName).toLowerCase();
+          const mime = EXT_TO_MIME[ext] || "image/webp";
+          const b64 = fs.readFileSync(casFile).toString("base64");
+          return `data:${mime};base64,${b64}`;
+        }
+      }
+    } catch {
+      // ignore media read error
+    }
+  }
+  return undefined;
+}
 
 function getLocalLanIps() {
   const ifaces = os.networkInterfaces();
@@ -71,22 +114,27 @@ async function buildPairingBundle() {
           name: String(c.name),
           type: c.type === "voice" || c.type === "forum" || c.type === "whiteboard" ? c.type : "text",
         }));
-      const safeIcon =
-        typeof s.icon === "string" && /^https?:\/\//i.test(s.icon) ? s.icon : undefined;
-      const safeBanner =
-        typeof s.banner === "string" && /^https?:\/\//i.test(s.banner) ? s.banner : undefined;
+      const safeIcon = resolveMediaToDataUri(s.icon || s.icon_ref);
+      const safeBanner = resolveMediaToDataUri(s.banner || s.banner_ref);
+      const profileFlame = rawProfile.flame?.[code];
       const currentStreak =
-        typeof s.flame?.currentStreak === "number"
-          ? s.flame.currentStreak
-          : typeof s.currentStreak === "number"
-            ? s.currentStreak
-            : undefined;
+        typeof profileFlame?.currentStreak === "number"
+          ? profileFlame.currentStreak
+          : typeof s.flame?.currentStreak === "number"
+            ? s.flame.currentStreak
+            : typeof s.currentStreak === "number"
+              ? s.currentStreak
+              : undefined;
       console.log(`[MobilePair] Bundling server ${code}: ${channels.length} channels`);
       return {
         code,
         name: s.name || code,
         secret: s.roomSecret || s.secret,
         desc: s.description || s.desc || "Onicord Desktop",
+        isOwner: Boolean(s.isOwner),
+        ...(s.ownerId ? { ownerId: s.ownerId } : {}),
+        ...(Array.isArray(s.roles) && s.roles.length > 0 ? { roles: s.roles } : {}),
+        ...(Array.isArray(s.bannedUsers) && s.bannedUsers.length > 0 ? { bannedUsers: s.bannedUsers } : {}),
         ...(channels.length > 0 ? { channels } : {}),
         ...(safeIcon ? { icon: safeIcon } : {}),
         ...(safeBanner ? { banner: safeBanner } : {}),
@@ -94,12 +142,45 @@ async function buildPairingBundle() {
       };
     });
 
+  let fallbackBannerRaw = rawProfile.banner;
+  if (!fallbackBannerRaw && rawProfile.serverProfiles && typeof rawProfile.serverProfiles === "object") {
+    for (const sp of Object.values(rawProfile.serverProfiles)) {
+      if (sp && typeof sp.banner === "string" && sp.banner.trim()) {
+        fallbackBannerRaw = sp.banner;
+        break;
+      }
+    }
+  }
+  const safeAvatar = resolveMediaToDataUri(rawProfile.avatar);
+  const safeBanner = resolveMediaToDataUri(fallbackBannerRaw);
+  const safeServerProfiles = {};
+  if (rawProfile.serverProfiles && typeof rawProfile.serverProfiles === "object") {
+    for (const [code, sp] of Object.entries(rawProfile.serverProfiles)) {
+      if (!sp || typeof sp !== "object") continue;
+      const cleanCode = String(code).trim().toUpperCase();
+      const spAvatar = resolveMediaToDataUri(sp.avatar);
+      const spBanner = resolveMediaToDataUri(sp.banner);
+      safeServerProfiles[cleanCode] = {
+        nickname: sp.nickname || null,
+        customStatus: sp.customStatus || "",
+        bio: sp.bio || "",
+        profileColor: sp.profileColor || "",
+        ...(spAvatar ? { avatar: spAvatar } : {}),
+        ...(spBanner ? { banner: spBanner } : {}),
+      };
+    }
+  }
+
   return {
     profile: {
       id: rawProfile.id || "desktop-user",
       nickname: rawProfile.nickname || "Onicord User",
+      status: rawProfile.status || "online",
       customStatus: rawProfile.customStatus || "",
       bio: rawProfile.bio || "",
+      ...(safeAvatar ? { avatar: safeAvatar } : {}),
+      ...(safeBanner ? { banner: safeBanner } : {}),
+      ...(Object.keys(safeServerProfiles).length > 0 ? { serverProfiles: safeServerProfiles } : {}),
     },
     servers,
   };

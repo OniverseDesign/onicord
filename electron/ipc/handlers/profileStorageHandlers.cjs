@@ -363,7 +363,7 @@ function registerProfileStorageHandlers() {
           Number.isFinite(newGeo.w) &&
           Number.isFinite(newGeo.h)
         ) {
-          const defaultGeoRegex = /(\w+\.defaultGeo\s*=\s*\{)[^\}]+(\};)/;
+          const defaultGeoRegex = /(\w+\.defaultGeo\s*=\s*\{)[^}]+(\};)/;
           const replacement = `$1 x: ${newGeo.x}, y: ${newGeo.y}, w: ${newGeo.w}, h: ${newGeo.h} $2`;
 
           if (defaultGeoRegex.test(content)) {

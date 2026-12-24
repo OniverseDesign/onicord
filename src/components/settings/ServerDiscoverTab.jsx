@@ -442,7 +442,7 @@ export default function ServerDiscoverTab({
                           </h5>
                           {req.message && (
                             <p className="text-xs text-onicord-subtext truncate mt-0.5 italic">
-                              "{req.message}"
+                              &ldquo;{req.message}&rdquo;
                             </p>
                           )}
                           <span className="text-2xs text-onicord-muted block mt-0.5">

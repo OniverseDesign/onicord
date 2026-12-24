@@ -112,7 +112,7 @@ class DiagService {
       });
 
       // 3. Scrub POSIX absolute directory paths (e.g. /Users/name/Library/Application Support/Onicord...)
-      msg = msg.replace(/(?<!\w)\/[a-zA-Z0-9_\-\.]+([a-zA-Z0-9_\-\.]+\/)+[a-zA-Z0-9_\-\.]+/g, (match) => {
+      msg = msg.replace(/(?<!\w)\/[a-zA-Z0-9_.-]+([a-zA-Z0-9_.-]+\/)+[a-zA-Z0-9_.-]+/g, (match) => {
         if (match.toLowerCase().includes("onicord")) {
           return `/UserAppData/Onicord/${path.basename(match)}`;
         }

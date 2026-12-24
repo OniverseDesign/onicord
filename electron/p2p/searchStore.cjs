@@ -256,7 +256,7 @@ class SearchStore {
     }
 
     const hasLink = Boolean(
-      linkUrl || (typeof cleanText === "string" && /https?:\/\/[^\s\)]+/i.test(cleanText))
+      linkUrl || (typeof cleanText === "string" && /https?:\/\/[^\s)]+/i.test(cleanText))
     );
     const isImage = Boolean(fileName && /\.(png|jpe?g|gif|webp|svg|ico)$/i.test(fileName));
 

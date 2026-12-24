@@ -4,6 +4,7 @@
 
 export const DEFAULT_KEYBINDINGS = [
   { id: "default-focus-search", action: "focus_search", shortcut: "Ctrl + F" },
+  { id: "default-quick-switcher", action: "open_quick_switcher", shortcut: "Ctrl + K" },
   { id: "default-toggle-mute", action: "toggle_mute", shortcut: "Ctrl + Shift + M" },
   { id: "default-toggle-deafen", action: "toggle_deafen", shortcut: "Ctrl + Shift + D" },
   { id: "default-disconnect-voice", action: "disconnect_voice", shortcut: "Ctrl + Shift + E" },

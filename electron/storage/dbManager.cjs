@@ -35,6 +35,16 @@ const GLOBAL_SCHEMAS = {
       PRIMARY KEY (user_id, peer_public_key)
     );
     CREATE INDEX IF NOT EXISTS idx_trusted_peers_user ON trusted_peers(user_id);
+    CREATE TABLE IF NOT EXISTS dm_sessions (
+      peer_pub TEXT PRIMARY KEY,
+      epoch INTEGER NOT NULL DEFAULT 1,
+      send_seq INTEGER NOT NULL DEFAULT 0,
+      send_chain_key TEXT,
+      recv_seq INTEGER NOT NULL DEFAULT 0,
+      recv_chain_key TEXT,
+      skipped_keys_json TEXT,
+      updated_at INTEGER NOT NULL
+    );
   `,
   profile: `
     CREATE TABLE IF NOT EXISTS main_profile (

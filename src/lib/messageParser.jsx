@@ -162,7 +162,7 @@ export function parseInlineStyles(
   }));
 
   // 2. Onicord invite cards (native deep links or GitHub Pages landing invites)
-  const potentialInviteRegex = /(?:onicord:\/\/(?:join|direct:[^:\/\s]+:\d+)\/[a-zA-Z0-9]+|https?:\/\/[^\s\)]+)/gi;
+  const potentialInviteRegex = /(?:onicord:\/\/(?:join|direct:[^:/\s]+:\d+)\/[a-zA-Z0-9]+|https?:\/\/[^\s)]+)/gi;
   tokens = parseRegexToken(tokens, potentialInviteRegex, (match) => {
     let rawUrl = match[0];
     let trailing = "";
@@ -191,7 +191,7 @@ export function parseInlineStyles(
   });
 
   // 3. Explicit markdown links [label](url)
-  const markdownLinkRegex = /\[([^\]]+)\]\((https?:\/\/[^\s\)]+)\)/gi;
+  const markdownLinkRegex = /\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/gi;
   tokens = parseRegexToken(tokens, markdownLinkRegex, (match) => ({
     type: "markdownLink",
     label: match[1],

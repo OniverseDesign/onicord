@@ -1,0 +1,18 @@
+services:
+  onicord-node:
+    image: ghcr.io/oniversedesign/onicord-node:latest
+    container_name: onicord-node
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:47820:47820"
+    environment:
+      ONICORD_DATA_DIR: /data
+      ONICORD_NODE_NAME: Onicord-Node
+      ONICORD_ADMIN_HOST: "0.0.0.0"
+      ONICORD_ADMIN_PORT: "47820"
+      ONICORD_ADMIN_UI: "false"
+      ONICORD_CAS_MAX_BYTES: "2147483648"
+      # Optional: comma-separated room codes to register on boot (CODE or CODE#SECRET)
+      # ONICORD_ROOMS: "ABCD1234#yourRoomSecret"
+    volumes:
+      - ./onicord-data:/data

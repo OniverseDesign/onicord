@@ -5,14 +5,26 @@ import { getMediaUrl } from "./media";
 const CUSTOM_EMOJI_INPUT_REGEX =
   /<(a?):([a-zA-Z0-9_-]{2,32}):([a-zA-Z0-9_-]{1,64}):(webp|png|gif|jpg|jpeg)>/gi;
 
+function getAtomicTokenValue(node) {
+  if (!node || node.nodeType !== 1 || !node.hasAttribute) return null;
+  if (node.hasAttribute("data-emoji-token")) {
+    return node.getAttribute("data-emoji-token") || "";
+  }
+  if (node.hasAttribute("data-link-token")) {
+    return node.getAttribute("data-link-token") || "";
+  }
+  return null;
+}
+
 function getNodeSerializedLength(node) {
   if (!node) return 0;
   if (node.nodeType === 3) {
     return (node.textContent || "").length;
   }
   if (node.nodeType === 1) {
-    if (node.hasAttribute && node.hasAttribute("data-emoji-token")) {
-      return (node.getAttribute("data-emoji-token") || "").length;
+    const atomic = getAtomicTokenValue(node);
+    if (atomic !== null) {
+      return atomic.length;
     }
     let sum = 0;
     for (let i = 0; i < node.childNodes.length; i += 1) {
@@ -25,7 +37,8 @@ function getNodeSerializedLength(node) {
 
 /**
  * Serializes a contentEditable input element back into raw message text,
- * converting atomic `[data-emoji-token]` elements back to `<a?:shortcode:id:ext>`.
+ * converting atomic `[data-emoji-token]` and `[data-link-token]` elements
+ * back to their raw serialized syntax.
  */
 export function extractTextFromInput(element) {
   if (!element) return "";
@@ -36,8 +49,9 @@ export function extractTextFromInput(element) {
       if (child.nodeType === 3) {
         out += child.textContent || "";
       } else if (child.nodeType === 1) {
-        if (child.hasAttribute && child.hasAttribute("data-emoji-token")) {
-          out += child.getAttribute("data-emoji-token") || "";
+        const atomic = getAtomicTokenValue(child);
+        if (atomic !== null) {
+          out += atomic;
         } else {
           walk(child);
         }
@@ -146,12 +160,9 @@ function computeOffsetToPoint(root, targetNode, targetOffset) {
       return;
     }
 
-    if (
-      node.nodeType === 1 &&
-      node.hasAttribute &&
-      node.hasAttribute("data-emoji-token")
-    ) {
-      const tokenLen = (node.getAttribute("data-emoji-token") || "").length;
+    const atomic = getAtomicTokenValue(node);
+    if (atomic !== null) {
+      const tokenLen = atomic.length;
       if (node.contains && node.contains(targetNode)) {
         offset += targetOffset > 0 ? tokenLen : 0;
         found = true;
@@ -231,23 +242,22 @@ export function setSelectionOffsets(element, start, end) {
           endOffset = Math.max(0, Math.min(end - currentOffset, len));
         }
         currentOffset += len;
-      } else if (
-        child.nodeType === 1 &&
-        child.hasAttribute &&
-        child.hasAttribute("data-emoji-token")
-      ) {
-        const len = (child.getAttribute("data-emoji-token") || "").length;
-        if (!startNode && currentOffset + len >= start) {
-          startNode = el;
-          startOffset = start === currentOffset ? i : i + 1;
-        }
-        if (!endNode && currentOffset + len >= end) {
-          endNode = el;
-          endOffset = end === currentOffset ? i : i + 1;
-        }
-        currentOffset += len;
       } else {
-        traverse(child);
+        const atomic = getAtomicTokenValue(child);
+        if (atomic !== null) {
+          const len = atomic.length;
+          if (!startNode && currentOffset + len >= start) {
+            startNode = el;
+            startOffset = start === currentOffset ? i : i + 1;
+          }
+          if (!endNode && currentOffset + len >= end) {
+            endNode = el;
+            endOffset = end === currentOffset ? i : i + 1;
+          }
+          currentOffset += len;
+        } else {
+          traverse(child);
+        }
       }
     }
   }
@@ -474,6 +484,26 @@ export function renderHTMLForInput(text, allUsers) {
     })
   );
 
+  tokens = parseRegexToken(
+    tokens,
+    /\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/gi,
+    (match) => ({
+      type: "markdown_link",
+      raw: match[0],
+      label: match[1],
+      url: match[2],
+    })
+  );
+
+  tokens = parseRegexToken(
+    tokens,
+    /(https?:\/\/[^\s<>()]*[^\s<>().,;:!?'"])/gi,
+    (match) => ({
+      type: "url",
+      raw: match[0],
+    })
+  );
+
   tokens = parseRegexToken(tokens, /\*\*\*([^*]+)\*\*\*/g, (match) => ({
     type: "bold_italic",
     raw: match[0],
@@ -543,6 +573,10 @@ export function renderHTMLForInput(text, allUsers) {
             }
             return `<span contenteditable="false" data-emoji-token="${escapeAttr(token.raw)}" class="inline-flex items-center px-1 py-0.5 mx-0.5 rounded bg-onicord-accent/15 border border-onicord-accent/30 text-onicord-accent font-mono text-xs align-baseline select-none">:${escapeHTML(token.shortcode)}:</span>`;
           }
+          case "markdown_link":
+            return `<span contenteditable="false" data-link-token="${escapeAttr(token.raw)}" title="${escapeAttr(token.url)}" class="text-onicord-accent underline decoration-onicord-accent/60 underline-offset-2 font-medium cursor-text select-none">${escapeHTML(token.label)}</span>`;
+          case "url":
+            return `<span class="text-onicord-accent underline decoration-onicord-accent/50 underline-offset-2">${escapeHTML(token.raw)}</span>`;
           case "bold_italic":
             return `<span class="font-bold italic text-onicord-text underline decoration-onicord-accent/40 decoration-1 underline-offset-2"><span class="opacity-30">***</span>${escapeHTML(token.content)}<span class="opacity-30">***</span></span>`;
           case "bold":
@@ -562,6 +596,36 @@ export function renderHTMLForInput(text, allUsers) {
   };
 
   return renderTokens(tokens);
+}
+
+export function tryBuildMarkdownLinkFromPaste(rawText, selectionStart, selectionEnd, pastedText) {
+  const trimmedUrl = typeof pastedText === "string" ? pastedText.trim() : "";
+  if (!trimmedUrl || /\s/.test(trimmedUrl)) return null;
+  let parsedUrl;
+  try {
+    parsedUrl = new URL(trimmedUrl);
+  } catch {
+    return null;
+  }
+  if (parsedUrl.protocol !== "http:" && parsedUrl.protocol !== "https:") return null;
+
+  const safeUrl = trimmedUrl.replace(/\)/g, "%29");
+  const start = Math.min(selectionStart, selectionEnd);
+  const end = Math.max(selectionStart, selectionEnd);
+  if (start === end) return null;
+
+  const selected = String(rawText || "").slice(start, end);
+  if (!selected || !selected.trim()) return null;
+  if (/^https?:\/\/\S+$/i.test(selected.trim())) return null;
+  if (/\[[^\]]+\]\(https?:\/\/[^\s)]+\)/.test(selected)) return null;
+
+  const safeLabel = selected.replace(/[\[\]]/g, "");
+  if (!safeLabel.trim()) return null;
+
+  const replacement = `[${safeLabel}](${safeUrl})`;
+  const newText = rawText.slice(0, start) + replacement + rawText.slice(end);
+  const caretPos = start + replacement.length;
+  return { newText, caretPos, label: safeLabel, url: safeUrl };
 }
 
 // Deprecated, replaced by contenteditable renderHTMLForInput but kept for compatibility checks

@@ -607,11 +607,12 @@ class ChatService {
     this._ephemeralTimers.set(id, timer);
   }
 
-  createChatMessage(channelId, text, roomCode) {
+  createChatMessage(channelId, text, roomCode, options = null) {
     const code = this._resolveRoomCode(roomCode);
     const now = Date.now();
     const trimmed = String(text).trim();
     const eph = this._extractEphemeralMeta(trimmed, code, now);
+    const suppressEmbeds = Boolean(options?.suppressEmbeds);
     return {
       id: crypto.randomUUID(),
       roomCode: code,
@@ -622,6 +623,7 @@ class ChatService {
       text: trimmed,
       timestamp: now,
       ...(eph.isEphemeral ? { isEphemeral: true, expiresAt: eph.expiresAt } : {}),
+      ...(suppressEmbeds ? { suppressEmbeds: true } : {}),
     };
   }
 
@@ -691,13 +693,13 @@ class ChatService {
     return message;
   }
 
-  async sendChatMessage(channelId, text, roomCode) {
+  async sendChatMessage(channelId, text, roomCode, options = null) {
     const code = this._resolveRoomCode(roomCode);
     if (!code) throw new Error("You are not in a room");
     const trimmed = String(text).trim();
     if (!trimmed) throw new Error("Empty message");
     if (trimmed.length > 128000) throw new Error("Message payload size limit exceeded");
-    const message = this.createChatMessage(channelId, trimmed, code);
+    const message = this.createChatMessage(channelId, trimmed, code, options);
     await this.persistAndEmit(message, code);
     if (message.isEphemeral) {
       this._scheduleEphemeralExpiry(message, code);
@@ -1015,6 +1017,7 @@ class ChatService {
       systemType: payload.systemType || null,
       systemData: payload.systemData || null,
       ...(eph.isEphemeral ? { isEphemeral: true, expiresAt: eph.expiresAt } : {}),
+      ...(payload.suppressEmbeds ? { suppressEmbeds: true } : {}),
     };
 
     if (message.isHidden) {

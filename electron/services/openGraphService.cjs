@@ -701,7 +701,7 @@ class OpenGraphService {
         false
       );
       if (pinResult.ok && pinResult.html) {
-        const pinImgs = [...pinResult.html.matchAll(/https:\/\/i\.pinimg\.com\/(?:originals|736x|1200x|564x)\/([a-zA-Z0-9_\/.-]+?\.(?:jpg|jpeg|png|webp))/gi)]
+        const pinImgs = [...pinResult.html.matchAll(/https:\/\/i\.pinimg\.com\/(?:originals|736x|1200x|564x)\/([a-zA-Z0-9_/.-]+?\.(?:jpg|jpeg|png|webp))/gi)]
           .map((m) => m[0])
           .filter((img) => !img.includes("d53b014d86a6b6761bf649a0ed813c2b"));
 

@@ -4,12 +4,12 @@ import InlineUserVolumeControl from "../../voice/InlineUserVolumeControl";
 import UserProfilePopout from "../../ui/UserProfilePopout";
 import ContextMenu from "../../ui/ContextMenu";
 import ConfirmDialogModal from "../../modals/ConfirmDialogModal";
-import PeerSecurityModal from "../../modals/PeerSecurityModal";
 import MaterialIcon from "../../icons/MaterialIcon";
 import { checkPermission } from "../../../lib/permissionsHelper";
 import { soundEngine } from "../../../lib/soundEngine";
 
 const ServerSettingsModal = lazy(() => import("../../modals/ServerSettingsModal"));
+const PeerSecurityModal = lazy(() => import("../../modals/PeerSecurityModal"));
 
 export default function RoomOverlays({
   voice,
@@ -343,23 +343,27 @@ export default function RoomOverlays({
       )}
 
       {/* 6. Peer Security / Safety Number Modal */}
-      <PeerSecurityModal
-        member={securityModalPeer}
-        onClose={() => setSecurityModalPeer?.(null)}
-        onVerificationChanged={(updated) => {
-          if (!updated?.userId) return;
-          setPeers?.((prev) =>
-            prev.map((p) =>
-              (p.userId === updated.userId || p.id === updated.userId || p.peerId === updated.peerId)
-                ? { ...p, verificationStatus: updated.status }
-                : p
-            )
-          );
-          setSecurityModalPeer((prev) =>
-            prev ? { ...prev, verificationStatus: updated.status } : prev
-          );
-        }}
-      />
+      {securityModalPeer && (
+        <Suspense fallback={null}>
+          <PeerSecurityModal
+            member={securityModalPeer}
+            onClose={() => setSecurityModalPeer?.(null)}
+            onVerificationChanged={(updated) => {
+              if (!updated?.userId) return;
+              setPeers?.((prev) =>
+                prev.map((p) =>
+                  (p.userId === updated.userId || p.id === updated.userId || p.peerId === updated.peerId)
+                    ? { ...p, verificationStatus: updated.status }
+                    : p
+                )
+              );
+              setSecurityModalPeer((prev) =>
+                prev ? { ...prev, verificationStatus: updated.status } : prev
+              );
+            }}
+          />
+        </Suspense>
+      )}
     </>
   );
 }

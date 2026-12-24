@@ -26,6 +26,7 @@ const PluginsTab = lazy(() => import("../settings/PluginsTab"));
 const AiCopilotTab = lazy(() => import("../settings/AiCopilotTab"));
 const KeybindingsTab = lazy(() => import("../settings/KeybindingsTab"));
 const BackupTab = lazy(() => import("../settings/BackupTab"));
+const NodeManagerTab = lazy(() => import("../settings/NodeManagerTab"));
 const MobileAppTab = lazy(() => import("../settings/MobileAppTab"));
 const OverlayTab = lazy(() => import("../settings/OverlayTab"));
 const GamesActivityTab = lazy(() => import("../settings/GamesActivityTab"));
@@ -215,12 +216,12 @@ export default function AppSettingsModal({
         ],
       },
       {
-        id: "mobileApp",
-        label: t("settings.tabs.mobileApp", "App Móvil"),
-        icon: "smartphone",
-        keywords: ["movil", "mobile", "android", "qr", "vincular", "telefono", "pairing", "sincronizar"],
+        id: "node",
+        label: t("settings.tabs.node", "Nodo Standalone"),
+        icon: "dns",
+        keywords: ["nodo", "node", "docker", "vps", "raspberry", "headless", "archivo", "24/7"],
         features: [
-          { id: "pairQr", label: t("settings.mobileApp.pairTitle", "Vincular Onicord Android (QR P2P)"), keywords: ["qr", "vincular", "android", "mobile", "movil", "sas"] },
+          { id: "nodeConnection", label: t("settings.node.title", "Nodo Standalone (onicord-node)"), keywords: ["nodo", "docker", "vps", "token", "archivo"] },
         ],
       },
       {
@@ -237,6 +238,15 @@ export default function AppSettingsModal({
     ];
     if (import.meta.env.DEV) {
       list.push({
+        id: "mobileApp",
+        label: t("settings.tabs.mobileApp", "App Móvil"),
+        icon: "smartphone",
+        keywords: ["movil", "mobile", "android", "qr", "vincular", "telefono", "pairing", "sincronizar"],
+        features: [
+          { id: "pairQr", label: t("settings.mobileApp.pairTitle", "Vincular Onicord Android (QR P2P)"), keywords: ["qr", "vincular", "android", "mobile", "movil", "sas"] },
+        ],
+      });
+      list.push({
         id: "dev",
         label: t("settings.tabs.developer"),
         icon: "developer_mode",
@@ -250,7 +260,11 @@ export default function AppSettingsModal({
   }, [t]);
 
   const [section, setSection] = useState(() =>
-    initialSection && initialSection !== "widgets" ? initialSection : "general"
+    initialSection &&
+    initialSection !== "widgets" &&
+    (import.meta.env.DEV || initialSection !== "mobileApp")
+      ? initialSection
+      : "general"
   );
   const [expressionsSubTab, setExpressionsSubTab] = useState("stickers");
 
@@ -265,7 +279,12 @@ export default function AppSettingsModal({
 
   useEffect(() => {
     if (initialSection) {
-      setSection(initialSection === "widgets" ? "general" : initialSection);
+      const next =
+        initialSection === "widgets" ||
+        (!import.meta.env.DEV && initialSection === "mobileApp")
+          ? "general"
+          : initialSection;
+      setSection(next);
     }
   }, [initialSection]);
 
@@ -759,7 +778,9 @@ export default function AppSettingsModal({
 
       {section === "backup" && <BackupTab />}
 
-      {section === "mobileApp" && <MobileAppTab />}
+      {section === "node" && <NodeManagerTab servers={servers} />}
+
+      {import.meta.env.DEV && section === "mobileApp" && <MobileAppTab />}
 
       {section === "about" && <AboutTab />}
 

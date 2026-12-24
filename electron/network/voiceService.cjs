@@ -350,7 +350,7 @@ class VoiceService {
 
   _recalculateLocalSfuScore() {
     if (!this.localVoice) return;
-    if (Boolean(this.p2p?.profile?.general?.alwaysRelayVoice)) {
+    if (this.p2p?.profile?.general?.alwaysRelayVoice) {
       this.localVoice.sfuScore = -1000000;
       return;
     }

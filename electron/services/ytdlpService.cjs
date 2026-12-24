@@ -57,6 +57,7 @@ function sanitizeAndResolveMediaInput(rawInput) {
   if (!trimmed) {
     throw new Error("Ingresa una URL o búsqueda válida.");
   }
+  // eslint-disable-next-line no-control-regex
   if (/[\x00-\x1F\x7F]/.test(trimmed)) {
     throw new Error("Caracteres de control no permitidos.");
   }
@@ -632,8 +633,8 @@ class YtdlpService {
     const seconds = totalSeconds % 60;
     const durationFormatted = `${minutes}:${seconds < 10 ? "0" : ""}${seconds}`;
     const cleanTitle = String(entry.title || "Room Audio")
-      .replace(/\s*[\(\[][^()\[\]]*official[^()\[\]]*[\)\]]/gi, "")
-      .replace(/\s*[\(\[][^()\[\]]*video[^()\[\]]*[\)\]]/gi, "");
+      .replace(/\s*[([][^()[\]]*official[^()[\]]*[)\]]/gi, "")
+      .replace(/\s*[([][^()[\]]*video[^()[\]]*[)\]]/gi, "");
     const author =
       entry.artist ||
       entry.uploader ||
@@ -1118,8 +1119,8 @@ class YtdlpService {
         }
 
         title = (output.title || "Room Audio")
-          .replace(/\s*[\(\[][^()\[\]]*official[^()\[\]]*[\)\]]/gi, "")
-          .replace(/\s*[\(\[][^()\[\]]*video[^()\[\]]*[\)\]]/gi, "");
+          .replace(/\s*[([][^()[\]]*official[^()[\]]*[)\]]/gi, "")
+          .replace(/\s*[([][^()[\]]*video[^()[\]]*[)\]]/gi, "");
         author =
           output.artist ||
           output.uploader ||

@@ -1,6 +1,6 @@
 {
   "name": "onicord",
-  "version": "0.5.1",
+  "version": "0.5.2",
   "description": "Onicord",
   "main": "electron/main.cjs",
   "type": "module",
@@ -28,6 +28,8 @@
     "dist": "npm run pack",
     "export:github": "node scripts/export-to-github.cjs",
     "check:i18n": "node scripts/check-i18n.js",
+    "lint": "eslint src electron",
+    "lint:errors": "eslint src electron --quiet",
     "test": "node --test tests/*.test.cjs",
     "audit:tokens": "node scripts/audit-theme-classes.cjs",
     "tools:backup": "node scripts/restore-local-tools.cjs backup",

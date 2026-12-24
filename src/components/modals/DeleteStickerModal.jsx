@@ -28,7 +28,7 @@ export default function DeleteStickerModal({ sticker, onClose, onConfirm }) {
           <p className="text-base leading-normal text-onicord-subtext text-left">
             Are you sure you want to delete{" "}
             <span className="font-semibold text-onicord-text">
-              \"{sticker.name || "this sticker"}\"
+              &ldquo;{sticker.name || "this sticker"}&rdquo;
             </span>{" "}
             from your local library?
           </p>

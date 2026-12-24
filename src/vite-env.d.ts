@@ -63,7 +63,7 @@ interface ElectronAPI {
     settings: { name?: string; icon?: string | null; channels?: Channel[] }
   ) => Promise<SavedServer>
   getChatHistory: (roomCode: string, channelId?: string) => Promise<ChatMessage[]>
-  sendChatMessage: (roomCode: string, channelId: string, text: string) => Promise<ChatMessage>
+  sendChatMessage: (roomCode: string, channelId: string, text: string, options?: { suppressEmbeds?: boolean } | null) => Promise<ChatMessage>
   onPeerJoined: (callback: (peer: PeerInfo) => void) => () => void
   onPeerLeft: (callback: (data: { id: string }) => void) => () => void
   onRoomCreated: (callback: (data: { code: string }) => void) => () => void

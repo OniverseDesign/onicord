@@ -141,8 +141,8 @@ contextBridge.exposeInMainWorld("electronAPI", {
 
   getChatHistory: (roomCode, channelId) =>
     ipcRenderer.invoke("chat:history", roomCode, channelId || "general"),
-  sendChatMessage: (roomCode, channelId, text) =>
-    ipcRenderer.invoke("chat:send", roomCode, channelId || "general", text),
+  sendChatMessage: (roomCode, channelId, text, options = null) =>
+    ipcRenderer.invoke("chat:send", roomCode, channelId || "general", text, options),
   sendPluginCommand: (roomCode, channelId, text) =>
     ipcRenderer.invoke("chat:send-plugin-command", roomCode, channelId || "general", text),
   deleteChatMessage: (roomCode, channelId, messageId) =>
@@ -428,4 +428,12 @@ contextBridge.exposeInMainWorld("electronAPI", {
   cancelMobilePairing: () => ipcRenderer.invoke("mobile:cancel-pairing"),
   getMobilePairingStatus: () => ipcRenderer.invoke("mobile:get-pairing-status"),
   onMobilePairingEvent: createIpcListener("mobile:pairing-event"),
+
+  // --- Standalone Node Admin (onicord-node) ---
+  nodeAdminGetConfig: () => ipcRenderer.invoke("nodeAdmin:get-config"),
+  nodeAdminSaveConfig: (payload) => ipcRenderer.invoke("nodeAdmin:save-config", payload),
+  nodeAdminGetStatus: () => ipcRenderer.invoke("nodeAdmin:get-status"),
+  nodeAdminAddRoom: (payload) => ipcRenderer.invoke("nodeAdmin:add-room", payload),
+  nodeAdminRemoveRoom: (roomCode) => ipcRenderer.invoke("nodeAdmin:remove-room", roomCode),
+  nodeAdminPruneCas: () => ipcRenderer.invoke("nodeAdmin:prune-cas"),
 });

@@ -5,7 +5,7 @@ import MaterialIcon from "../icons/MaterialIcon";
 import ContextMenu from "../ui/ContextMenu";
 import ConfirmDialogModal from "../modals/ConfirmDialogModal";
 import { ONICORD_COMMANDS } from "../../lib/commands";
-import { getSelectionCharacterOffsets, setSelectionOffsets, renderHTMLForInput, applyMarkdownFormat, extractTextFromInput } from "../../lib/inputFormatter";
+import { getSelectionCharacterOffsets, setSelectionOffsets, renderHTMLForInput, applyMarkdownFormat, extractTextFromInput, tryBuildMarkdownLinkFromPaste } from "../../lib/inputFormatter";
 import { checkPermission, canSpeakInChannel } from "../../lib/permissionsHelper";
 import { evaluateMessage } from "../../lib/automod/automodEngine";
 import { copyTextToClipboard, readTextFromClipboard } from "../../lib/clipboard";
@@ -27,6 +27,7 @@ import { useChatScroll } from "../../hooks/useChatScroll";
 import ChatDropZone from "./subcomponents/ChatDropZone";
 import ChatMessageList from "./subcomponents/ChatMessageList";
 import ChatInputArea from "./subcomponents/ChatInputArea";
+import { extractFirstPreviewableUrl } from "./subcomponents/ComposerLinkPreview";
 import { useVoiceChannelInfo } from "../../context/VoiceContext";
 import { useChatComposer } from "./composer/useChatComposer";
 import { useQuickSuggestions } from "./composer/useQuickSuggestions";
@@ -316,6 +317,15 @@ export default function ChatPanel({
   const [sending, setSending] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
   const [isEphemeralMode, setIsEphemeralMode] = useState(false);
+  const [dismissedLinkUrl, setDismissedLinkUrl] = useState(null);
+  const detectedLinkUrl = useMemo(() => extractFirstPreviewableUrl(input), [input]);
+  const isLinkPreviewDismissed = Boolean(detectedLinkUrl && dismissedLinkUrl === detectedLinkUrl);
+
+  useEffect(() => {
+    if (!detectedLinkUrl || (dismissedLinkUrl && dismissedLinkUrl !== detectedLinkUrl)) {
+      setDismissedLinkUrl(null);
+    }
+  }, [detectedLinkUrl, dismissedLinkUrl]);
   const [pendingFiles, setPendingFiles] = useState([]);
   const pendingFile = pendingFiles[0] || null;
   const previewUrl = pendingFiles[0]?.previewUrl || null;
@@ -620,6 +630,12 @@ export default function ChatPanel({
       const allText = `${trimmedTitle} ${text}`;
       const matches = allText.matchAll(/#([a-zA-Z0-9_\u00C0-\u017F]+)/g);
       const extractedTags = Array.from(new Set(Array.from(matches, (m) => m[1].toLowerCase())));
+      const currentLinkUrl = extractFirstPreviewableUrl(text);
+      const shouldSuppressEmbeds = Boolean(currentLinkUrl && dismissedLinkUrl === currentLinkUrl);
+      const embedSuppressMeta = shouldSuppressEmbeds ? { suppressEmbeds: true } : null;
+      if (shouldSuppressEmbeds) {
+        setDismissedLinkUrl(null);
+      }
 
       if (pendingFiles.length > 0) {
         const userText = text ? `${text} ` : "";
@@ -688,14 +704,16 @@ export default function ChatPanel({
               tags: extractedTags.length > 0 ? extractedTags : undefined,
               replyTo: replyData || undefined,
               ...(ephemeralMeta || {}),
+              ...(embedSuppressMeta || {}),
             });
           } else {
             payloadMensaje =
-              replyData || ephemeralMeta
+              replyData || ephemeralMeta || embedSuppressMeta
                 ? JSON.stringify({
                     body: fileContent,
                     ...(replyData ? { replyTo: replyData } : {}),
                     ...(ephemeralMeta || {}),
+                    ...(embedSuppressMeta || {}),
                   })
                 : fileContent;
           }
@@ -704,6 +722,7 @@ export default function ChatPanel({
             roomCode,
             channelId,
             payloadMensaje,
+            embedSuppressMeta,
           );
         }
 
@@ -720,14 +739,16 @@ export default function ChatPanel({
             tags: extractedTags.length > 0 ? extractedTags : undefined,
             replyTo: replyData || undefined,
             ...(ephemeralMeta || {}),
+            ...(embedSuppressMeta || {}),
           });
         } else {
           payloadMensaje =
-            replyData || ephemeralMeta
+            replyData || ephemeralMeta || embedSuppressMeta
               ? JSON.stringify({
                   body: text,
                   ...(replyData ? { replyTo: replyData } : {}),
                   ...(ephemeralMeta || {}),
+                  ...(embedSuppressMeta || {}),
                 })
               : text;
         }
@@ -747,6 +768,7 @@ export default function ChatPanel({
           timestamp: Date.now(),
           isOptimistic: true,
           ...(ephemeralMeta || {}),
+          ...(embedSuppressMeta || {}),
         });
 
         setMessages((prev) => [...prev, optimisticMsg]);
@@ -763,6 +785,7 @@ export default function ChatPanel({
           roomCode,
           channelId,
           payloadMensaje,
+          embedSuppressMeta,
         );
       }
 
@@ -1052,6 +1075,21 @@ export default function ChatPanel({
     } else {
       e.preventDefault();
       const text = e.clipboardData.getData("text/plain");
+      const el = tyrannyInputRef.current;
+      if (el && el.contains(window.getSelection()?.anchorNode)) {
+        const { start, end } = getSelectionCharacterOffsets(el);
+        const rawText = extractTextFromInput(el);
+        const linked = tryBuildMarkdownLinkFromPaste(rawText, start, end, text);
+        if (linked) {
+          setInput(linked.newText);
+          requestAnimationFrame(() => {
+            if (tyrannyInputRef.current) {
+              setSelectionOffsets(tyrannyInputRef.current, linked.caretPos, linked.caretPos);
+            }
+          });
+          return;
+        }
+      }
       document.execCommand("insertText", false, text);
     }
   };
@@ -1556,6 +1594,9 @@ export default function ChatPanel({
           isInputFocused,
           setIsInputFocused,
           applyFormatting,
+          detectedLinkUrl,
+          isLinkPreviewDismissed,
+          onDismissLinkPreview: (url) => setDismissedLinkUrl(url),
         }}
         popovers={{
           showCommandsPopup,

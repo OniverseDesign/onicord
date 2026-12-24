@@ -41,6 +41,7 @@ export function normalizeChatMessage(msg) {
   let title = msg.title || null;
   let tags = Array.isArray(msg.tags) ? msg.tags : null;
   let isEphemeral = Boolean(msg.isEphemeral);
+  let suppressEmbeds = Boolean(msg.suppressEmbeds);
   let expiresAt = msg.expiresAt ? Number(msg.expiresAt) : null;
   let isNudge = false;
   const rawText = msg.rawText || (typeof msg.text === "string" ? msg.text : "");
@@ -53,6 +54,7 @@ export function normalizeChatMessage(msg) {
       if (parsed.title) title = parsed.title;
       if (Array.isArray(parsed.tags)) tags = parsed.tags;
       if (parsed.isEphemeral) isEphemeral = true;
+      if (parsed.suppressEmbeds) suppressEmbeds = true;
       if (parsed.expiresAt) expiresAt = Number(parsed.expiresAt);
       if (typeof parsed.body === "string") {
         if (parsed.body.trim().startsWith("{")) {
@@ -63,6 +65,7 @@ export function normalizeChatMessage(msg) {
             if (inner.title) title = inner.title;
             if (Array.isArray(inner.tags)) tags = inner.tags;
             if (inner.isEphemeral) isEphemeral = true;
+            if (inner.suppressEmbeds) suppressEmbeds = true;
             if (inner.expiresAt) expiresAt = Number(inner.expiresAt);
             text = inner.body || inner.text || parsed.body;
           } catch {
@@ -94,6 +97,7 @@ export function normalizeChatMessage(msg) {
     title,
     tags,
     isEphemeral,
+    suppressEmbeds,
     expiresAt,
     isNudge,
     _normalized: true,
@@ -126,7 +130,7 @@ export function extractClientMessageMeta(msg) {
   }
 
   const hasLink = Boolean(
-    linkUrl || (typeof cleanText === "string" && /https?:\/\/[^\s\)]+/i.test(cleanText))
+    linkUrl || (typeof cleanText === "string" && /https?:\/\/[^\s)]+/i.test(cleanText))
   );
   const isImage = Boolean(
     (fileName && /\.(png|jpe?g|gif|webp|svg|ico)$/i.test(fileName)) ||

@@ -1,5 +1,17 @@
-process.on("uncaughtException", console.error);
-process.on("unhandledRejection", console.error);
+const diagService = require("./services/diagService.cjs");
+process.on("uncaughtException", (err) => {
+  console.error(err);
+  try {
+    diagService.log("error", "Main-Crash", `[uncaughtException] ${err?.stack || err?.message || err}`);
+  } catch (_) {}
+});
+process.on("unhandledRejection", (reason) => {
+  console.error(reason);
+  try {
+    const msg = reason instanceof Error ? (reason.stack || reason.message) : String(reason);
+    diagService.log("error", "Main-Crash", `[unhandledRejection] ${msg}`);
+  } catch (_) {}
+});
 const {
   app,
   BrowserWindow,
@@ -17,7 +29,6 @@ const path = require("path");
 const fs = require("fs");
 const { Readable } = require("stream");
 const { pathToFileURL } = require("url");
-const diagService = require("./services/diagService.cjs");
 
 // Configure Chromium and V8 flags for DXGI capture, WebAssembly JSPI, Wasm EH, SharedArrayBuffer, Gamepads/HID, and cross-origin isolation
 app.commandLine.appendSwitch("disable-features", "WgcScreenCapturer,WgcScreenCapturerWin,WgcScreenCapturerForWindow,WgcScreenCapturerForCursor");
@@ -25,7 +36,11 @@ app.commandLine.appendSwitch("enable-features", "DxgiScreenCapturer,SharedArrayB
 app.commandLine.appendSwitch("disk-cache-size", String(100 * 1024 * 1024));
 app.commandLine.appendSwitch("disable-hid-blocklist");
 app.commandLine.appendSwitch("autoplay-policy", "no-user-gesture-required");
-app.commandLine.appendSwitch("js-flags", "--expose-gc --experimental-wasm-jspi --experimental-wasm-legacy-eh --experimental-wasm-exnref");
+const wasmJsFlags = "--experimental-wasm-jspi --experimental-wasm-legacy-eh --experimental-wasm-exnref";
+app.commandLine.appendSwitch(
+  "js-flags",
+  process.env.VITE_DEV_SERVER_URL ? `--expose-gc ${wasmJsFlags}` : wasmJsFlags,
+);
 
 // Hardware Acceleration & GPU Optimizations:
 app.commandLine.appendSwitch("enable-gpu-rasterization");
@@ -45,7 +60,6 @@ protocol.registerSchemesAsPrivileged([
       supportFetchAPI: true,
       corsEnabled: true,
       stream: true,
-      bypassCSP: true,
     },
   },
 ]);
@@ -196,7 +210,7 @@ function handleDeepLink(urlStr) {
     }
 
     // Format 2: onicord://direct:IP:PORT/ROOMCODE or onicord://direct:IP:PORT/ROOMCODE#(I:)?SECRET
-    const directMatch = urlStr.match(/onicord:\/\/direct:([^:\/]+):(\d+)\/([A-F0-9]{8})(?:#((?:I:)?[A-Za-z0-9_-]{32,64}))?/i);
+    const directMatch = urlStr.match(/onicord:\/\/direct:([^:/]+):(\d+)\/([A-F0-9]{8})(?:#((?:I:)?[A-Za-z0-9_-]{32,64}))?/i);
     if (directMatch) {
       const ip = directMatch[1];
       const port = parseInt(directMatch[2], 10);
@@ -729,21 +743,21 @@ function registerMediaProtocol() {
     }
 
     try {
-      const absolutePath = path.resolve(urlPath);
-      const baseNameLower = path.basename(absolutePath).toLowerCase();
-      const ext = path.extname(absolutePath).toLowerCase();
-      const sensitiveFiles = [
-        "drive-tokens.enc",
-        "drive-oauth-config.json",
-        ".env",
-        "app_config.db",
-        "app_config.db-wal",
-        "app_config.db-shm",
-      ];
-      if (sensitiveFiles.includes(baseNameLower)) {
-        console.warn(`🚨 Bloqueado acceso a archivo sensible: ${baseNameLower}`);
+      const { isAllowedMediaPath } = require("./services/mediaPathGuard.cjs");
+      const guard = isAllowedMediaPath(urlPath, {
+        platform: process.platform,
+        userDataDir: app.getPath("userData"),
+        extraAllowedDirs: [
+          path.join(process.cwd(), "dev-user-2", "cas"),
+          process.env.APPDATA ? path.join(process.env.APPDATA, "onicord", "cas") : null,
+        ].filter(Boolean),
+      });
+      if (!guard.allowed) {
+        console.warn(`🚨 [Security] Acceso bloqueado por mediaPathGuard (${guard.reason}): ${urlPath}`);
         return new Response("Forbidden", { status: 403 });
       }
+      const absolutePath = guard.canonicalPath;
+      const ext = path.extname(absolutePath).toLowerCase();
       const listaNegra = [
         ".js",
         ".cjs",
@@ -828,6 +842,9 @@ function registerMediaProtocol() {
       headers.set("Access-Control-Allow-Origin", "*");
       headers.set("Cross-Origin-Resource-Policy", "cross-origin");
       headers.set("Accept-Ranges", "bytes");
+      if (ext === ".svg") {
+        headers.set("Content-Security-Policy", "sandbox; default-src 'none'; style-src 'unsafe-inline'");
+      }
       const mimeType = mimeTypes[ext];
       if (mimeType) {
         headers.set("Content-Type", mimeType);
@@ -893,6 +910,7 @@ function createWindow(options = {}) {
       preload: path.join(__dirname, "preload.cjs"),
       contextIsolation: true,
       nodeIntegration: false,
+      sandbox: true,
       backgroundThrottling: true,
       plugins: true,
       pdfViewerEnabled: true,
@@ -1462,7 +1480,7 @@ app.whenReady().then(async () => {
           "default-src 'self'; script-src 'self' 'unsafe-eval' 'unsafe-inline' https://www.youtube.com https://www.youtube-nocookie.com https://*.youtube.com https://*.youtube-nocookie.com https://s.ytimg.com https://*.ytimg.com https://*.google.com https://*.doubleclick.net https://static.doubleclick.net https://*.googlevideo.com https://*.googleapis.com https://www.tiktok.com https://www.instagram.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https: onicord-media: http://127.0.0.1:* http://localhost:*; media-src 'self' data: blob: mediastream: https: onicord-media: http://127.0.0.1:* http://localhost:*; object-src 'self' file: blob:; frame-src 'self' file: blob: onicord-media: http://127.0.0.1:* http://localhost:* https://www.youtube.com https://www.youtube-nocookie.com https://*.youtube.com https://*.youtube-nocookie.com https://www.tiktok.com https://www.instagram.com https:; child-src 'self' file: blob: onicord-media: http://127.0.0.1:* http://localhost:* https://www.youtube.com https://www.youtube-nocookie.com https://*.youtube.com https://*.youtube-nocookie.com https://*.google.com https://*.doubleclick.net https://www.tiktok.com https://www.instagram.com https:; connect-src 'self' data: blob: onicord-media: http://127.0.0.1:* http://localhost:* ws://127.0.0.1:* ws: wss: stun: turn: https:;",
         ]
       : [
-          "default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://www.youtube.com https://www.youtube-nocookie.com https://*.youtube.com https://*.youtube-nocookie.com https://s.ytimg.com https://*.ytimg.com https://*.google.com https://*.doubleclick.net https://static.doubleclick.net https://*.googlevideo.com https://*.googleapis.com https://www.tiktok.com https://www.instagram.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https: onicord-media: http://127.0.0.1:* http://localhost:*; media-src 'self' data: blob: mediastream: https: onicord-media: http://127.0.0.1:* http://localhost:*; object-src 'self' file: blob:; frame-src 'self' file: blob: onicord-media: http://127.0.0.1:* http://localhost:* https://www.youtube.com https://www.youtube-nocookie.com https://*.youtube.com https://*.youtube-nocookie.com https://www.tiktok.com https://www.instagram.com https:; child-src 'self' file: blob: onicord-media: http://127.0.0.1:* http://localhost:* https://www.youtube.com https://www.youtube-nocookie.com https://*.youtube.com https://*.youtube-nocookie.com https://*.google.com https://*.doubleclick.net https://www.tiktok.com https://www.instagram.com https:; connect-src 'self' data: blob: onicord-media: http://127.0.0.1:* http://localhost:* ws://127.0.0.1:* ws: wss: stun: turn: https:;",
+          "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' https://www.youtube.com https://www.youtube-nocookie.com https://*.youtube.com https://*.youtube-nocookie.com https://s.ytimg.com https://*.ytimg.com https://*.google.com https://*.doubleclick.net https://static.doubleclick.net https://*.googlevideo.com https://*.googleapis.com https://www.tiktok.com https://www.instagram.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https: onicord-media: http://127.0.0.1:* http://localhost:*; media-src 'self' data: blob: mediastream: https: onicord-media: http://127.0.0.1:* http://localhost:*; object-src 'self' file: blob:; frame-src 'self' file: blob: onicord-media: http://127.0.0.1:* http://localhost:* https://www.youtube.com https://www.youtube-nocookie.com https://*.youtube.com https://*.youtube-nocookie.com https://www.tiktok.com https://www.instagram.com https:; child-src 'self' file: blob: onicord-media: http://127.0.0.1:* http://localhost:* https://www.youtube.com https://www.youtube-nocookie.com https://*.youtube.com https://*.youtube-nocookie.com https://*.google.com https://*.doubleclick.net https://www.tiktok.com https://www.instagram.com https:; connect-src 'self' data: blob: onicord-media: http://127.0.0.1:* http://localhost:* ws://127.0.0.1:* ws: wss: stun: turn: https:;",
         ];
     responseHeaders["Content-Security-Policy"] = csp;
     callback({ responseHeaders });

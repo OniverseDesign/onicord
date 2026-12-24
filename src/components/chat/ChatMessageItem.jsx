@@ -341,7 +341,7 @@ const ChatMessageItem = memo(
     }
 
     const isOgEnabled = profile?.general?.enableOpenGraph ?? true;
-    const urlRegex = /(https?:\/\/[^\s\)]+)/;
+    const urlRegex = /(https?:\/\/[^\s)]+)/;
     const rawDetectedUrl = linkUrlOverride || (textContent ? textContent.match(urlRegex)?.[0] : null);
     const isInvite = Boolean(rawDetectedUrl && isInviteUrl(rawDetectedUrl));
     const hasLink =

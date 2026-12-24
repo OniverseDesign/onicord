@@ -16,6 +16,7 @@ export default function KeybindingsTab({
     { value: "toggle_deafen", label: t("keybindings.actions.toggleDeafen", "Alternar Ensordecer") },
     { value: "disconnect_voice", label: t("keybindings.actions.disconnectVoice", "Desconectar de la llamada") },
     { value: "focus_search", label: t("keybindings.actions.focusSearch", "Buscar en el chat") },
+    { value: "open_quick_switcher", label: t("keybindings.actions.openQuickSwitcher", "Selector rápido") },
     { value: "push_to_talk", label: t("keybindings.actions.pushToTalk", "Apretar para Hablar (PTT)") },
     { value: "go_to_dashboard", label: t("keybindings.actions.goToDashboard", "Ir al Dashboard") },
     { value: "open_pinned", label: t("keybindings.actions.openPinned", "Ir a Mensajes Anclados") },

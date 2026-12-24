@@ -1,7 +1,8 @@
 import { useState, useEffect, useRef, useMemo, useCallback, lazy, Suspense } from "react";
 import { useTranslation } from "react-i18next";
 import ServerRail from "../navigation/ServerRail";
-import RoomView from "./RoomView";
+const RoomView = lazy(() => import("./RoomView"));
+const QuickSwitcherModal = lazy(() => import("../modals/QuickSwitcherModal"));
 const AddServerModal = lazy(() => import("../modals/AddServerModal"));
 import ContextMenu from "../ui/ContextMenu";
 const DeleteServerModal = lazy(() => import("../modals/DeleteServerModal"));
@@ -43,6 +44,7 @@ export default function HomeView({
   const [activeChannelId, setActiveChannelId] = useState(null);
   const [evictionModal, setEvictionModal] = useState(null);
   const [bentoResetKey, setBentoResetKey] = useState(0);
+  const [isQuickSwitcherOpen, setIsQuickSwitcherOpen] = useState(false);
 
   useEffect(() => {
     const handleBentoReset = () => setBentoResetKey((k) => k + 1);
@@ -169,6 +171,8 @@ export default function HomeView({
     console.log("[Keybindings] Executing action:", action);
     if (action === "open_settings") {
       setIsAppSettingsOpen(true);
+    } else if (action === "open_quick_switcher") {
+      setIsQuickSwitcherOpen((prev) => !prev);
     } else if (action === "open_server_settings") {
       if (activeServer) {
         setSettingsServer(activeServer);
@@ -720,22 +724,24 @@ export default function HomeView({
               : "opacity-0 pointer-events-none absolute inset-0 invisible"
           }`}
         >
-          <RoomView
-            key={activeServer?.id || "empty-server"}
-            profile={profile}
-            server={activeServer || servers[0] || {}}
-            servers={servers}
-            onLeave={handleLeaveRoom}
-            onSwitchServer={handleSelectServer}
-            onRefreshServers={refreshServers}
-            onServerUpdated={onServerUpdated}
-            onProfileChange={onProfileChange}
-            onOpenAppSettings={handleOpenAppSettings}
-            getChannelUnreadCount={getChannelUnreadCount}
-            markChannelAsRead={markChannelAsRead}
-            musicState={sharedMusicState} 
-            onChannelChange={setActiveChannelId}
-          />
+          <Suspense fallback={null}>
+            <RoomView
+              key={activeServer?.id || "empty-server"}
+              profile={profile}
+              server={activeServer || servers[0] || {}}
+              servers={servers}
+              onLeave={handleLeaveRoom}
+              onSwitchServer={handleSelectServer}
+              onRefreshServers={refreshServers}
+              onServerUpdated={onServerUpdated}
+              onProfileChange={onProfileChange}
+              onOpenAppSettings={handleOpenAppSettings}
+              getChannelUnreadCount={getChannelUnreadCount}
+              markChannelAsRead={markChannelAsRead}
+              musicState={sharedMusicState} 
+              onChannelChange={setActiveChannelId}
+            />
+          </Suspense>
         </div>
         <div
           className={`w-full h-full pl-[var(--gap)] box-border overflow-hidden transition-opacity duration-normal ease-out ${
@@ -934,6 +940,20 @@ export default function HomeView({
                 console.error("Error al remover servidor del disco:", err);
               }
             }}
+          />
+        </Suspense>
+      )}
+
+      {isQuickSwitcherOpen && (
+        <Suspense fallback={null}>
+          <QuickSwitcherModal
+            isOpen={isQuickSwitcherOpen}
+            onClose={() => setIsQuickSwitcherOpen(false)}
+            servers={servers}
+            activeServerId={activeServer?.id || null}
+            onSelectServer={(serverId) => handleSelectServer(serverId)}
+            onGoHome={() => setActiveView("home")}
+            onOpenSettings={handleOpenAppSettings}
           />
         </Suspense>
       )}

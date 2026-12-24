@@ -29,6 +29,7 @@
     "formatError": "Erro de formato",
     "installationSuccess": "Instalação concluída com sucesso",
     "owner": "Dono do Servidor",
+    "archiveNode": "Nó de arquivo 24/7",
     "all": "Todos",
     "export": "Exportar",
     "edit": "Editar",
@@ -1092,7 +1093,8 @@
     "embed": {
       "loading": "Carregando pré-visualização...",
       "webLink": "Link da Web",
-      "clickToOpen": "Clique para abrir este link..."
+      "clickToOpen": "Clique para abrir este link...",
+      "removePreview": "Remover pré-visualização"
     },
     "stickers": {
       "installSuccessTitle": "Instalação Concluída",
@@ -1274,6 +1276,7 @@
       "stickersAndEmojis": "Figurinhas e Emojis",
       "cloud": "Cópias de Segurança",
       "backup": "Cópias de Segurança",
+      "node": "Nó Standalone",
       "mobileApp": "App Móvel",
       "aiCopilot": "Onicord Agent"
     },
@@ -1877,6 +1880,35 @@
         "lanPriorityDesc": "Prefira a rede local para emparelhamento e transferências mais rápidas."
       }
     },
+    "node": {
+      "title": "Nó Standalone (onicord-node)",
+      "subtitle": "Mantenha suas salas e histórico sincronizados 24/7 em outro PC, VPS ou Raspberry Pi.",
+      "refresh": "Atualizar",
+      "urlLabel": "URL do nó",
+      "urlPlaceholder": "http://127.0.0.1:47820",
+      "urlDesc": "Endereço local, LAN ou VPN onde o onicord-node está rodando.",
+      "tokenLabel": "Token de administração",
+      "tokenSaved": "Token salvo com segurança. Deixe em branco para mantê-lo.",
+      "tokenDesc": "Exibido nos logs ao iniciar o onicord-node pela primeira vez.",
+      "connectBtn": "Salvar e conectar",
+      "connectError": "Não foi possível conectar ao nó.",
+      "offlineError": "Não foi possível conectar ao nó. Verifique se está ativo e se a URL e a porta estão corretas.",
+      "unauthorizedError": "Token de administração inválido. Verifique o token em node-admin.json ou nos logs do nó.",
+      "saveError": "Erro ao salvar configuração.",
+      "actionError": "Erro ao atualizar o nó.",
+      "statusTitle": "Status do nó",
+      "pruneCas": "Limpar cache CAS",
+      "casPruned": "Cache CAS do nó limpo.",
+      "roomsCount": "Salas",
+      "peersCount": "Peers",
+      "memory": "Memória",
+      "remove": "Remover",
+      "sendServersTitle": "Enviar servidores locais para este nó",
+      "synced": "No nó",
+      "sendBtn": "Enviar ao nó",
+      "serverSent": "Servidor enviado ao nó 24/7.",
+      "securityHint": "O token é criptografado localmente pelo sistema operacional quando disponível. O nó nunca expõe segredos das salas pela API."
+    },
     "backup": {
       "exportTitle": "Exportar cópia no formato .onipkg",
       "exportDesc": "Selecione quais dados deseja incluir. Será gerado um pacote comprimido .onipkg que você pode armazenar com segurança ou transferir para outro dispositivo.",
@@ -2191,6 +2223,7 @@
       "goToDashboard": "Ir para o Painel",
       "openPinned": "Ir para Mensagens Fixadas",
       "openSettings": "Configurações do App",
+      "openQuickSwitcher": "Seletor rápido",
       "openServerSettings": "Configurações do Servidor",
       "switchServerUp": "Servidor Anterior",
       "switchServerDown": "Próximo Servidor",
@@ -2718,5 +2751,17 @@
       "mentions": "Excesso de menções ({{count}}/{{max}})",
       "caps": "Excesso de maiúsculas"
     }
+  },
+  "quickSwitcher": {
+    "title": "Seletor rápido",
+    "placeholder": "Para onde deseja ir? Servidores, canais ou ações...",
+    "empty": "Sem resultados para sua busca.",
+    "dashboard": "Dashboard",
+    "navigation": "Navegação",
+    "settings": "Configurações do App",
+    "action": "Ação",
+    "server": "Servidor",
+    "currentServer": "Servidor atual",
+    "channel": "Canal"
   }
 }

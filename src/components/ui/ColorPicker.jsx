@@ -139,7 +139,7 @@ export default function ColorPicker({
                   ? isLightHex(selectedColor)
                     ? "text-onicord-dark"
                     : "text-onicord-on-scrim"
-                  : "text-onicord-on-scrim drop-shadow-[0_1px_2px_rgba(0,0,0,0.5)]"
+                  : "text-onicord-on-scrim drop-shadow-sm"
               }
             />
           </button>

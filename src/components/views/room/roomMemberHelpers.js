@@ -1,3 +1,7 @@
+function baseUserId(id) {
+  return typeof id === "string" ? id.replace(/::mobile$/i, "") : id;
+}
+
 function resolvePeerField(savedVal, overrideVal, baseVal, requireNonEmpty = false) {
   if (savedVal !== undefined) return savedVal;
   if (overrideVal !== undefined && (!requireNonEmpty || (overrideVal !== null && overrideVal !== ""))) {
@@ -37,6 +41,7 @@ export function buildSanitizedMembersList({
     role: getHighestRoleForUser(profile?.id),
   };
   seen.add(localUser.id);
+  seen.add(baseUserId(localUser.id));
 
   const list = [localUser];
   const serverScopeKey = server?.roomCode ? String(server.roomCode).trim().toUpperCase() : null;
@@ -45,10 +50,19 @@ export function buildSanitizedMembersList({
     const actualId = p.userId || p.id || p.peerId;
     if (!actualId) continue;
     if (!p.userId || p.nickname === "Conectando…" || p.nickname === "Conectando...") continue;
-    if (bannedSet.has(actualId) || (p.userId && bannedSet.has(p.userId))) continue;
+    const canonicalId = baseUserId(actualId);
+    const canonicalUserId = baseUserId(p.userId);
+    if (
+      bannedSet.has(actualId) ||
+      bannedSet.has(canonicalId) ||
+      (p.userId && (bannedSet.has(p.userId) || bannedSet.has(canonicalUserId)))
+    ) {
+      continue;
+    }
     if (
       seen.has(actualId) ||
-      (p.userId && seen.has(p.userId)) ||
+      seen.has(canonicalId) ||
+      (p.userId && (seen.has(p.userId) || seen.has(canonicalUserId))) ||
       (p.id && seen.has(p.id)) ||
       (p.peerId && seen.has(p.peerId))
     ) {
@@ -56,7 +70,9 @@ export function buildSanitizedMembersList({
     }
 
     seen.add(actualId);
+    seen.add(canonicalId);
     if (p.userId) seen.add(p.userId);
+    if (canonicalUserId) seen.add(canonicalUserId);
     if (p.id) seen.add(p.id);
     if (p.peerId) seen.add(p.peerId);
 
@@ -98,9 +114,11 @@ export function buildSanitizedMembersList({
       : Object.values(server.savedMembers);
     for (const m of savedList) {
       const actualId = m?.id || m?.userId;
-      if (!actualId || seen.has(actualId)) continue;
-      if (bannedSet.has(actualId) || (m.userId && bannedSet.has(m.userId))) continue;
+      const canonicalId = baseUserId(actualId);
+      if (!actualId || seen.has(actualId) || seen.has(canonicalId)) continue;
+      if (bannedSet.has(actualId) || bannedSet.has(canonicalId) || (m.userId && bannedSet.has(m.userId))) continue;
       seen.add(actualId);
+      seen.add(canonicalId);
       list.push({
         ...m,
         id: actualId,

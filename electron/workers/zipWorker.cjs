@@ -280,7 +280,7 @@ async function handleRestoreZip({ filePath = null, zipBuffer = null, categoriesT
     if (!matchedCat || !relPath) continue;
 
     try {
-      const safeRelPath = path.normalize(relPath).replace(/^(\.\.[\/\\])+/, "");
+      const safeRelPath = path.normalize(relPath).replace(/^(\.\.[/\\])+/, "");
       const destPath = path.join(userDataPath, safeRelPath);
       const resolvedDest = path.resolve(destPath);
 

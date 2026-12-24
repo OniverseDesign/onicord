@@ -29,6 +29,7 @@
     "formatError": "Error de formato",
     "installationSuccess": "Instalación exitosa",
     "owner": "Propietario del Servidor",
+    "archiveNode": "Nodo de archivo 24/7",
     "all": "Todos",
     "export": "Exportar",
     "edit": "Editar",
@@ -1092,7 +1093,8 @@
     "embed": {
       "loading": "Cargando vista previa...",
       "webLink": "Enlace Web",
-      "clickToOpen": "Haz clic para abrir este enlace..."
+      "clickToOpen": "Haz clic para abrir este enlace...",
+      "removePreview": "Eliminar vista previa"
     },
     "stickers": {
       "installSuccessTitle": "Instalación Exitosa",
@@ -1274,6 +1276,7 @@
       "stickersAndEmojis": "Stickers y Emojis",
       "cloud": "Copias de Seguridad",
       "backup": "Copias de Seguridad",
+      "node": "Nodo Standalone",
       "mobileApp": "App Móvil",
       "aiCopilot": "Onicord Agent"
     },
@@ -1877,6 +1880,35 @@
         "lanPriorityDesc": "Prefiere la red local para emparejamiento y transferencias más rápidas."
       }
     },
+    "node": {
+      "title": "Nodo Standalone (onicord-node)",
+      "subtitle": "Mantén tus salas e historial sincronizados 24/7 en otra PC, VPS o Raspberry Pi.",
+      "refresh": "Actualizar",
+      "urlLabel": "URL del nodo",
+      "urlPlaceholder": "http://127.0.0.1:47820",
+      "urlDesc": "Dirección local, LAN o VPN donde corre onicord-node.",
+      "tokenLabel": "Token de administración",
+      "tokenSaved": "Token guardado de forma segura. Déjalo vacío para mantenerlo.",
+      "tokenDesc": "Se muestra en los logs al iniciar onicord-node por primera vez.",
+      "connectBtn": "Guardar y conectar",
+      "connectError": "No se pudo conectar con el nodo.",
+      "offlineError": "No se pudo conectar con el nodo. Verifica que esté encendido y que la URL y el puerto sean correctos.",
+      "unauthorizedError": "Token de administración inválido. Verifica el token en node-admin.json o en los logs del nodo.",
+      "saveError": "Error al guardar la configuración.",
+      "actionError": "Error al actualizar el nodo.",
+      "statusTitle": "Estado del nodo",
+      "pruneCas": "Limpiar caché CAS",
+      "casPruned": "Caché CAS del nodo limpiada.",
+      "roomsCount": "Salas",
+      "peersCount": "Peers",
+      "memory": "Memoria",
+      "remove": "Quitar",
+      "sendServersTitle": "Enviar servidores locales a este nodo",
+      "synced": "En el nodo",
+      "sendBtn": "Enviar al nodo",
+      "serverSent": "Servidor enviado al nodo 24/7.",
+      "securityHint": "El token se guarda cifrado localmente mediante el sistema operativo cuando está disponible. El nodo nunca devuelve claves de sala por su API."
+    },
     "backup": {
       "exportTitle": "Exportar copia en formato .onipkg",
       "exportDesc": "Selecciona qué datos deseas incluir. Se generará un paquete comprimido .onipkg que puedes almacenar de forma segura o transferir a otro equipo.",
@@ -2187,6 +2219,7 @@
       "toggleDeafen": "Alternar Ensordecer",
       "disconnectVoice": "Desconectar de la llamada",
       "focusSearch": "Buscar en el chat",
+      "openQuickSwitcher": "Selector rápido",
       "pushToTalk": "Apretar para Hablar (PTT)",
       "goToDashboard": "Ir al Dashboard",
       "openPinned": "Ir a Mensajes Anclados",
@@ -2718,5 +2751,17 @@
       "mentions": "Exceso de menciones ({{count}}/{{max}})",
       "caps": "Exceso de mayúsculas"
     }
+  },
+  "quickSwitcher": {
+    "title": "Selector rápido",
+    "placeholder": "¿A dónde quieres ir? Servidores, canales o acciones...",
+    "empty": "Sin resultados para tu búsqueda.",
+    "dashboard": "Dashboard",
+    "navigation": "Navegación",
+    "settings": "Configuración de la App",
+    "action": "Acción",
+    "server": "Servidor",
+    "currentServer": "Servidor actual",
+    "channel": "Canal"
   }
 }

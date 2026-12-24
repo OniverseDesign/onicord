@@ -68,14 +68,14 @@ function registerChatHandlers() {
     }));
   });
 
-  ipcMain.handle("chat:send", async (_event, roomCode, channelId, text) => {
+  ipcMain.handle("chat:send", async (_event, roomCode, channelId, text, options = null) => {
     await ensureActiveRoom(roomCode);
     if (!global.roomManager || !global.roomManager.roomCode) throw new Error("No active room found");
     const code = roomCode || global.roomManager.roomCode;
     const encryptedText = global.roomManager.encryptChannelText
       ? global.roomManager.encryptChannelText(code, channelId, text)
       : cryptoService.encrypt(code, text);
-    const sentMsg = await global.roomManager.sendChatMessage(channelId, encryptedText, code);
+    const sentMsg = await global.roomManager.sendChatMessage(channelId, encryptedText, code, options);
     try {
       suggestionService.recordOutgoingMessage({
         roomCode: code,

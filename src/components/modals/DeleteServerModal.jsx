@@ -32,7 +32,7 @@ export default function DeleteServerModal({ server, onClose, onConfirm }) {
           <p className="text-base leading-normal text-onicord-subtext text-left">
             {t("deleteServerModal.confirmText", "¿Estás seguro de que deseas eliminar este servidor? Esta acción destruirá los canales locales.")}{" "}
             <span className="font-semibold text-onicord-text break-words">
-              "{server.name}"
+              &ldquo;{server.name}&rdquo;
             </span>
           </p>
 

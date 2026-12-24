@@ -380,7 +380,7 @@ function registerSystemDiagHandlers() {
       const timeStr = `${pad(now.getHours())}-${pad(now.getMinutes())}-${pad(now.getSeconds())}`;
       const formattedTimestamp = `${dateStr}_${timeStr}`;
 
-      const sanitize = (name) => String(name || "usuario").trim().replace(/[^a-zA-Z0-9_\-]/g, "_");
+      const sanitize = (name) => String(name || "usuario").trim().replace(/[^a-zA-Z0-9_-]/g, "_");
 
       const savedFiles = [];
 

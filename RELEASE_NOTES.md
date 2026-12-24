@@ -1,3 +1,12 @@
+# Onicord v0.5.2
+
+## Changes
+
+- **Self-Hosted 24/7 Standalone Node (`onicord-node`)**: Added `scripts/headless-node.cjs`, `electron/services/nodeAdminServer.cjs`, `electron/ipc/handlers/nodeAdminHandlers.cjs`, `NodeManagerTab.jsx`, `Dockerfile`, `docker-compose.yml`, `.github/workflows/node-docker.yml`, and `docs/guides/self-hosted-node.md` to host rooms and archive history 24/7 on a VPS, PC, or Raspberry Pi with encrypted admin tokens, CAS cache pruning, and server push controls.
+- **Security Hardening & DM Double Ratchet**: Added `electron/services/dmRatchetService.cjs`, `electron/services/mediaPathGuard.cjs`, and externalized theme bootstrapping (`public/theme-init.js` replacing inline script in `index.html`), strengthened cryptographic primitives in `cryptoService.cjs`, and hardened IPC/service handlers (`chatHandlers.cjs`, `mediaFileHandlers.cjs`, `profileStorageHandlers.cjs`, `systemDiagHandlers.cjs`, `openGraphService.cjs`, `pluginService.cjs`, `ytdlpService.cjs`).
+- **Quick Switcher, Composer Link Previews, Mobile Pairing & UI Polish**: Added `QuickSwitcherModal.jsx` (with keybinding support), `ComposerLinkPreview.jsx`, `useFocusTrap.js`, and `simulcastHelper.js`; upgraded mobile QR pairing with CAS-to-data-URI media resolution and full server metadata (`mobilePairingService.cjs`), `::mobile` member deduplication (`roomMemberHelpers.js`), and dev-only gating for `MobileAppTab` (`AppSettingsModal.jsx`); improved markdown formatting (`inputFormatter.jsx`), `webcamCompositor.js`, and `UserListItem.jsx` contrast; and code-split `RoomView` to cut the main entry chunk size (`index.js` down to ~350 kB).
+- **CI Workflow, Tooling & Expanded Tests**: Added `.github/workflows/ci.yml`, `lint` / `lint:errors` scripts (`package.json`), TypeScript migration tooling (`scripts/generate-electron-api-dts.cjs`, `scripts/migrate-to-ts.cjs`, `tsconfig.template.json`), and 4 new test suites (`defaultKeybindings`, `dmRatchet`, `mediaPathGuard`, `nodeAdminServer`), bringing `npm test` to 107 passing tests across 21 suites with 100% parity across `en`, `es`, and `pt` locales (2,483 keys).
+
 # Onicord v0.5.1
 
 ## Changes

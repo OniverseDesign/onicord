@@ -220,7 +220,7 @@ export default function ModalShell({
                   />
                   <p>{t("common.noResultsFor", "No se encontraron resultados para")}</p>
                   <p className="font-semibold text-onicord-text truncate max-w-[190px] mx-auto mt-0.5">
-                    "{searchQuery}"
+                    &ldquo;{searchQuery}&rdquo;
                   </p>
                 </div>
               ) : (

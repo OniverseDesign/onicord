@@ -1964,7 +1964,7 @@ export default function AddonStageDisplay({
                 font-family: 'Outfit', 'Roboto', sans-serif !important;
                 font-size: 1.15rem !important;
                 font-weight: 600 !important;
-                text-shadow: 0 1px 4px rgba(0, 0, 0, 0.95) !important;
+                text-shadow: 0 1px 4px color-mix(in srgb, var(--onicord-scrim) 95%, transparent) !important;
                 border-radius: 6px !important;
                 padding: 3px 8px !important;
               }
@@ -2143,7 +2143,7 @@ export default function AddonStageDisplay({
                 <span
                   className="inline-block px-4 py-2 rounded-xl bg-onicord-scrim-heavy text-onicord-on-scrim font-bold text-xl md:text-3xl leading-snug tracking-wide shadow-2xl border border-onicord-on-scrim/10"
                   style={{
-                    textShadow: "0 2px 4px rgba(0,0,0,0.95), 0 0 4px rgba(0,0,0,0.9)",
+                    textShadow: "0 2px 4px color-mix(in srgb, var(--onicord-scrim) 95%, transparent), 0 0 4px color-mix(in srgb, var(--onicord-scrim) 90%, transparent)",
                   }}
                 >
                   {activeCueText}
@@ -2180,7 +2180,7 @@ export default function AddonStageDisplay({
                       <div
                         className="absolute inset-0 flex items-center justify-center pointer-events-none overflow-visible"
                         style={{
-                          filter: "drop-shadow(0 0 8px rgba(255, 255, 255, 0.28))",
+                          filter: "drop-shadow(0 0 8px color-mix(in srgb, var(--onicord-on-scrim) 28%, transparent))",
                         }}
                       >
                         <img
@@ -2206,7 +2206,7 @@ export default function AddonStageDisplay({
                       <div
                         className="absolute inset-0 pointer-events-none overflow-visible"
                         style={{
-                          filter: "drop-shadow(0 0 8px rgba(255, 255, 255, 0.28))",
+                          filter: "drop-shadow(0 0 8px color-mix(in srgb, var(--onicord-on-scrim) 28%, transparent))",
                         }}
                       >
                         <h1

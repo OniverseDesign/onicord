@@ -42,9 +42,9 @@ import { buildPeerLookup, getEffectiveProfile } from "../../lib/profileUtils";
 
 import { useRoomResizers } from "../../hooks/useRoomResizers";
 import ChannelsSidebar from "../navigation/ChannelsSidebar";
-import RoomStreamStage from "../voice/RoomStreamStage";
-import AddonStageHost from "../voice/AddonStageHost";
-import WatchPartyStage from "../voice/WatchPartyStage";
+const RoomStreamStage = lazy(() => import("../voice/RoomStreamStage"));
+const AddonStageHost = lazy(() => import("../voice/AddonStageHost"));
+const WatchPartyStage = lazy(() => import("../voice/WatchPartyStage"));
 const WhiteboardStage = lazy(() => import("../whiteboard/WhiteboardStage"));
 import { useWhiteboardBackgroundSync } from "../whiteboard/useWhiteboardBackgroundSync";
 import { useWatchParty } from "../../context/WatchPartyContext";
@@ -2185,7 +2185,8 @@ export default function RoomView({
               )}
             </div>
 
-            <RoomStreamStage
+            <Suspense fallback={null}>
+              <RoomStreamStage
               localStream={localStream}
               remoteStream={remoteStream}
               activeStreamUserId={activeStreamUserId}
@@ -2217,8 +2218,10 @@ export default function RoomView({
                 setActiveMultiAudioPeerId(null);
               }}
             />
+            </Suspense>
 
-            <AddonStageHost
+            <Suspense fallback={null}>
+              <AddonStageHost
               activeStage={activeAddonStage}
               onCloseStage={() => handleCloseStage(false)}
               isStageFloating={isStageFloating}
@@ -2382,8 +2385,11 @@ export default function RoomView({
                 );
               }}
             />
+            </Suspense>
 
-            <WatchPartyStage />
+            <Suspense fallback={null}>
+              <WatchPartyStage />
+            </Suspense>
           </div>
 
           {/* Unified Right Side Panel Island (Thread / Pinned / Onicord Agent) */}

@@ -469,6 +469,7 @@ export function initDemoBridge() {
         timestamp: Date.now(),
         text: typeof text === "string" ? text : String(text || ""),
         replyTo: extra?.replyTo || null,
+        ...(extra?.suppressEmbeds ? { suppressEmbeds: true } : {}),
         reactions: {},
       };
       const arr = messagesStore.get(key) || [];

@@ -111,8 +111,6 @@ export function resetSupportPromptState() {
 export function openSupportUrl(url = KOFI_URL) {
   if (window.electronAPI?.openExternalLink) {
     window.electronAPI.openExternalLink(url);
-  } else if (window.electronAPI?.openExternalLink) {
-    window.electronAPI.openExternalLink(url);
   } else {
     window.open(url, "_blank", "noopener,noreferrer");
   }

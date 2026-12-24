@@ -29,6 +29,7 @@
     "formatError": "Format error",
     "installationSuccess": "Installation successful",
     "owner": "Server Owner",
+    "archiveNode": "24/7 archive node",
     "all": "All",
     "export": "Export",
     "edit": "Edit",
@@ -1092,7 +1093,8 @@
     "embed": {
       "loading": "Loading preview...",
       "webLink": "Web Link",
-      "clickToOpen": "Click to open this link..."
+      "clickToOpen": "Click to open this link...",
+      "removePreview": "Remove link preview"
     },
     "stickers": {
       "installSuccessTitle": "Installation Successful",
@@ -1274,6 +1276,7 @@
       "stickersAndEmojis": "Stickers & Emojis",
       "cloud": "Backups",
       "backup": "Backups",
+      "node": "Standalone Node",
       "mobileApp": "Mobile App",
       "aiCopilot": "Onicord Agent"
     },
@@ -1877,6 +1880,35 @@
         "lanPriorityDesc": "Prefer the local network for faster pairing and transfers."
       }
     },
+    "node": {
+      "title": "Standalone Node (onicord-node)",
+      "subtitle": "Keep your rooms and history synced 24/7 on another PC, VPS, or Raspberry Pi.",
+      "refresh": "Refresh",
+      "urlLabel": "Node URL",
+      "urlPlaceholder": "http://127.0.0.1:47820",
+      "urlDesc": "Local, LAN, or VPN address where onicord-node is running.",
+      "tokenLabel": "Admin token",
+      "tokenSaved": "Token stored securely. Leave blank to keep it.",
+      "tokenDesc": "Printed in the logs when onicord-node starts for the first time.",
+      "connectBtn": "Save & connect",
+      "connectError": "Could not connect to the node.",
+      "offlineError": "Could not reach the node. Check that it is running and that the URL and port are correct.",
+      "unauthorizedError": "Invalid admin token. Verify the token in node-admin.json or the node logs.",
+      "saveError": "Failed to save configuration.",
+      "actionError": "Failed to update the node.",
+      "statusTitle": "Node status",
+      "pruneCas": "Prune CAS cache",
+      "casPruned": "Node CAS cache pruned.",
+      "roomsCount": "Rooms",
+      "peersCount": "Peers",
+      "memory": "Memory",
+      "remove": "Remove",
+      "sendServersTitle": "Send local servers to this node",
+      "synced": "On node",
+      "sendBtn": "Send to node",
+      "serverSent": "Server sent to your 24/7 node.",
+      "securityHint": "The token is encrypted locally using your OS keyring when available. The node never exposes room secrets through its API."
+    },
     "backup": {
       "exportTitle": "Export backup in .onipkg format",
       "exportDesc": "Select which data you want to include. A compressed .onipkg package will be generated that you can safely store or move to another device.",
@@ -2191,6 +2223,7 @@
       "goToDashboard": "Go to Dashboard",
       "openPinned": "Go to Pinned Messages",
       "openSettings": "App Settings",
+      "openQuickSwitcher": "Quick Switcher",
       "openServerSettings": "Server Settings",
       "switchServerUp": "Previous Server",
       "switchServerDown": "Next Server",
@@ -2718,5 +2751,17 @@
       "mentions": "Too many mentions ({{count}}/{{max}})",
       "caps": "Excessive uppercase"
     }
+  },
+  "quickSwitcher": {
+    "title": "Quick Switcher",
+    "placeholder": "Where do you want to go? Servers, channels, or actions...",
+    "empty": "No results match your search.",
+    "dashboard": "Dashboard",
+    "navigation": "Navigation",
+    "settings": "App Settings",
+    "action": "Action",
+    "server": "Server",
+    "currentServer": "Current server",
+    "channel": "Channel"
   }
 }

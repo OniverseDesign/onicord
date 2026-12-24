@@ -999,8 +999,8 @@ class RoomManager {
     return this.chatService.publishServerMeta(patch, localUserId, roomCode || this.roomCode);
   }
 
-  async sendChatMessage(channelId, text, roomCode) {
-    return this.chatService.sendChatMessage(channelId, text, roomCode || this.roomCode);
+  async sendChatMessage(channelId, text, roomCode, options = null) {
+    return this.chatService.sendChatMessage(channelId, text, roomCode || this.roomCode, options);
   }
 
   async sendWebhookMessage(params) {

@@ -283,7 +283,6 @@ export default function ServerSettingsModal({
       setAutomodSettings(server.automodSettings ?? DEFAULT_AUTOMOD_SETTINGS);
       setDiscoverConfig(server.discoverConfig ?? DEFAULT_DISCOVER_CONFIG);
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [server?.id]);
 
   // Keep live moderation & pending knock state synced without overwriting unsaved form edits

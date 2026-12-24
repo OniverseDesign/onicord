@@ -132,6 +132,7 @@ export default function UserListItem({
   flame = null,
   showFlame = true,
   isOwner = false,
+  isRelayNode = false,
   serverId = "",
   prioritizeActivity = false,
   hideAvatar = false,
@@ -147,7 +148,7 @@ export default function UserListItem({
 
   if (customStatus && !(prioritizeActivity && activity?.name)) {
     subtitle = (
-      <span className="text-onicord-text opacity-90 truncate block">
+      <span className="text-onicord-muted truncate block">
         {customStatus}
       </span>
     );
@@ -180,13 +181,13 @@ export default function UserListItem({
             : t("userPanel.playing", "Jugando a");
 
     subtitle = (
-      <span className="text-onicord-subtext group-hover:text-onicord-text transition-colors duration-fast truncate block">
+      <span className="text-onicord-muted group-hover:text-onicord-subtext transition-colors duration-fast truncate block">
         {isClient ? (
-          <strong className="font-semibold text-onicord-text">{prefix}</strong>
+          <strong className="font-semibold text-onicord-subtext">{prefix}</strong>
         ) : (
           <>
             {prefix}{" "}
-            <strong className="font-semibold text-onicord-text">
+            <strong className="font-semibold text-onicord-subtext">
               {activity.name}
             </strong>
           </>
@@ -203,12 +204,12 @@ export default function UserListItem({
 
   const textColor =
     isSpeaking && !isOffline
-      ? "text-onicord-text"
+      ? "text-onicord-subtext"
       : isSelf
-        ? "text-onicord-text"
+        ? "text-onicord-subtext"
         : isOffline
           ? "text-onicord-muted"
-          : "text-onicord-muted group-hover:text-onicord-text";
+          : "text-onicord-muted group-hover:text-onicord-subtext";
 
   const textSize = avatarSize === "sm" ? "text-sm" : "text-base";
   const subTextSize = avatarSize === "sm" ? "text-2xs tracking-normal" : "text-micro";
@@ -295,6 +296,17 @@ export default function UserListItem({
                       fill={true}
                       weight={400}
                       className="text-[#FFD700] shrink-0"
+                    />
+                  </span>
+                </Tooltip>
+              )}
+              {isRelayNode && (
+                <Tooltip content={t("common.archiveNode", "Nodo de archivo 24/7")} side="top">
+                  <span className="inline-flex items-center shrink-0 cursor-help">
+                    <MaterialIcon
+                      name="dns"
+                      size={14}
+                      className="text-onicord-info shrink-0"
                     />
                   </span>
                 </Tooltip>

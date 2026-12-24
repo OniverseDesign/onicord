@@ -21,6 +21,7 @@ import {
   renderHTMLForInput,
   applyMarkdownFormat,
   extractTextFromInput,
+  tryBuildMarkdownLinkFromPaste,
 } from "../../../lib/inputFormatter";
 import { soundEngine } from "../../../lib/soundEngine";
 import { triggerServerFlameInteraction } from "../../../lib/flameService";
@@ -338,6 +339,21 @@ export default function ThreadSidePanel({
     e.preventDefault();
     const text = e.clipboardData?.getData("text") || "";
     if (text) {
+      const el = tyrannyInputRef.current;
+      if (el && el.contains(window.getSelection()?.anchorNode)) {
+        const { start, end } = getSelectionCharacterOffsets(el);
+        const rawText = extractTextFromInput(el);
+        const linked = tryBuildMarkdownLinkFromPaste(rawText, start, end, text);
+        if (linked) {
+          setInput(linked.newText);
+          requestAnimationFrame(() => {
+            if (tyrannyInputRef.current) {
+              setSelectionOffsets(tyrannyInputRef.current, linked.caretPos, linked.caretPos);
+            }
+          });
+          return;
+        }
+      }
       document.execCommand("insertText", false, text);
     }
   };
