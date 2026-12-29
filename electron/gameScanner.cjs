@@ -28,21 +28,41 @@ function rebuildGamesMap() {
       ...g,
       priority: g.priority ?? 50,
       type: g.type || "game",
+      multiplayer: g.multiplayer || null,
       isCustom: false,
     });
   }
 
-  // 2. Merge with user's custom whitelist
+  // 2. Merge with user's custom whitelist and detected-game overrides
   for (const cg of customGamesList) {
     if (cg.enabled === false) continue;
-    if (!cg.exe) continue;
-    gamesMap.set(cg.exe.toLowerCase(), {
+    if (!cg.exe) {
+      if (cg.title && cg.multiplayer) {
+        const targetTitle = String(cg.title).trim().toLowerCase();
+        for (const [k, existing] of gamesMap.entries()) {
+          if (String(existing.title || "").trim().toLowerCase() === targetTitle) {
+            gamesMap.set(k, {
+              ...existing,
+              multiplayer: { ...(existing.multiplayer || {}), ...cg.multiplayer },
+            });
+          }
+        }
+      }
+      continue;
+    }
+    const key = cg.exe.toLowerCase();
+    const existing = gamesMap.get(key);
+    const mergedMultiplayer = cg.multiplayer
+      ? { ...(existing?.multiplayer || {}), ...cg.multiplayer }
+      : existing?.multiplayer || null;
+    gamesMap.set(key, {
       exe: cg.exe,
-      title: cg.title || cg.name || cg.exe,
-      cover: cg.cover || null,
-      type: cg.type || "game",
-      priority: cg.priority ?? 85,
-      isCustom: true,
+      title: cg.title || cg.name || existing?.title || cg.exe,
+      cover: cg.cover || existing?.cover || null,
+      type: cg.type || existing?.type || "game",
+      priority: cg.priority ?? existing?.priority ?? 85,
+      multiplayer: mergedMultiplayer,
+      isCustom: existing ? existing.isCustom : true,
     });
   }
 }
@@ -50,7 +70,7 @@ function rebuildGamesMap() {
 // Initialize games map
 rebuildGamesMap();
 
-let currentState = { name: null, cover: null, type: "game", startTime: null };
+let currentState = { name: null, cover: null, type: "game", startTime: null, exe: null, multiplayer: null };
 let lockedGame = null;
 let rpcActivity = null; // Highest priority if a game communicates via IPC/RPC
 let scannerStarted = false;
@@ -185,15 +205,17 @@ function updateState(bestGame, customTitle) {
   currentState = bestGame
     ? {
         name: targetName,
+        exe: bestGame.exe || null,
         cover: bestGame.cover,
         type: bestGame.type || "game",
+        multiplayer: bestGame.multiplayer || null,
         startTime:
           currentState.name === targetName
             ? currentState.startTime
             : Date.now(),
         source: bestGame.isCustom ? "custom" : "builtin",
       }
-    : { name: null, cover: null, type: "game", startTime: null };
+    : { name: null, exe: null, cover: null, type: "game", multiplayer: null, startTime: null };
 
   console.log(`[Rich Presence] Actividad (${currentState.type}): ${currentState.name || "Nada"}`);
 }
@@ -322,13 +344,14 @@ function setRpcActivity(activity) {
       smallCover: activity.smallCover || null,
       type: activity.type || "game",
       isCatalog: Boolean(activity.isCatalog),
+      multiplayer: activity.multiplayer || null,
       startTime: activity.startTime || Date.now(),
       party: activity.party || null,
       source: activity.source || "rpc",
     };
   } else {
     rpcActivity = null;
-    currentState = { name: null, cover: null, type: "game", startTime: null };
+    currentState = { name: null, exe: null, cover: null, type: "game", multiplayer: null, startTime: null };
   }
 
   if (onActivityChangeCallback) onActivityChangeCallback(currentState);
@@ -337,7 +360,7 @@ function setRpcActivity(activity) {
 
 function clearRpcActivity() {
   rpcActivity = null;
-  currentState = { name: null, cover: null, type: "game", startTime: null };
+  currentState = { name: null, exe: null, cover: null, type: "game", multiplayer: null, startTime: null };
   if (onActivityChangeCallback) onActivityChangeCallback(currentState);
   broadcast(globalMainWindow);
 

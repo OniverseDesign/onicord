@@ -495,7 +495,7 @@ export default function ThemeManagerTab({ profile }) {
             <button
               type="button"
               onClick={handleResetBgDefaults}
-              className="text-2xs font-bold text-onicord-accent bg-onicord-tint/5 hover:bg-onicord-hover px-2.5 py-1 rounded-lg transition-colors cursor-pointer"
+              className="onicord-btn-reset-inline"
             >
               {t("settings.theme.resetThemeDefaults", "Restablecer Fondo")}
             </button>

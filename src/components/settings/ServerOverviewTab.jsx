@@ -345,7 +345,7 @@ export default function ServerOverviewTab({
                               template: "",
                             }))
                           }
-                          className="text-2xs text-onicord-accent hover:underline cursor-pointer"
+                          className="onicord-btn-reset-inline"
                         >
                           {t("serverSettings.overview.restoreDefaultTemplate", "Restablecer a plantilla por defecto")}
                         </button>

@@ -7,6 +7,7 @@ import { getEffectiveProfile } from "../../lib/profileUtils";
 import ModalShell, {
   ModalButton,
 } from "../ui/ModalShell";
+import SegmentedControl from "../ui/SegmentedControl";
 
 const ServerOverviewTab = lazy(() => import("../settings/ServerOverviewTab"));
 const ServerChannelsTab = lazy(() => import("../settings/ServerChannelsTab"));
@@ -73,9 +74,14 @@ export default function ServerSettingsModal({
 
   const SECTIONS = useMemo(
     () => {
+      const groupServer = t("serverSettings.groups.server", "Servidor");
+      const groupCommunity = t("serverSettings.groups.community", "Comunidad");
+      const groupAdvanced = t("serverSettings.groups.advanced", "Avanzado");
+
       const base = [
         {
           id: "overview",
+          group: groupServer,
           label: t("serverSettings.tabs.overview"),
           icon: "settings",
           keywords: ["general", "servidor", "nombre", "icono", "banner", "eliminar"],
@@ -87,132 +93,163 @@ export default function ServerSettingsModal({
           ],
         },
       ];
+
       if (hasAdvanced) {
-        base.push(
-          {
-            id: "channels",
-            label: t("serverSettings.tabs.channels"),
-            icon: "tag",
-            keywords: ["canales", "texto", "voz", "categorias", "chat"],
-            features: [
-              { id: "textChannels", label: t("serverSettings.channels.text", "Canales de texto"), keywords: ["texto", "chat", "mensajes", "crear canal"] },
-              { id: "voiceChannels", label: t("serverSettings.channels.voice", "Canales de voz"), keywords: ["voz", "llamada", "lounges", "audio", "hablar"] },
-              { id: "categories", label: t("serverSettings.channels.categories", "Categorías de canales"), keywords: ["categoria", "organizar", "reordenar", "grupos"] },
-            ],
-          },
-          {
-            id: "roles",
-            label: t("serverSettings.tabs.roles"),
-            icon: "shield",
-            keywords: ["roles", "permisos", "rangos", "moderacion", "seguridad"],
-            features: [
-              { id: "roleList", label: t("serverSettings.roles.list", "Roles y jerarquía"), keywords: ["roles", "rangos", "jerarquia", "admin", "moderador"] },
-              { id: "rolePermissions", label: t("serverSettings.roles.permissions", "Permisos de roles"), keywords: ["permisos", "privilegios", "seguridad", "expulsar"] },
-            ],
-          }
-        );
-      }
-      if (hasAdmin) {
-        base.push(
-          {
-            id: "members",
-            label: t("serverSettings.tabs.members", "Miembros"),
-            icon: "group",
-            keywords: ["miembros", "usuarios", "personas", "lista", "kick", "ban"],
-            features: [
-              { id: "memberList", label: t("serverSettings.members.list", "Miembros sincronizados P2P"), keywords: ["miembros", "usuarios", "amigos", "personas", "lista"] },
-              { id: "memberKickBan", label: t("serverSettings.members.kickBan", "Expulsar o banear miembros"), keywords: ["kick", "ban", "expulsar", "bloquear", "echar"] },
-            ],
-          },
-          {
-            id: "automod",
-            label: t("serverSettings.tabs.automod", "AutoMod"),
-            icon: "gavel",
-            keywords: ["automod", "moderacion", "censura", "spam", "palabras", "filtro"],
-            features: [
-              { id: "automodConfig", label: t("serverSettings.automod.title", "AutoMod"), keywords: ["automod", "censura", "spam", "palabras", "enlaces"] },
-            ],
-          },
-          {
-            id: "audit",
-            label: t("serverSettings.tabs.audit", "Auditoría"),
-            icon: "history",
-            keywords: ["auditoria", "historial", "seguridad", "log", "registro"],
-            features: [
-              { id: "auditLog", label: t("serverSettings.audit.log", "Registro de auditoría del servidor"), keywords: ["auditoria", "historial", "cambios", "seguridad", "log"] },
-            ],
-          }
-        );
-      }
-      base.push(
-        {
-          id: "invite",
-          label: t("serverSettings.tabs.invites"),
-          icon: "link",
-          keywords: ["invitaciones", "enlace", "link", "roomcode", "codigo"],
+        base.push({
+          id: "channels",
+          group: groupServer,
+          label: t("serverSettings.tabs.channels"),
+          icon: "tag",
+          keywords: ["canales", "texto", "voz", "categorias", "chat"],
           features: [
-            { id: "roomCode", label: t("serverSettings.invite.roomCode", "Código de sala P2P (roomCode)"), keywords: ["codigo", "roomcode", "clave", "enlace"] },
-            { id: "webInvite", label: t("serverSettings.invite.webInvite", "Enlace de invitación web"), keywords: ["invitacion", "link", "url", "unirse", "compartir"] },
+            { id: "textChannels", label: t("serverSettings.channels.text", "Canales de texto"), keywords: ["texto", "chat", "mensajes", "crear canal"] },
+            { id: "voiceChannels", label: t("serverSettings.channels.voice", "Canales de voz"), keywords: ["voz", "llamada", "lounges", "audio", "hablar"] },
+            { id: "categories", label: t("serverSettings.channels.categories", "Categorías de canales"), keywords: ["categoria", "organizar", "reordenar", "grupos"] },
           ],
-        },
-        {
-          id: "storage",
-          label: t("serverSettings.tabs.storage", "Almacenamiento"),
-          icon: "folder",
-          keywords: ["almacenamiento", "disco", "archivos", "mensajes", "peso", "limpiar"],
-          features: [
-            { id: "storageStats", label: t("serverSettings.storage.stats", "Espacio en disco y mensajes"), keywords: ["almacenamiento", "disco", "archivos", "mensajes", "peso"] },
-            { id: "clearStorage", label: t("serverSettings.storage.clear", "Limpiar caché de archivos locales"), keywords: ["limpiar", "borrar", "purgar", "optimizar"] },
-          ],
+        });
+      }
+
+      if (hasAdvanced || hasAdmin) {
+        const mrFeatures = [];
+        if (hasAdmin) {
+          mrFeatures.push(
+            { id: "memberList", label: t("serverSettings.members.list", "Miembros sincronizados P2P"), keywords: ["miembros", "usuarios", "amigos", "personas", "lista"] },
+            { id: "memberKickBan", label: t("serverSettings.members.kickBan", "Expulsar o banear miembros"), keywords: ["kick", "ban", "expulsar", "bloquear", "echar"] }
+          );
         }
-      );
+        if (hasAdvanced) {
+          mrFeatures.push(
+            { id: "roleList", label: t("serverSettings.roles.list", "Roles y jerarquía"), keywords: ["roles", "rangos", "jerarquia", "admin", "moderador"] },
+            { id: "rolePermissions", label: t("serverSettings.roles.permissions", "Permisos de roles"), keywords: ["permisos", "privilegios", "seguridad", "expulsar"] }
+          );
+        }
+        base.push({
+          id: "membersAndRoles",
+          group: groupCommunity,
+          label:
+            hasAdmin && hasAdvanced
+              ? t("serverSettings.tabs.membersAndRoles", "Miembros y Roles")
+              : hasAdmin
+                ? t("serverSettings.tabs.members", "Miembros")
+                : t("serverSettings.tabs.roles", "Roles"),
+          icon: "group",
+          keywords: ["miembros", "usuarios", "personas", "lista", "kick", "ban", "roles", "permisos", "rangos", "moderacion", "seguridad"],
+          features: mrFeatures,
+        });
+      }
+
+      if (hasAdmin) {
+        base.push({
+          id: "moderation",
+          group: groupCommunity,
+          label: t("serverSettings.tabs.moderation", "Moderación"),
+          icon: "gavel",
+          keywords: ["automod", "moderacion", "censura", "spam", "palabras", "filtro", "auditoria", "historial", "seguridad", "log", "registro"],
+          features: [
+            { id: "automodConfig", label: t("serverSettings.automod.title", "AutoMod"), keywords: ["automod", "censura", "spam", "palabras", "enlaces"] },
+            { id: "auditLog", label: t("serverSettings.audit.log", "Registro de auditoría del servidor"), keywords: ["auditoria", "historial", "cambios", "seguridad", "log"] },
+          ],
+        });
+      }
+
+      const invFeatures = [
+        { id: "roomCode", label: t("serverSettings.invite.roomCode", "Código de sala P2P (roomCode)"), keywords: ["codigo", "roomcode", "clave", "enlace"] },
+        { id: "webInvite", label: t("serverSettings.invite.webInvite", "Enlace de invitación web"), keywords: ["invitacion", "link", "url", "unirse", "compartir"] },
+      ];
       if (hasAdvanced) {
-        base.push(
-          {
-            id: "plugins",
-            label: t("serverSettings.tabs.plugins", "Complementos"),
-            icon: "extension",
-            keywords: ["complementos", "addons", "plugins", "juegos", "arcade", "isla"],
-            features: [
-              { id: "serverPlugins", label: t("serverSettings.plugins.title", "Complementos activos en el servidor"), keywords: ["addons", "complementos", "servidor", "juegos", "arcade", "isla"] },
-            ],
-          },
-          {
-            id: "discover",
-            label: t("serverSettings.tabs.discover", "Descubrimiento"),
-            icon: "explore",
-            keywords: ["descubrir", "discover", "comunidad", "publico", "aprobacion"],
-            features: [
-              { id: "discoverSettings", label: "Publicar en Onicord Discover", keywords: ["discover", "publico", "explorar"] },
-            ],
-          },
-          {
-            id: "network",
-            label: t("serverSettings.tabs.network", "Red"),
-            icon: "dns",
-            keywords: ["red", "p2p", "hyperswarm", "dht", "webrtc", "peers"],
-            features: [
-              { id: "p2pStatus", label: t("serverSettings.network.p2p", "Estado de red Hyperswarm DHT"), keywords: ["red", "p2p", "enjambre", "swarm", "dht", "peers", "conexiones"] },
-              { id: "webrtcStats", label: t("serverSettings.network.webrtc", "Diagnóstico de canales WebRTC"), keywords: ["webrtc", "latencia", "ping", "paquetes"] },
-            ],
-          },
-          {
-            id: "webhooks",
-            label: t("serverSettings.tabs.webhooks", "Webhooks"),
-            icon: "hub",
-            keywords: ["webhooks", "api", "bots", "notificaciones", "discord", "http", "rss"],
-            features: [
-              { id: "incomingWebhooks", label: t("serverSettings.webhooks.incomingFeature", "Webhooks entrantes (API / Discord)"), keywords: ["webhook", "entrante", "api", "bot", "discord", "curl", "notificaciones"] },
-              { id: "outgoingWebhooks", label: t("serverSettings.webhooks.outgoingFeature", "Webhooks salientes (Polling de feeds/APIs)"), keywords: ["saliente", "polling", "rss", "feed", "intervalo"] },
-            ],
-          }
+        invFeatures.push({
+          id: "discoverSettings",
+          label: "Publicar en Onicord Discover",
+          keywords: ["discover", "publico", "explorar"],
+        });
+      }
+      base.push({
+        id: "invitesAndDiscover",
+        group: groupCommunity,
+        label: hasAdvanced
+          ? t("serverSettings.tabs.invitesAndDiscover", "Acceso")
+          : t("serverSettings.tabs.invites"),
+        icon: "link",
+        keywords: hasAdvanced
+          ? ["invitaciones", "enlace", "link", "roomcode", "codigo", "descubrir", "discover", "comunidad", "publico", "aprobacion"]
+          : ["invitaciones", "enlace", "link", "roomcode", "codigo"],
+        features: invFeatures,
+      });
+
+      if (hasAdvanced) {
+        base.push({
+          id: "integrations",
+          group: groupAdvanced,
+          label: t("serverSettings.tabs.integrations", "Integraciones"),
+          icon: "extension",
+          keywords: ["complementos", "addons", "plugins", "juegos", "arcade", "isla", "webhooks", "api", "bots", "notificaciones", "discord", "http", "rss"],
+          features: [
+            { id: "serverPlugins", label: t("serverSettings.plugins.title", "Complementos activos en el servidor"), keywords: ["addons", "complementos", "servidor", "juegos", "arcade", "isla"] },
+            { id: "incomingWebhooks", label: t("serverSettings.webhooks.incomingFeature", "Webhooks entrantes (API / Discord)"), keywords: ["webhook", "entrante", "api", "bot", "discord", "curl", "notificaciones"] },
+            { id: "outgoingWebhooks", label: t("serverSettings.webhooks.outgoingFeature", "Webhooks salientes (Polling de feeds/APIs)"), keywords: ["saliente", "polling", "rss", "feed", "intervalo"] },
+          ],
+        });
+      }
+
+      const sysFeatures = [];
+      if (hasAdvanced) {
+        sysFeatures.push(
+          { id: "p2pStatus", label: t("serverSettings.network.p2p", "Estado de red Hyperswarm DHT"), keywords: ["red", "p2p", "enjambre", "swarm", "dht", "peers", "conexiones"] },
+          { id: "webrtcStats", label: t("serverSettings.network.webrtc", "Diagnóstico de canales WebRTC"), keywords: ["webrtc", "latencia", "ping", "paquetes"] }
         );
       }
+      sysFeatures.push(
+        { id: "storageStats", label: t("serverSettings.storage.stats", "Espacio en disco y mensajes"), keywords: ["almacenamiento", "disco", "archivos", "mensajes", "peso"] },
+        { id: "clearStorage", label: t("serverSettings.storage.clear", "Limpiar caché de archivos locales"), keywords: ["limpiar", "borrar", "purgar", "optimizar"] }
+      );
+      base.push({
+        id: "systemAndNetwork",
+        group: groupAdvanced,
+        label: hasAdvanced
+          ? t("serverSettings.tabs.systemAndNetwork", "Sistema y Red")
+          : t("serverSettings.tabs.storage", "Almacenamiento"),
+        icon: hasAdvanced ? "dns" : "folder",
+        keywords: hasAdvanced
+          ? ["red", "p2p", "hyperswarm", "dht", "webrtc", "peers", "almacenamiento", "disco", "archivos", "mensajes", "peso", "limpiar"]
+          : ["almacenamiento", "disco", "archivos", "mensajes", "peso", "limpiar"],
+        features: sysFeatures,
+      });
+
       return base;
     },
     [t, hasAdvanced, hasAdmin]
   );
   const [section, setSection] = useState("overview");
+  const [membersRolesSubTab, setMembersRolesSubTab] = useState(() => (hasAdmin ? "members" : "roles"));
+  const [moderationSubTab, setModerationSubTab] = useState("automod");
+  const [invitesSubTab, setInvitesSubTab] = useState("invite");
+  const [integrationsSubTab, setIntegrationsSubTab] = useState("plugins");
+  const [systemSubTab, setSystemSubTab] = useState(() => (hasAdvanced ? "network" : "storage"));
+
+  const handleSectionChange = (nextSection, featureId = null) => {
+    setSection(nextSection);
+    if (featureId === "memberList" || featureId === "memberKickBan") {
+      setMembersRolesSubTab("members");
+    } else if (featureId === "roleList" || featureId === "rolePermissions") {
+      setMembersRolesSubTab("roles");
+    } else if (featureId === "automodConfig") {
+      setModerationSubTab("automod");
+    } else if (featureId === "auditLog") {
+      setModerationSubTab("audit");
+    } else if (featureId === "roomCode" || featureId === "webInvite") {
+      setInvitesSubTab("invite");
+    } else if (featureId === "discoverSettings") {
+      setInvitesSubTab("discover");
+    } else if (featureId === "serverPlugins") {
+      setIntegrationsSubTab("plugins");
+    } else if (featureId === "incomingWebhooks" || featureId === "outgoingWebhooks") {
+      setIntegrationsSubTab("webhooks");
+    } else if (featureId === "p2pStatus" || featureId === "webrtcStats") {
+      setSystemSubTab("network");
+    } else if (featureId === "storageStats" || featureId === "clearStorage") {
+      setSystemSubTab("storage");
+    }
+  };
   const [name, setName] = useState(server?.name ?? "");
   const [icon, setIcon] = useState(server?.icon ?? null);
   const [banner, setBanner] = useState(server?.banner ?? null);
@@ -306,6 +343,13 @@ export default function ServerSettingsModal({
       setSection("overview");
     }
   }, [SECTIONS, section]);
+
+  useEffect(() => {
+    if (!hasAdmin && membersRolesSubTab === "members") setMembersRolesSubTab("roles");
+    if (!hasAdvanced && membersRolesSubTab === "roles") setMembersRolesSubTab("members");
+    if (!hasAdvanced && invitesSubTab === "discover") setInvitesSubTab("invite");
+    if (!hasAdvanced && systemSubTab === "network") setSystemSubTab("storage");
+  }, [hasAdmin, hasAdvanced, membersRolesSubTab, invitesSubTab, systemSubTab]);
 
   const updateChannelById = (id, field, value) => {
     setChannels((prev) =>
@@ -695,12 +739,7 @@ export default function ServerSettingsModal({
   ]);
 
   const renderFooter = () => {
-    if (!hasAdvanced || !hasUnsavedChanges)
-      return (
-        <ModalButton key="btn-ready" variant="primary" onClick={onClose}>
-          {t("common.confirm")}
-        </ModalButton>
-      );
+    if (!hasAdvanced || !hasUnsavedChanges) return null;
     return (
       <>
         <ModalButton key="btn-cancel" variant="secondary" onClick={onClose} disabled={busy}>
@@ -809,7 +848,7 @@ export default function ServerSettingsModal({
       subtitle={server.name}
       sections={SECTIONS}
       activeSection={section}
-      onSectionChange={setSection}
+      onSectionChange={handleSectionChange}
       onClose={onClose}
       footer={renderFooter()}
     >
@@ -862,119 +901,195 @@ export default function ServerSettingsModal({
         />
       )}
 
-      {section === "roles" && (
-        <ServerRolesTab
-          nuevoRoleName={nuevoRoleName}
-          setNuevoRoleName={setNuevoRoleName}
-          handleAddRole={handleAddRole}
-          roles={roles}
-          handleRoleDragStart={handleRoleDragStart}
-          handleDragOver={handleDragOver}
-          handleRoleDrop={handleRoleDrop}
-          handleUpdateRole={handleUpdateRole}
-          handleRemoveRole={handleRemoveRole}
-          todosLosMiembros={todosLosMiembros}
-          userRoles={userRoles}
-          handleAssignRole={handleAssignRole}
-          handleRemoveUserRole={handleRemoveUserRole}
-          profile={profile}
-          ownerId={serverWithCopy?.ownerId}
-          hasAdmin={hasAdmin}
-          defaultRoleSettings={defaultRoleSettings}
-          setDefaultRoleSettings={setDefaultRoleSettings}
-        />
+      {section === "membersAndRoles" && (hasAdmin || hasAdvanced) && (
+        <div className="space-y-4">
+          {hasAdmin && hasAdvanced && (
+            <div className="onicord-settings-row flex-col items-stretch gap-2.5">
+              <SegmentedControl
+                role="tablist"
+                playSound
+                value={membersRolesSubTab}
+                onChange={setMembersRolesSubTab}
+                options={[
+                  { value: "members", label: t("serverSettings.tabs.members", "Miembros") },
+                  { value: "roles", label: t("serverSettings.tabs.roles", "Roles") },
+                ]}
+              />
+            </div>
+          )}
+          {(!hasAdvanced || (hasAdmin && membersRolesSubTab === "members")) ? (
+            <ServerMembersTab
+              server={serverWithCopy}
+              roles={roles}
+              todosLosMiembros={todosLosMiembros}
+              userRoles={userRoles}
+              handleAssignRole={handleAssignRole}
+              handleRemoveUserRole={handleRemoveUserRole}
+              profile={profile}
+              bannedUsers={bannedUsers}
+              setBannedUsers={setBannedUsers}
+              kickedUsers={kickedUsers}
+              setKickedUsers={setKickedUsers}
+              onUpdateServer={onSave || onSaved}
+            />
+          ) : (
+            <ServerRolesTab
+              nuevoRoleName={nuevoRoleName}
+              setNuevoRoleName={setNuevoRoleName}
+              handleAddRole={handleAddRole}
+              roles={roles}
+              handleRoleDragStart={handleRoleDragStart}
+              handleDragOver={handleDragOver}
+              handleRoleDrop={handleRoleDrop}
+              handleUpdateRole={handleUpdateRole}
+              handleRemoveRole={handleRemoveRole}
+              todosLosMiembros={todosLosMiembros}
+              userRoles={userRoles}
+              handleAssignRole={handleAssignRole}
+              handleRemoveUserRole={handleRemoveUserRole}
+              profile={profile}
+              ownerId={serverWithCopy?.ownerId}
+              hasAdmin={hasAdmin}
+              defaultRoleSettings={defaultRoleSettings}
+              setDefaultRoleSettings={setDefaultRoleSettings}
+            />
+          )}
+        </div>
       )}
 
-      {section === "members" && (
-        <ServerMembersTab
-          server={serverWithCopy}
-          roles={roles}
-          todosLosMiembros={todosLosMiembros}
-          userRoles={userRoles}
-          handleAssignRole={handleAssignRole}
-          handleRemoveUserRole={handleRemoveUserRole}
-          profile={profile}
-          bannedUsers={bannedUsers}
-          setBannedUsers={setBannedUsers}
-          kickedUsers={kickedUsers}
-          setKickedUsers={setKickedUsers}
-          onUpdateServer={onSave || onSaved}
-        />
+      {section === "moderation" && hasAdmin && (
+        <div className="space-y-4">
+          <div className="onicord-settings-row flex-col items-stretch gap-2.5">
+            <SegmentedControl
+              role="tablist"
+              playSound
+              value={moderationSubTab}
+              onChange={setModerationSubTab}
+              options={[
+                { value: "automod", label: t("serverSettings.tabs.automod", "AutoMod") },
+                { value: "audit", label: t("serverSettings.tabs.audit", "Auditoría") },
+              ]}
+            />
+          </div>
+          {moderationSubTab === "automod" ? (
+            <ServerAutomodTab
+              automodSettings={automodSettings}
+              setAutomodSettings={setAutomodSettings}
+              roles={roles}
+              channels={channels}
+            />
+          ) : (
+            <ServerAuditTab
+              server={serverWithCopy}
+              profile={profile}
+            />
+          )}
+        </div>
       )}
 
-      {section === "invite" && (
-        <ServerInviteTab
-          server={server}
-          copyCode={copyCode}
-          copied={copied}
-          canManageInvites={Boolean(serverWithCopy?.isOwner || hasAdmin)}
-          onServerUpdated={onSaved || onSave}
-        />
+      {section === "invitesAndDiscover" && (
+        <div className="space-y-4">
+          {hasAdvanced && (
+            <div className="onicord-settings-row flex-col items-stretch gap-2.5">
+              <SegmentedControl
+                role="tablist"
+                playSound
+                value={invitesSubTab}
+                onChange={setInvitesSubTab}
+                options={[
+                  { value: "invite", label: t("serverSettings.tabs.invites", "Invitaciones") },
+                  { value: "discover", label: t("serverSettings.tabs.discover", "Descubrimiento") },
+                ]}
+              />
+            </div>
+          )}
+          {(!hasAdvanced || invitesSubTab === "invite") ? (
+            <ServerInviteTab
+              server={server}
+              copyCode={copyCode}
+              copied={copied}
+              canManageInvites={Boolean(serverWithCopy?.isOwner || hasAdmin)}
+              onServerUpdated={onSaved || onSave}
+            />
+          ) : (
+            <ServerDiscoverTab
+              server={serverWithCopy}
+              profile={profile}
+              peers={peers}
+              discoverConfig={discoverConfig}
+              setDiscoverConfig={setDiscoverConfig}
+            />
+          )}
+        </div>
       )}
 
-      {section === "plugins" && hasAdvanced && (
-        <ServerPluginsTab
-          server={{ ...serverWithCopy, plugins: serverPlugins }}
-          onUpdateServer={(updated) => {
-            setServerPlugins(updated.plugins || []);
-            (onSaved || onSave)?.(updated);
-          }}
-          onCloseSettings={onClose}
-        />
+      {section === "integrations" && hasAdvanced && (
+        <div className="space-y-4">
+          <div className="onicord-settings-row flex-col items-stretch gap-2.5">
+            <SegmentedControl
+              role="tablist"
+              playSound
+              value={integrationsSubTab}
+              onChange={setIntegrationsSubTab}
+              options={[
+                { value: "plugins", label: t("serverSettings.tabs.plugins", "Complementos") },
+                { value: "webhooks", label: t("serverSettings.tabs.webhooks", "Webhooks") },
+              ]}
+            />
+          </div>
+          {integrationsSubTab === "plugins" ? (
+            <ServerPluginsTab
+              server={{ ...serverWithCopy, plugins: serverPlugins }}
+              onUpdateServer={(updated) => {
+                setServerPlugins(updated.plugins || []);
+                (onSaved || onSave)?.(updated);
+              }}
+              onCloseSettings={onClose}
+            />
+          ) : (
+            <ServerWebhooksTab
+              server={serverWithCopy}
+              onUpdateServer={onSaved}
+              profile={profile}
+            />
+          )}
+        </div>
       )}
 
-      {section === "discover" && hasAdvanced && (
-        <ServerDiscoverTab
-          server={serverWithCopy}
-          profile={profile}
-          peers={peers}
-          discoverConfig={discoverConfig}
-          setDiscoverConfig={setDiscoverConfig}
-        />
-      )}
-
-      {section === "storage" && (
-        <ServerStorageTab
-          server={server}
-        />
-      )}
-      
-      {section === "network" && (
-        <ServerNetworkTab
-          iceServers={iceServers}
-          setIceServers={setIceServers}
-          directConnectionEnabled={directConnectionEnabled}
-          setDirectConnectionEnabled={setDirectConnectionEnabled}
-          directIP={directIP}
-          setDirectIP={setDirectIP}
-          directPort={directPort}
-          setDirectPort={setDirectPort}
-          roomCode={server.roomCode}
-        />
-      )}
-
-      {section === "webhooks" && (
-        <ServerWebhooksTab
-          server={serverWithCopy}
-          onUpdateServer={onSaved}
-          profile={profile}
-        />
-      )}
-      
-      {section === "automod" && (
-        <ServerAutomodTab
-          automodSettings={automodSettings}
-          setAutomodSettings={setAutomodSettings}
-          roles={roles}
-          channels={channels}
-        />
-      )}
-
-      {section === "audit" && (
-        <ServerAuditTab
-          server={serverWithCopy}
-          profile={profile}
-        />
+      {section === "systemAndNetwork" && (
+        <div className="space-y-4">
+          {hasAdvanced && (
+            <div className="onicord-settings-row flex-col items-stretch gap-2.5">
+              <SegmentedControl
+                role="tablist"
+                playSound
+                value={systemSubTab}
+                onChange={setSystemSubTab}
+                options={[
+                  { value: "network", label: t("serverSettings.tabs.network", "Red") },
+                  { value: "storage", label: t("serverSettings.tabs.storage", "Almacenamiento") },
+                ]}
+              />
+            </div>
+          )}
+          {(hasAdvanced && systemSubTab === "network") ? (
+            <ServerNetworkTab
+              iceServers={iceServers}
+              setIceServers={setIceServers}
+              directConnectionEnabled={directConnectionEnabled}
+              setDirectConnectionEnabled={setDirectConnectionEnabled}
+              directIP={directIP}
+              setDirectIP={setDirectIP}
+              directPort={directPort}
+              setDirectPort={setDirectPort}
+              roomCode={server.roomCode}
+            />
+          ) : (
+            <ServerStorageTab
+              server={server}
+            />
+          )}
+        </div>
       )}
       </Suspense>
       

@@ -40,6 +40,7 @@ export default function HomeView({
   const [serverToDelete, setServerToDelete] = useState(null);
   const [isAppSettingsOpen, setIsAppSettingsOpen] = useState(false);
   const [appSettingsInitialSection, setAppSettingsInitialSection] = useState("general");
+  const [appSettingsInitialFeatureId, setAppSettingsInitialFeatureId] = useState(null);
   const [appSettingsInitialServerScope, setAppSettingsInitialServerScope] = useState(null);
   const [activeChannelId, setActiveChannelId] = useState(null);
   const [evictionModal, setEvictionModal] = useState(null);
@@ -55,16 +56,27 @@ export default function HomeView({
   const handleOpenAppSettings = useCallback((section = "general", context = null) => {
     if (window.__ONICORD_DEMO__) return;
     const targetSection = typeof section === "string" ? section : (section?.section || "general");
-    const targetScope = typeof section === "object" && section?.serverId ? section.serverId : (context?.serverId || null);
+    const targetFeatureId =
+      typeof section === "object" && section?.featureId
+        ? section.featureId
+        : (context?.featureId || null);
+    const targetScope =
+      typeof section === "object" && section?.serverId
+        ? section.serverId
+        : (context?.serverId || null);
     setAppSettingsInitialServerScope(targetScope);
     setAppSettingsInitialSection(targetSection);
+    setAppSettingsInitialFeatureId(targetFeatureId);
     setIsAppSettingsOpen(true);
   }, []);
 
   useEffect(() => {
     const handleOpenAppSettingsEvent = (e) => {
       const targetSection = e.detail?.section || "general";
-      handleOpenAppSettings(targetSection, { serverId: e.detail?.serverId || null });
+      handleOpenAppSettings(targetSection, {
+        serverId: e.detail?.serverId || null,
+        featureId: e.detail?.featureId || null,
+      });
     };
     window.addEventListener("onicord:open-app-settings", handleOpenAppSettingsEvent);
     window.addEventListener("onicord:open-settings", handleOpenAppSettingsEvent);
@@ -791,12 +803,16 @@ export default function HomeView({
           <AppSettingsModal
             profile={profile}
             onSaved={onProfileChange}
-            onClose={() => setIsAppSettingsOpen(false)}
+            onClose={() => {
+              setIsAppSettingsOpen(false);
+              setAppSettingsInitialFeatureId(null);
+            }}
             servers={servers}
             currentServer={activeServer}
             activeServerId={activeServer?.id}
             onDeleteAccount={onDeleteAccount}
             initialSection={appSettingsInitialSection}
+            initialFeatureId={appSettingsInitialFeatureId}
             initialServerScope={appSettingsInitialServerScope}
           />
         </Suspense>
@@ -951,9 +967,20 @@ export default function HomeView({
             onClose={() => setIsQuickSwitcherOpen(false)}
             servers={servers}
             activeServerId={activeServer?.id || null}
+            activeServer={activeServer}
+            isInRoom={activeView === "server" && Boolean(activeServer)}
+            peers={onlinePeers}
+            profile={profile}
             onSelectServer={(serverId) => handleSelectServer(serverId)}
             onGoHome={() => setActiveView("home")}
+            onOpenDiscover={() => setActiveView("discover")}
             onOpenSettings={handleOpenAppSettings}
+            onOpenServerSettings={() => {
+              if (activeServer) {
+                setSettingsServer(activeServer);
+                setShowSettings(true);
+              }
+            }}
           />
         </Suspense>
       )}

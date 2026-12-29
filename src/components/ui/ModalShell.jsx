@@ -30,6 +30,7 @@ export default function ModalShell({
   sidebarFooter,
   searchable = true,
   searchPlaceholder,
+  initialFeatureId = null,
 }) {
   const { t } = useTranslation();
   const effectivePlaceholder = searchPlaceholder || t("common.searchSettings", "Buscar ajustes...");
@@ -102,28 +103,39 @@ export default function ModalShell({
       .filter(Boolean);
   }, [sections, normalizedQuery]);
 
+  const scrollToFeature = useCallback((featureId) => {
+    if (!featureId) return;
+    setTimeout(() => {
+      if (!contentRef.current) return;
+      const target = contentRef.current.querySelector(
+        `[data-setting-id="${featureId}"], #setting-${featureId}, #${featureId}`
+      );
+      if (target) {
+        target.scrollIntoView({ behavior: "smooth", block: "center" });
+        target.classList.remove("onicord-highlight-target");
+        void target.offsetWidth;
+        target.classList.add("onicord-highlight-target");
+        setTimeout(() => {
+          target.classList.remove("onicord-highlight-target");
+        }, 1800);
+      }
+    }, 180);
+  }, []);
+
   const handleSelectFeature = useCallback(
     (sectionId, featureId) => {
       soundEngine.playNav("select");
       onSectionChange?.(sectionId, featureId);
-      setTimeout(() => {
-        if (!contentRef.current) return;
-        const target = contentRef.current.querySelector(
-          `[data-setting-id="${featureId}"], #setting-${featureId}, #${featureId}`
-        );
-        if (target) {
-          target.scrollIntoView({ behavior: "smooth", block: "center" });
-          target.classList.remove("onicord-highlight-target");
-          void target.offsetWidth;
-          target.classList.add("onicord-highlight-target");
-          setTimeout(() => {
-            target.classList.remove("onicord-highlight-target");
-          }, 1800);
-        }
-      }, 140);
+      scrollToFeature(featureId);
     },
-    [activeSection, onSectionChange]
+    [onSectionChange, scrollToFeature]
   );
+
+  useEffect(() => {
+    if (initialFeatureId) {
+      scrollToFeature(initialFeatureId);
+    }
+  }, [initialFeatureId, activeSection, scrollToFeature]);
 
   const handleSearchKeyDown = (e) => {
     if (e.key === "Escape") {

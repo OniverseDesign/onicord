@@ -1,6 +1,7 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import MaterialIcon from "../icons/MaterialIcon";
+import { getPlaytimeData, formatPlaytime, formatRelativeDate } from "../../lib/playtimeTracker";
 
 export default function GamesActivityTab({
   showRichPresence,
@@ -14,6 +15,17 @@ export default function GamesActivityTab({
   const [notification, setNotification] = useState(null);
   const [editingId, setEditingId] = useState(null);
   const [editTitle, setEditTitle] = useState("");
+  const [playtimeMap, setPlaytimeMap] = useState(() => getPlaytimeData());
+
+  // Subscribe to playtime updates for automatically detected games list
+  useEffect(() => {
+    const handlePlaytimeUpdate = (e) => {
+      if (e?.detail) setPlaytimeMap(e.detail);
+      else setPlaytimeMap(getPlaytimeData());
+    };
+    window.addEventListener("onicord-playtime-updated", handlePlaytimeUpdate);
+    return () => window.removeEventListener("onicord-playtime-updated", handlePlaytimeUpdate);
+  }, []);
 
   // Subscribe to local client activity
   useEffect(() => {
@@ -100,6 +112,123 @@ export default function GamesActivityTab({
       prev.map((g) => (g.id === id ? { ...g, enabled: !g.enabled } : g))
     );
   };
+
+  const handleToggleMultiplayer = (id, key) => {
+    setCustomGames((prev) =>
+      prev.map((g) => {
+        if (g.id !== id) return g;
+        const currentMp = g.multiplayer || {};
+        return {
+          ...g,
+          multiplayer: {
+            ...currentMp,
+            [key]: !currentMp[key],
+          },
+        };
+      })
+    );
+  };
+
+  const findOverrideForDetected = (item) => {
+    const targetExe = item?.exe ? String(item.exe).toLowerCase() : null;
+    const targetTitle = String(item?.name || item?.title || "").trim().toLowerCase();
+    return customGames.find(
+      (g) =>
+        (targetExe && g.exe && String(g.exe).toLowerCase() === targetExe) ||
+        (targetTitle && g.title && String(g.title).trim().toLowerCase() === targetTitle)
+    );
+  };
+
+  const getEffectiveMultiplayer = (item) => {
+    const override = findOverrideForDetected(item);
+    return {
+      ...(item?.multiplayer || {}),
+      ...(override?.multiplayer || {}),
+    };
+  };
+
+  const handleToggleDetectedMultiplayer = (item, key) => {
+    const targetExe = item?.exe ? String(item.exe).toLowerCase() : null;
+    const targetTitle = String(item?.name || item?.title || "").trim();
+    const targetTitleLower = targetTitle.toLowerCase();
+    if (!targetTitle && !targetExe) return;
+
+    setCustomGames((prev) => {
+      const idx = prev.findIndex(
+        (g) =>
+          (targetExe && g.exe && String(g.exe).toLowerCase() === targetExe) ||
+          (targetTitleLower && g.title && String(g.title).trim().toLowerCase() === targetTitleLower)
+      );
+      if (idx >= 0) {
+        const current = prev[idx];
+        const baseMp = { ...(item?.multiplayer || {}), ...(current.multiplayer || {}) };
+        const updated = {
+          ...current,
+          exe: current.exe || item?.exe || null,
+          multiplayer: {
+            ...baseMp,
+            [key]: !baseMp[key],
+          },
+        };
+        return prev.map((g, i) => (i === idx ? updated : g));
+      }
+      const baseMp = { ...(item?.multiplayer || {}) };
+      return [
+        ...prev,
+        {
+          id: crypto.randomUUID(),
+          exe: item?.exe || null,
+          title: targetTitle || item?.exe,
+          type: item?.type || "game",
+          cover: item?.cover || null,
+          enabled: true,
+          priority: 85,
+          isDetectedOverride: true,
+          multiplayer: {
+            ...baseMp,
+            [key]: !baseMp[key],
+          },
+        },
+      ];
+    });
+  };
+
+  const manualCustomGames = useMemo(
+    () => customGames.filter((g) => !g.isDetectedOverride),
+    [customGames]
+  );
+
+  const isDetectableGame = (item) => {
+    if (!item?.name || item.isCatalog) return false;
+    const rawType = typeof item.type === "string" ? item.type.trim().toLowerCase() : "game";
+    if (rawType !== "game" && rawType !== "playing" && rawType !== "client") return false;
+    const nameLower = String(item.name).trim().toLowerCase();
+    if (nameLower === "cinema" || item.source === "addon:onicord-cinema") return false;
+    return true;
+  };
+
+  const detectedGamesList = useMemo(() => {
+    const byKey = new Map();
+    for (const entry of Object.values(playtimeMap || {})) {
+      if (!isDetectableGame(entry)) continue;
+      byKey.set(entry.name.toLowerCase(), entry);
+    }
+    if (isDetectableGame(activeGame)) {
+      const key = activeGame.name.toLowerCase();
+      const prev = byKey.get(key) || {};
+      byKey.set(key, {
+        ...prev,
+        name: activeGame.name,
+        cover: activeGame.cover || prev.cover || null,
+        type: activeGame.type || prev.type || "game",
+        exe: activeGame.exe || prev.exe || null,
+        multiplayer: activeGame.multiplayer || prev.multiplayer || null,
+        lastPlayed: Date.now(),
+        totalSeconds: prev.totalSeconds || 0,
+      });
+    }
+    return Array.from(byKey.values()).sort((a, b) => (b.lastPlayed || 0) - (a.lastPlayed || 0));
+  }, [playtimeMap, activeGame]);
 
   const handleToggleType = (id) => {
     setCustomGames((prev) =>
@@ -217,6 +346,40 @@ export default function GamesActivityTab({
                   )}
                 </div>
               </div>
+
+              {isDetectableGame(activeGame) && (() => {
+                const effMp = getEffectiveMultiplayer(activeGame);
+                return (
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => handleToggleDetectedMultiplayer(activeGame, "lan")}
+                      className={`inline-flex items-center gap-1 text-2xs font-bold px-2 py-1 rounded border cursor-pointer transition-colors duration-fast ${
+                        effMp.lan
+                          ? "bg-onicord-accent/20 text-onicord-accent border-onicord-accent/40"
+                          : "bg-onicord-tint/5 text-onicord-muted border-onicord-border hover:text-onicord-text"
+                      }`}
+                      title={t("gamesTab.toggleLanTooltip", "Marcar compatible con LAN Virtual")}
+                    >
+                      <MaterialIcon name="lan" size={12} />
+                      <span>{t("gamesTab.lanShort", "LAN")}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleToggleDetectedMultiplayer(activeGame, "remotePlay")}
+                      className={`inline-flex items-center gap-1 text-2xs font-bold px-2 py-1 rounded border cursor-pointer transition-colors duration-fast ${
+                        effMp.remotePlay
+                          ? "bg-onicord-accent/20 text-onicord-accent border-onicord-accent/40"
+                          : "bg-onicord-tint/5 text-onicord-muted border-onicord-border hover:text-onicord-text"
+                      }`}
+                      title={t("gamesTab.toggleRemotePlayTooltip", "Marcar compatible con Remote Play")}
+                    >
+                      <MaterialIcon name="sports_esports" size={12} />
+                      <span>{t("gamesTab.remotePlayShort", "Remote")}</span>
+                    </button>
+                  </div>
+                );
+              })()}
             </div>
           </div>
         )}
@@ -275,7 +438,7 @@ export default function GamesActivityTab({
         )}
 
         {/* Registered games and applications list */}
-        {customGames.length === 0 ? (
+        {manualCustomGames.length === 0 ? (
           <div className="flex flex-col items-center justify-center py-10 text-center text-onicord-muted space-y-2">
             <MaterialIcon name="sports_esports" size={38} className="opacity-40" />
             <p className="text-xs font-semibold">{t("profileTab.noCustomGames", "No tienes juegos o software registrados.")}</p>
@@ -288,7 +451,7 @@ export default function GamesActivityTab({
           </div>
         ) : (
           <div className="pt-2 divide-y divide-onicord-border">
-            {customGames.map((game) => {
+            {manualCustomGames.map((game) => {
               const isEditing = editingId === game.id;
               return (
                 <div key={game.id || game.exe} className="flex items-center justify-between py-3 gap-3.5 group">
@@ -353,9 +516,37 @@ export default function GamesActivityTab({
                     </div>
                   </div>
 
-                  {/* Active / Paused detection toggle and delete action */}
-                  <div className="flex items-center gap-3 shrink-0">
-                    <label className="relative inline-flex items-center cursor-pointer select-none" title={t("gamesTab.toggleTooltip", "Activar o pausar detección")}>
+                  {/* Multiplayer capabilities, active toggle and delete action */}
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => handleToggleMultiplayer(game.id, "lan")}
+                      className={`inline-flex items-center gap-1 text-2xs font-bold px-2 py-1 rounded border cursor-pointer transition-colors duration-fast ${
+                        game.multiplayer?.lan
+                          ? "bg-onicord-accent/20 text-onicord-accent border-onicord-accent/40"
+                          : "bg-onicord-tint/5 text-onicord-muted border-onicord-border hover:text-onicord-text"
+                      }`}
+                      title={t("gamesTab.toggleLanTooltip", "Marcar compatible con LAN Virtual")}
+                    >
+                      <MaterialIcon name="lan" size={12} />
+                      <span>{t("gamesTab.lanShort", "LAN")}</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => handleToggleMultiplayer(game.id, "remotePlay")}
+                      className={`inline-flex items-center gap-1 text-2xs font-bold px-2 py-1 rounded border cursor-pointer transition-colors duration-fast ${
+                        game.multiplayer?.remotePlay
+                          ? "bg-onicord-accent/20 text-onicord-accent border-onicord-accent/40"
+                          : "bg-onicord-tint/5 text-onicord-muted border-onicord-border hover:text-onicord-text"
+                      }`}
+                      title={t("gamesTab.toggleRemotePlayTooltip", "Marcar compatible con Remote Play")}
+                    >
+                      <MaterialIcon name="sports_esports" size={12} />
+                      <span>{t("gamesTab.remotePlayShort", "Remote")}</span>
+                    </button>
+
+                    <label className="relative inline-flex items-center cursor-pointer select-none ml-1" title={t("gamesTab.toggleTooltip", "Activar o pausar detección")}>
                       <input
                         type="checkbox"
                         checked={game.enabled !== false}
@@ -372,6 +563,89 @@ export default function GamesActivityTab({
                       title={t("common.delete", "Eliminar")}
                     >
                       <MaterialIcon name="delete" size="sm" />
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
+      {/* CARD 3: AUTOMATICALLY DETECTED GAMES (Discord-style history) */}
+      <div className="onicord-settings-card">
+        <div className="border-b border-onicord-border pb-3">
+          <h3 className="onicord-settings-section-title !m-0">
+            <span>{t("gamesTab.detectedGamesTitle", "Juegos y actividades detectados")}</span>
+          </h3>
+          <p className="text-xs text-onicord-muted mt-1 leading-relaxed">
+            {t(
+              "gamesTab.detectedGamesDesc",
+              "Juegos que Onicord detectó al menos una vez en tu equipo. Activa o desactiva LAN Virtual y Remote Play directamente."
+            )}
+          </p>
+        </div>
+
+        {detectedGamesList.length === 0 ? (
+          <div className="flex flex-col items-center justify-center py-8 text-center text-onicord-muted space-y-2">
+            <MaterialIcon name="history" size={28} />
+            <p className="text-xs">
+              {t("gamesTab.noDetectedGames", "Todavía no se detectaron juegos automáticamente. Abre un juego para verlo aquí.")}
+            </p>
+          </div>
+        ) : (
+          <div className="pt-2 divide-y divide-onicord-border">
+            {detectedGamesList.map((item) => {
+              const effMp = getEffectiveMultiplayer(item);
+              return (
+                <div key={item.exe || item.name} className="flex items-center justify-between py-3 gap-3.5">
+                  <div className="flex items-center gap-3 min-w-0 flex-1">
+                    <div className="w-10 h-10 rounded-lg bg-onicord-base border border-onicord-border-strong flex items-center justify-center shrink-0 overflow-hidden">
+                      {item.cover ? (
+                        <img src={item.cover} alt={item.name} className="w-full h-full object-cover" />
+                      ) : (
+                        <MaterialIcon
+                          name={item.type === "app" ? "apps" : "sports_esports"}
+                          size={20}
+                          className="text-onicord-muted"
+                        />
+                      )}
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <p className="text-xs font-bold text-onicord-text truncate">{item.name}</p>
+                      <p className="text-2xs text-onicord-muted truncate">
+                        {item.totalSeconds > 0
+                          ? `${formatPlaytime(item.totalSeconds)} • ${formatRelativeDate(item.lastPlayed, t)}`
+                          : formatRelativeDate(item.lastPlayed, t)}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => handleToggleDetectedMultiplayer(item, "lan")}
+                      className={`inline-flex items-center gap-1 text-2xs font-bold px-2 py-1 rounded border cursor-pointer transition-colors duration-fast ${
+                        effMp.lan
+                          ? "bg-onicord-accent/20 text-onicord-accent border-onicord-accent/40"
+                          : "bg-onicord-tint/5 text-onicord-muted border-onicord-border hover:text-onicord-text"
+                      }`}
+                      title={t("gamesTab.toggleLanTooltip", "Marcar compatible con LAN Virtual")}
+                    >
+                      <MaterialIcon name="lan" size={12} />
+                      <span>{t("gamesTab.lanShort", "LAN")}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleToggleDetectedMultiplayer(item, "remotePlay")}
+                      className={`inline-flex items-center gap-1 text-2xs font-bold px-2 py-1 rounded border cursor-pointer transition-colors duration-fast ${
+                        effMp.remotePlay
+                          ? "bg-onicord-accent/20 text-onicord-accent border-onicord-accent/40"
+                          : "bg-onicord-tint/5 text-onicord-muted border-onicord-border hover:text-onicord-text"
+                      }`}
+                      title={t("gamesTab.toggleRemotePlayTooltip", "Marcar compatible con Remote Play")}
+                    >
+                      <MaterialIcon name="sports_esports" size={12} />
+                      <span>{t("gamesTab.remotePlayShort", "Remote")}</span>
                     </button>
                   </div>
                 </div>

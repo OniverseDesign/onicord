@@ -8,7 +8,15 @@ const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), "onicord-binmgr-test-"));
 process.env.ONICORD_BIN_DIR = path.join(tempRoot, "bin");
 
 const binManager = require("../electron/services/binManagerService.cjs");
-const { parseSha256Sums, atomicReplaceFile, MIN_YTDLP_BYTES } = binManager._internals;
+const {
+  parseSha256Sums,
+  atomicReplaceFile,
+  assertSafeExtractPath,
+  getEasytierAssetRegex,
+  getRemotePlayAssetRegexes,
+  matchReleaseAsset,
+  MIN_YTDLP_BYTES,
+} = binManager._internals;
 
 describe("binManagerService", () => {
   beforeEach(() => {
@@ -102,5 +110,58 @@ describe("binManagerService", () => {
     } finally {
       binManager._downloadYtdlp = origDownload;
     }
+  });
+
+  it("blocks unsafe Zip-Slip archive entry paths", () => {
+    const dir = path.join(process.env.ONICORD_BIN_DIR, "safe-extract");
+    assert.ok(assertSafeExtractPath(dir, "sub/file.exe"));
+    assert.throws(() => assertSafeExtractPath(dir, "../escape.exe"), /Zip-Slip/i);
+    assert.throws(() => assertSafeExtractPath(dir, "../../windows/system32/evil.dll"), /Zip-Slip/i);
+  });
+
+  it("resolves EasyTier and Remote Play asset regexes across Windows, Linux, and macOS", () => {
+
+    const sampleAssets = [
+      { name: "easytier-windows-x86_64-v2.7.2.zip", browser_download_url: "https://example.com/et-win.zip", size: 5000000 },
+      { name: "easytier-linux-aarch64-v2.7.2.zip", browser_download_url: "https://example.com/et-lin-arm.zip", size: 4000000 },
+      { name: "easytier-macos-aarch64-v2.7.2.zip", browser_download_url: "https://example.com/et-mac-arm.zip", size: 4100000 },
+      { name: "Sunshine-Windows-AMD64-lite.zip", browser_download_url: "https://example.com/sun-win.zip", size: 12000000 },
+      { name: "moonlight-web-x86_64-pc-windows-gnu.zip", browser_download_url: "https://example.com/mw-win.zip", size: 8000000 },
+      { name: "moonlight-web-aarch64-apple-darwin.tar.gz", browser_download_url: "https://example.com/mw-mac.tar.gz", size: 7000000 },
+      { name: "moonlight-web-x86_64-unknown-linux-gnu.tar.gz", browser_download_url: "https://example.com/mw-lin.tar.gz", size: 7500000 },
+      { name: "MoonlightPortable-x64-6.2.0.zip", browser_download_url: "https://example.com/ml-win.zip", size: 15000000 },
+    ];
+    assert.equal(
+      matchReleaseAsset(sampleAssets, getEasytierAssetRegex("win32", "x64"))?.name,
+      "easytier-windows-x86_64-v2.7.2.zip"
+    );
+    assert.equal(
+      matchReleaseAsset(sampleAssets, getEasytierAssetRegex("linux", "arm64"))?.name,
+      "easytier-linux-aarch64-v2.7.2.zip"
+    );
+    assert.equal(
+      matchReleaseAsset(sampleAssets, getEasytierAssetRegex("darwin", "arm64"))?.name,
+      "easytier-macos-aarch64-v2.7.2.zip"
+    );
+    assert.equal(
+      matchReleaseAsset(sampleAssets, getRemotePlayAssetRegexes("win32", "x64").sunshine)?.name,
+      "Sunshine-Windows-AMD64-lite.zip"
+    );
+    assert.equal(
+      matchReleaseAsset(sampleAssets, getRemotePlayAssetRegexes("win32", "x64").moonlightWeb)?.name,
+      "moonlight-web-x86_64-pc-windows-gnu.zip"
+    );
+    assert.equal(
+      matchReleaseAsset(sampleAssets, getRemotePlayAssetRegexes("win32", "x64").moonlight)?.name,
+      "MoonlightPortable-x64-6.2.0.zip"
+    );
+    assert.equal(
+      matchReleaseAsset(sampleAssets, getRemotePlayAssetRegexes("darwin", "arm64").moonlightWeb)?.name,
+      "moonlight-web-aarch64-apple-darwin.tar.gz"
+    );
+    assert.equal(
+      matchReleaseAsset(sampleAssets, getRemotePlayAssetRegexes("linux", "x64").moonlightWeb)?.name,
+      "moonlight-web-x86_64-unknown-linux-gnu.tar.gz"
+    );
   });
 });

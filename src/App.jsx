@@ -4,6 +4,7 @@ const ProfileSetup = lazy(() => import("./components/views/ProfileSetup"));
 import HomeView from "./components/views/HomeView";
 import LoadingScreen from "./components/views/LoadingScreen";
 import ToastContainer from "./components/ui/ToastContainer";
+const RemotePlaySetupModal = lazy(() => import("./components/modals/RemotePlaySetupModal"));
 const InviteModal = lazy(() => import("./components/modals/InviteModal"));
 import ConfirmDialogModal from "./components/modals/ConfirmDialogModal";
 import { notificationManager } from "./lib/notificationManager";
@@ -14,6 +15,7 @@ import { VoiceProvider, useGlobalVoice } from "./context/VoiceContext";
 import { MusicProvider, useMusicSession } from "./context/MusicContext";
 import { WatchPartyProvider, useWatchParty } from "./context/WatchPartyContext";
 import { initStreamerModeSync } from "./stores/useStreamerModeStore";
+import { useGamingSessionStore } from "./stores/useGamingSessionStore";
 import { useAppUpdater } from "./hooks/useAppUpdater";
 import { useSupportPrompt } from "./hooks/useSupportPrompt";
 import { initGlobalPlaytimeTracker } from "./lib/playtimeTracker";
@@ -493,10 +495,17 @@ export default function App() {
     const cleanup = initGlobalPlaytimeTracker();
     const cleanupEmojis = initCustomEmojisSync();
     const cleanupStreamer = initStreamerModeSync();
+    useGamingSessionStore.getState().initListeners();
+    const handleRevokeRemoteInput = () => {
+      useGamingSessionStore.getState().revokeAllInput();
+    };
+    window.addEventListener("onicord:keybind:remote_play_revoke_input", handleRevokeRemoteInput);
     return () => {
       cleanup?.();
       cleanupEmojis?.();
       cleanupStreamer?.();
+      window.removeEventListener("onicord:keybind:remote_play_revoke_input", handleRevokeRemoteInput);
+      useGamingSessionStore.getState().disposeListeners();
     };
   }, []);
 
@@ -1066,6 +1075,9 @@ export default function App() {
               )}
             </div>
             <ToastContainer />
+      <Suspense fallback={null}>
+        <RemotePlaySetupModal />
+      </Suspense>
             {/* Invite modal — shown when a deep link is received */}
             {inviteData && (
               <Suspense fallback={null}>

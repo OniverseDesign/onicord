@@ -1,3 +1,11 @@
+# Onicord v0.5.3
+
+## Changes
+
+- **Virtual LAN Mesh & Remote Play Gaming Sessions**: Added `electron/services/lanMeshService.cjs`, `electron/services/remotePlayService.cjs`, `electron/ipc/handlers/gamingSessionHandlers.cjs`, `useGamingSessionStore.js`, `RemotePlaySetupModal.jsx`, and `RemotePlayStage.jsx` wired into `roomManager.cjs`, `RoomView.jsx`, `ChannelsSidebar.jsx`, `MembersSidebar.jsx`, `RoomRightSidebar.jsx`, `GamesActivityTab.jsx`, `gameScanner.cjs`, `games.json`, `playtimeTracker.js`, `RichPresenceCard.jsx`, `defaultKeybindings.js` (`remotePlayRevokeInput`), `KeybindingsTab.jsx`, `preload.cjs`, and `main.cjs` to host and join encrypted virtual LAN meshes and low-latency game streaming sessions. Extended `binManagerService.cjs` with on-demand binary resolution for `EasyTier`, `Sunshine`, `Moonlight`, `moonlight-web-stream`, and `ViGEmBus`, and updated open-source credits in `AboutTab.jsx`.
+- **Quick Switcher, Settings Grouping & Search Catalog**: Added `src/lib/quickSwitcherSearch.js` and `src/lib/settingsSearchCatalog.js` upgrading `QuickSwitcherModal.jsx` (channels, DMs, recents, room actions, and settings deep links), `AppSettingsModal.jsx` (grouped categories including Gaming and Data & Network), and `ServerSettingsModal.jsx` (Server, Community, and Advanced groups).
+- **Member Activity Grouping, UI Polish & Expanded Tests**: Refined `memberActivityGrouping.js`, `MembersSidebar.jsx`, `ModalShell.jsx`, `ToastContainer.jsx`, `HomeView.jsx`, `VoicePeerManager.js`, `modal.css`, and `buttons.css`; added `tests/lanMeshService.test.cjs` and `tests/remotePlayService.test.cjs` and expanded `tests/binManagerService.test.cjs` and `tests/unreadAndActivityGrouping.test.cjs`, bringing `npm test` to 122 passing tests across 23 suites with 100% parity across `en`, `es`, and `pt` locales (2,612 keys).
+
 # Onicord v0.5.2
 
 ## Changes

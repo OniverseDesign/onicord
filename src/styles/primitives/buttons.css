@@ -34,6 +34,12 @@
     @apply h-9 px-4 text-xs rounded-onicord-button bg-onicord-danger/10 text-onicord-danger border border-onicord-danger/20 hover:bg-onicord-danger/20 shadow-sm box-border;
   }
 
+  /* Variant: Inline Section/Field Reset (mirrors danger-soft using accent) */
+  .onicord-btn-reset-inline {
+    @apply inline-flex items-center justify-center gap-1.5 font-semibold select-none cursor-pointer transition-colors duration-fast active:scale-[0.98] disabled:opacity-40 disabled:cursor-not-allowed disabled:pointer-events-none shrink-0;
+    @apply h-7 px-2.5 text-2xs rounded-onicord-chip bg-onicord-accent/10 text-onicord-accent border border-onicord-accent/20 hover:bg-onicord-accent/20 box-border;
+  }
+
   /* Variant: Success */
   .onicord-btn-success {
     @apply inline-flex items-center justify-center font-bold select-none cursor-pointer transition-colors duration-fast active:scale-[0.98] disabled:opacity-40 disabled:cursor-not-allowed disabled:pointer-events-none;

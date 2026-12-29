@@ -8,6 +8,7 @@ export const DEFAULT_KEYBINDINGS = [
   { id: "default-toggle-mute", action: "toggle_mute", shortcut: "Ctrl + Shift + M" },
   { id: "default-toggle-deafen", action: "toggle_deafen", shortcut: "Ctrl + Shift + D" },
   { id: "default-disconnect-voice", action: "disconnect_voice", shortcut: "Ctrl + Shift + E" },
+  { id: "default-remote-play-revoke", action: "remote_play_revoke_input", shortcut: "Ctrl + Shift + Backspace" },
   { id: "default-open-settings", action: "open_settings", shortcut: "Ctrl + ," },
   { id: "default-open-pinned", action: "open_pinned", shortcut: "Ctrl + P" },
   { id: "default-go-to-dashboard", action: "go_to_dashboard", shortcut: "Alt + Home" },

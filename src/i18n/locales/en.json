@@ -516,6 +516,10 @@
   },
   "richPresence": {
     "playing": "PLAYING A GAME",
+    "playingGame": "Playing",
+    "listeningMusic": "Listening to music",
+    "browsingCatalog": "Browsing catalog",
+    "watchingNow": "Watching now",
     "elapsed": "elapsed"
   },
   "serverSettings": {
@@ -532,7 +536,13 @@
       "storage": "Storage",
       "network": "Network",
       "audit": "Audit Log",
-      "webhooks": "Webhooks"
+      "webhooks": "Webhooks",
+      "membersAndRoles": "Members & Roles",
+      "moderation": "Moderation",
+      "automod": "AutoMod",
+      "invitesAndDiscover": "Access",
+      "integrations": "Integrations",
+      "systemAndNetwork": "System & Network"
     },
     "audit": {
       "title": "Audit Log",
@@ -940,6 +950,11 @@
     "invite": {
       "roomCode": "P2P room code (roomCode)",
       "webInvite": "Web invite link"
+    },
+    "groups": {
+      "server": "Server",
+      "community": "Community",
+      "advanced": "Advanced"
     }
   },
   "profileTab": {
@@ -1278,7 +1293,9 @@
       "backup": "Backups",
       "node": "Standalone Node",
       "mobileApp": "Mobile App",
-      "aiCopilot": "Onicord Agent"
+      "aiCopilot": "Onicord Agent",
+      "gaming": "Gaming",
+      "dataAndNetwork": "Data & Network"
     },
     "about": {
       "subtitle": "Information, community links & donations",
@@ -1313,7 +1330,7 @@
       "creditsTitle": "Open Source Software & Credits",
       "creditsDesc": "Onicord is proudly built on open-source projects and libraries created by the global community.",
       "thirdPartyLicenses": "Third-Party Licenses",
-      "thirdPartyNotice": "We gratefully acknowledge the creators of the dependencies that power Onicord under permissive licenses (MIT, Apache-2.0, CC0 1.0):",
+      "thirdPartyNotice": "We gratefully acknowledge the creators of the dependencies and tools that power Onicord under open-source licenses (MIT, Apache-2.0, BSD-3-Clause, LGPL-3.0, GPL-3.0, CC0-1.0, Unlicense):",
       "hideLicenses": "Hide licenses",
       "showLicenses": "View dependency licenses",
       "credits": {
@@ -1322,7 +1339,13 @@
         "electronDesc": "Cross-platform framework for native execution with Chromium and Node.js.",
         "reactDesc": "Library for declarative interactive user interface construction.",
         "tailwindDesc": "Utility framework and component system for the visual experience.",
-        "i18nDesc": "Internationalization framework and real-time translation management."
+        "i18nDesc": "Internationalization framework and real-time translation management.",
+        "easytierDesc": "Decentralized P2P mesh network and virtual LAN with encrypted routing.",
+        "sunshineDesc": "Low-latency hardware-accelerated game streaming host for Remote Play.",
+        "moonlightDesc": "Native and browser WebRTC streaming clients for Remote Play sessions.",
+        "vigembusDesc": "Virtual Xbox and DualShock controller bus driver on Windows for Remote Play.",
+        "ffmpegDesc": "Audio and video transcoding engine for Watch Party and media playback.",
+        "ytdlpDesc": "Media stream and audio extractor for Watch Party and music playback."
       },
       "buyMeACoffee": "Buy me a coffee",
       "version": "Onicord version & updates",
@@ -2083,6 +2106,14 @@
       "approvalModeRequestDesc": "Request: asks for your confirmation before running any tool.",
       "approvalModeAutoDesc": "Auto: reads context freely and asks before sending messages or reacting.",
       "approvalModeTurboDesc": "Turbo: automatically runs all channel actions without asking."
+    },
+    "groups": {
+      "user": "User",
+      "voiceGames": "Voice, Controls & Gaming",
+      "personalization": "Personalization",
+      "extensions": "Extensions",
+      "system": "System & Network",
+      "development": "Development"
     }
   },
   "welcome": {
@@ -2218,6 +2249,7 @@
       "toggleMute": "Toggle Mute",
       "toggleDeafen": "Toggle Deafen",
       "disconnectVoice": "Disconnect from Voice",
+      "remotePlayRevokeInput": "Remote Play: Revoke all input",
       "focusSearch": "Search in Chat",
       "pushToTalk": "Push to Talk (PTT)",
       "goToDashboard": "Go to Dashboard",
@@ -2327,6 +2359,13 @@
     "badgeGame": "Game",
     "badgeApp": "App",
     "toggleTooltip": "Enable or pause detection",
+    "lanShort": "LAN",
+    "remotePlayShort": "Remote",
+    "toggleLanTooltip": "Mark compatible with Virtual LAN",
+    "toggleRemotePlayTooltip": "Mark compatible with Remote Play",
+    "detectedGamesTitle": "Detected games and activities",
+    "detectedGamesDesc": "Games Onicord has detected at least once on your device. Toggle Virtual LAN and Remote Play directly.",
+    "noDetectedGames": "No games detected automatically yet. Launch a game to see it here.",
     "errorBrowse": "Could not read the selected file.",
     "gameTitlePlaceholder": "Game or software name"
   },
@@ -2754,14 +2793,124 @@
   },
   "quickSwitcher": {
     "title": "Quick Switcher",
-    "placeholder": "Where do you want to go? Servers, channels, or actions...",
+    "placeholder": "Search channels, DMs, settings, or actions...",
     "empty": "No results match your search.",
     "dashboard": "Dashboard",
+    "discover": "Discover servers",
     "navigation": "Navigation",
     "settings": "App Settings",
+    "settingsHint": "Settings",
     "action": "Action",
     "server": "Server",
     "currentServer": "Current server",
-    "channel": "Channel"
+    "channel": "Channel",
+    "openPinned": "Pinned messages",
+    "openAgent": "Onicord Agent",
+    "configureAgent": "Configure in Settings",
+    "serverSettings": "Server settings",
+    "roomGroup": "Current room",
+    "dmOnline": "Direct message · Online",
+    "dmUser": "Direct message",
+    "groups": {
+      "recents": "Recents",
+      "room": "Current room",
+      "dm": "Direct messages",
+      "navigation": "Channels & servers",
+      "settings": "Settings",
+      "actions": "Actions"
+    },
+    "hints": {
+      "navigate": "Navigate",
+      "open": "Open",
+      "close": "Close"
+    }
+  },
+  "gaming": {
+    "join": "Join",
+    "sessionActiveTitle": "{{mode}} session active",
+    "sessionActiveMessage": "There is an active {{game}} session in this channel.",
+    "downloadingTool": "Downloading {{tool}}... {{percent}}%",
+    "downloadReady": "{{tool}} ready",
+    "downloadError": "Error downloading {{tool}}",
+    "configureCompatibility": "Configure game compatibility",
+    "voiceRequiredTitle": "Join a voice channel",
+    "voiceRequiredMessage": "Join a voice channel first to start Virtual LAN or Remote Play."
+  },
+  "lan": {
+    "connectAction": "Connect LAN",
+    "startingSession": "Connecting LAN...",
+    "startVirtual": "Start Virtual LAN",
+    "createForGroup": "Create LAN network for this group",
+    "activeBadge": "LAN · {{count}} players",
+    "activeDescription_one": "LAN - {{count}} player",
+    "activeDescription_other": "LAN - {{count}} players",
+    "copyIp": "Copy virtual IP",
+    "disconnect": "Disconnect LAN",
+    "joinIndicatorTooltip": "Join LAN session"
+  },
+  "remotePlay": {
+    "title": "Remote Play",
+    "activeBadge": "Remote Play · {{count}} players",
+    "playerCountShort": "{{count}} players",
+    "shareAction": "Share via Remote Play",
+    "startingSession": "Starting Remote Play session...",
+    "openStage": "Open Remote Play Stage",
+    "endSession": "End Remote Play",
+    "joinIndicatorTooltip": "Join Remote Play session",
+    "viewOnly": "View only",
+    "inputEnabled": "Input enabled",
+    "gamepadDetected": "Gamepad detected",
+    "hostingReady": "Remote Play session ready",
+    "connectingStage": "Connecting to host stream...",
+    "stageHint": "Use the floating bar below to manage permissions, quality, or open in native Moonlight.",
+    "macHostNotice": "On macOS as host, virtual gamepads are limited by the OS; video, audio, and keyboard/mouse work normally.",
+    "playerPermissionsTooltip": "Player permissions (Slots 1–4)",
+    "noGuests": "No guests connected yet.",
+    "toggleGamepadTooltip": "Enable / revoke virtual gamepad",
+    "toggleKeyboardTooltip": "Enable / revoke keyboard and mouse",
+    "revokeAllTooltip": "Revoke all remote input",
+    "openNativeMoonlightTooltip": "Open in native Moonlight (lowest latency)",
+    "qualityTooltip": "Quality and bitrate",
+    "fullscreenTooltip": "Fullscreen",
+    "exitFullscreenTooltip": "Exit fullscreen",
+    "endSessionTooltip": "End Remote Play session",
+    "leaveStageTooltip": "Leave Remote Play Stage",
+    "moonlightError": "Could not launch native Moonlight",
+    "driverMissingNotice": "ViGEmBus driver is missing for virtual gamepads on Windows.",
+    "installDriverTooltip": "Download official ViGEmBus",
+    "installDriverAutoTooltip": "Install ViGEmBus automatically",
+    "driverInstallSuccess": "ViGEmBus installed successfully",
+    "driverInstallError": "Could not install ViGEmBus",
+    "hostSwitchedWindowTitle": "The host switched windows",
+    "hostSwitchedWindowDesc": "The stream will resume automatically when they return to the game.",
+    "activeDescription_one": "Remote Play - {{count}} player",
+    "activeDescription_other": "Remote Play - {{count}} players",
+    "toggleMouseTooltip": "Enable / revoke mouse",
+    "toggleKeyboardOnlyTooltip": "Enable / revoke keyboard",
+    "gamepadPermission": "Virtual gamepad enabled",
+    "mousePermission": "Mouse enabled",
+    "keyboardPermission": "Keyboard enabled",
+    "moonlightRequiresInput": "Request input permission to open in native Moonlight",
+    "inputRevokedToast": "All remote input has been revoked"
+  },
+  "lanSetup": {
+    "title": "Set up Virtual LAN",
+    "createSession": "Create LAN network",
+    "joinSession": "Join LAN"
+  },
+  "remotePlaySetup": {
+    "title": "Set up Remote Play",
+    "progressCount": "{{done}} of {{total}} complete",
+    "installAll": "Install all",
+    "installing": "Installing...",
+    "createSession": "Start Remote Play session",
+    "joinSession": "Join Remote Play",
+    "items": {
+      "easytier": { "title": "EasyTier (low-latency P2P tunnel)" },
+      "sunshine": { "title": "Sunshine server (video host)" },
+      "vigembus": { "title": "ViGEmBus driver (virtual gamepads)" },
+      "moonlightWeb": { "title": "Moonlight Web viewer (Stage)" },
+      "moonlight": { "title": "Native Moonlight client" }
+    }
   }
 }

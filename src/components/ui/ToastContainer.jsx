@@ -35,22 +35,32 @@ export default function ToastContainer() {
         onDismiss,
       } = e.detail || {};
 
-      setToasts((prev) => [
-        ...prev,
-        {
-          id,
-          title,
-          message,
-          type: type || "info",
-          action: action || null,
-          avatar: avatar || null,
-          senderName: senderName || null,
-          icon: icon || null,
-          buttons: Array.isArray(buttons) ? buttons : null,
-          persistent: Boolean(persistent),
-          onDismiss: typeof onDismiss === "function" ? onDismiss : null,
-        },
-      ]);
+      const nextToast = {
+        id,
+        title,
+        message,
+        type: type || "info",
+        action: action || null,
+        avatar: avatar || null,
+        senderName: senderName || null,
+        icon: icon || null,
+        buttons: Array.isArray(buttons) ? buttons : null,
+        persistent: Boolean(persistent),
+        onDismiss: typeof onDismiss === "function" ? onDismiss : null,
+      };
+
+      setToasts((prev) => {
+        if (id && prev.some((item) => item.id === id)) {
+          return prev.map((item) => (item.id === id ? nextToast : item));
+        }
+        return [...prev, nextToast];
+      });
+
+      const prevTimer = id ? timersRef.current.get(id) : null;
+      if (prevTimer) {
+        clearTimeout(prevTimer);
+        timersRef.current.delete(id);
+      }
 
       if (!persistent && duration !== 0) {
         const timeoutId = setTimeout(() => {
@@ -203,8 +213,8 @@ export default function ToastContainer() {
               }
             }}
             className={`group bg-onicord-mantle border rounded-onicord-inner p-3.5 min-w-[320px] max-w-[420px] pointer-events-auto animate-scale-up flex ${
-              hasButtons ? "items-start" : "items-center"
-            } justify-between gap-3.5 transition-all shadow-xl ${
+              hasButtons ? "flex-col items-stretch gap-2.5" : "items-center justify-between gap-3.5"
+            } transition-all shadow-xl ${
               styles.border
             } ${
               isClickable
@@ -212,7 +222,8 @@ export default function ToastContainer() {
                 : ""
             }`}
           >
-            <div className={`flex ${hasButtons ? "items-start" : "items-center"} gap-3 min-w-0 flex-1`}>
+            <div className="flex items-start justify-between gap-3.5 w-full min-w-0">
+              <div className={`flex ${hasButtons ? "items-start" : "items-center"} gap-3 min-w-0 flex-1`}>
               {toast.avatar ? (
                 <div className="w-8 h-8 rounded-full overflow-hidden shrink-0 shadow-sm border border-onicord-border-strong flex items-center justify-center bg-onicord-surface">
                   <SmartAnimatedImage
@@ -256,35 +267,6 @@ export default function ToastContainer() {
                     {toast.message}
                   </p>
                 )}
-                {hasButtons && (
-                  <div className="flex flex-wrap items-center gap-2 mt-2.5">
-                    {toast.buttons.map((btn, idx) => (
-                      <button
-                        key={idx}
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          soundEngine.playNav("select");
-                          try {
-                            btn.onClick?.();
-                          } catch (err) {
-                            console.error("[ToastContainer] Error executing toast button callback:", err);
-                          }
-                          handleDismiss(toast.id);
-                        }}
-                        className={
-                          btn.variant === "support"
-                            ? "px-3 py-1 rounded-lg bg-onicord-warning-vivid/20 hover:bg-onicord-warning-vivid/30 border border-onicord-warning-vivid/50 text-onicord-warning-vivid text-xs font-bold transition active:scale-95 cursor-pointer"
-                            : btn.variant === "primary" || btn.variant === "success"
-                              ? "px-3 py-1 rounded-lg bg-onicord-accent/20 hover:bg-onicord-accent/30 border border-onicord-accent/50 text-onicord-accent text-xs font-bold transition active:scale-95 cursor-pointer"
-                              : "px-2.5 py-1 rounded-lg text-onicord-muted hover:text-onicord-text hover:bg-onicord-hover text-xs font-medium transition cursor-pointer"
-                        }
-                      >
-                        {btn.label}
-                      </button>
-                    ))}
-                  </div>
-                )}
               </div>
             </div>
 
@@ -313,10 +295,41 @@ export default function ToastContainer() {
                   className="text-onicord-muted hover:text-onicord-text text-xs p-1 rounded-md hover:bg-onicord-hover transition cursor-pointer"
                   aria-label={t("common.closeNotification", "Cerrar notificación")}
                 >
-                  ✕
+                  <MaterialIcon name="close" size={14} />
                 </button>
               )}
             </div>
+            </div>
+
+            {hasButtons && (
+              <div className="flex flex-wrap items-center justify-end gap-2">
+                {toast.buttons.map((btn, idx) => (
+                  <button
+                    key={idx}
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      soundEngine.playNav("select");
+                      try {
+                        btn.onClick?.();
+                      } catch (err) {
+                        console.error("[ToastContainer] Error executing toast button callback:", err);
+                      }
+                      handleDismiss(toast.id);
+                    }}
+                    className={
+                      btn.variant === "support"
+                        ? "px-3 py-1 rounded-lg bg-onicord-warning-vivid/20 hover:bg-onicord-warning-vivid/30 border border-onicord-warning-vivid/50 text-onicord-warning-vivid text-xs font-bold transition active:scale-95 cursor-pointer"
+                        : btn.variant === "primary" || btn.variant === "success"
+                          ? "px-3 py-1 rounded-lg bg-onicord-accent/20 hover:bg-onicord-accent/30 border border-onicord-accent/50 text-onicord-accent text-xs font-bold transition active:scale-95 cursor-pointer"
+                          : "px-2.5 py-1 rounded-lg text-onicord-muted hover:text-onicord-text hover:bg-onicord-hover text-xs font-medium transition cursor-pointer"
+                    }
+                  >
+                    {btn.label}
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
         );
       })}

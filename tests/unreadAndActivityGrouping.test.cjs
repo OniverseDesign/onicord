@@ -149,3 +149,76 @@ test("groupMembersByActivity: groups Cinema details with movie type and voice fa
   assert.equal(result.activityGroups[0].members.length, 2);
   assert.equal(result.inVoice.length, 0);
 });
+
+test("groupMembersByActivity: propagates LAN and Remote Play capabilities for shared activity groups", async () => {
+  const { groupMembersByActivity, getActivityMultiplayerCapabilities } = await loadEsm("src/lib/memberActivityGrouping.js");
+
+  const emptyCaps = getActivityMultiplayerCapabilities({ name: "Notepad", type: "app" });
+  assert.equal(emptyCaps.lan, false);
+  assert.equal(emptyCaps.remotePlay, false);
+  assert.deepEqual(emptyCaps.defaultPorts, []);
+
+  const members = [
+    {
+      id: "u1",
+      nickname: "Alice",
+      status: "online",
+      activity: {
+        name: "Dolphin",
+        type: "game",
+        multiplayer: { lan: true, remotePlay: true, defaultPorts: [2626], maxLocalPlayers: 4 },
+      },
+    },
+    {
+      id: "u2",
+      nickname: "Bob",
+      status: "online",
+      activity: {
+        name: "Dolphin",
+        type: "game",
+      },
+    },
+  ];
+  const voiceMembers = [
+    { id: "u1", channelId: "vc-1" },
+    { id: "u2", channelId: "vc-1" },
+  ];
+
+  const result = groupMembersByActivity({ members, voiceMembers });
+  assert.equal(result.activityGroups.length, 1);
+  assert.equal(result.activityGroups[0].supportsLan, true);
+  assert.equal(result.activityGroups[0].supportsRemotePlay, true);
+  assert.deepEqual(result.activityGroups[0].multiplayer.defaultPorts, [2626]);
+  assert.equal(result.activityGroups[0].multiplayer.maxLocalPlayers, 4);
+});
+
+test("groupMembersByActivity: matches voiceMembers when members.id differs from voiceMembers.id via peerId", async () => {
+  const { groupMembersByActivity } = await loadEsm("src/lib/memberActivityGrouping.js");
+  const members = [
+    {
+      id: "user-self",
+      isSelf: true,
+      nickname: "Me",
+      status: "online",
+      activity: { name: "Vampire Survivors", type: "game", multiplayer: { lan: false, remotePlay: true } },
+    },
+    {
+      id: "user-2",
+      peerId: "peer-2",
+      nickname: "Local User 2",
+      status: "online",
+      activity: { name: "Vampire Survivors", type: "game", multiplayer: { lan: false, remotePlay: true } },
+    },
+  ];
+  const voiceMembers = [
+    { id: "user-self", isSelf: true, channelId: "vc-1" },
+    { id: "peer-2", peerId: "peer-2", channelId: "vc-1" },
+  ];
+
+  const result = groupMembersByActivity({ members, voiceMembers });
+  assert.equal(result.activityGroups.length, 1);
+  assert.equal(result.activityGroups[0].displayName, "Vampire Survivors");
+  assert.equal(result.activityGroups[0].supportsRemotePlay, true);
+  assert.equal(result.activityGroups[0].members.length, 2);
+  assert.equal(result.inVoice.length, 0);
+});

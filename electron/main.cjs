@@ -1537,6 +1537,27 @@ app.whenReady().then(async () => {
         // Overlay: only activates for video games, not general software/work applications
         const isGame = newState && newState.name && (newState.type === "game" || newState.type === "client");
         overlayService.setGameActive(Boolean(isGame));
+        try {
+          const lanMesh = require("./services/lanMeshService.cjs");
+          const remotePlay = require("./services/remotePlayService.cjs");
+          const isGameActivity = Boolean(newState?.name) && (!newState.type || newState.type === "game");
+          if (isGameActivity) {
+            lanMesh.cancelGameExitGrace?.();
+          } else if (lanMesh.getStatus?.().active) {
+            lanMesh.scheduleGameExitGrace?.(15000);
+          }
+
+          const rpSt = remotePlay.getStatus?.();
+          if (rpSt?.active && rpSt.isHost) {
+            const sameGame =
+              isGameActivity &&
+              (!rpSt.gameName ||
+                String(newState.name).toLowerCase() === String(rpSt.gameName).toLowerCase());
+            if (!sameGame) {
+              remotePlay.stopSession?.("game_closed");
+            }
+          }
+        } catch (_) {}
       });
     } else {
       rpcServerService.stopRpcServer();
@@ -1637,6 +1658,12 @@ app.on("before-quit", (event) => {
   } catch (_) {}
   try {
     ytdlpService.stop?.();
+  } catch (_) {}
+  try {
+    require("./services/lanMeshService.cjs").shutdown?.();
+  } catch (_) {}
+  try {
+    require("./services/remotePlayService.cjs").shutdown?.();
   } catch (_) {}
   try {
     require("./services/telemetryService.cjs").shutdown();

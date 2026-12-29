@@ -1,8 +1,15 @@
-import React from "react";
+import React, { useState } from "react";
 import { useTranslation } from "react-i18next";
 import RichPresenceCard from "../../ui/RichPresenceCard";
 import MembersSidebar from "../../navigation/MembersSidebar";
 import PluginIsland from "../../plugins/PluginIsland";
+import ContextMenu from "../../ui/ContextMenu";
+import Tooltip from "../../ui/Tooltip";
+import MaterialIcon from "../../icons/MaterialIcon";
+import { useGamingSessionStore } from "../../../stores/useGamingSessionStore";
+import { copyTextToClipboard } from "../../../lib/clipboard";
+import { notificationManager } from "../../../lib/notificationManager";
+import { soundEngine } from "../../../lib/soundEngine";
 
 export default function RoomRightSidebar({
   rightWidth,
@@ -20,6 +27,64 @@ export default function RoomRightSidebar({
   handleMessageUser,
 }) {
   const { t } = useTranslation();
+  const [activityMenu, setActivityMenu] = useState(null);
+  const [isInstallingDriver, setIsInstallingDriver] = useState(false);
+
+  const lanStatus = useGamingSessionStore((s) => s.lanStatus);
+  const remotePlayStatus = useGamingSessionStore((s) => s.remotePlayStatus);
+  const startLanHost = useGamingSessionStore((s) => s.startLanHost);
+  const leaveLanSession = useGamingSessionStore((s) => s.leaveLanSession);
+  const startRemotePlayHost = useGamingSessionStore((s) => s.startRemotePlayHost);
+  const leaveRemotePlaySession = useGamingSessionStore((s) => s.leaveRemotePlaySession);
+  const setGlobalPermissions = useGamingSessionStore((s) => s.setGlobalPermissions);
+  const revokeAllInput = useGamingSessionStore((s) => s.revokeAllInput);
+  const openStage = useGamingSessionStore((s) => s.openStage);
+
+  const handleInstallDriver = async () => {
+    if (isInstallingDriver || !window.electronAPI?.remotePlayInstallDriver) return;
+    setIsInstallingDriver(true);
+    try {
+      const res = await window.electronAPI.remotePlayInstallDriver();
+      if (res?.installed) {
+        notificationManager.showToast(
+          t("remotePlay.driverInstallSuccess", "ViGEmBus instalado correctamente"),
+          "",
+          "success"
+        );
+      } else {
+        notificationManager.showToast(
+          t("remotePlay.driverInstallError", "No se pudo instalar ViGEmBus"),
+          res?.error || "",
+          "danger"
+        );
+      }
+    } catch (err) {
+      notificationManager.showToast(
+        t("remotePlay.driverInstallError", "No se pudo instalar ViGEmBus"),
+        err?.message || "",
+        "danger"
+      );
+    } finally {
+      setIsInstallingDriver(false);
+    }
+  };
+
+  const selfVoice = (voiceMembersDisplay || []).find((vm) => vm?.isSelf);
+  const selfVoiceChannelId = selfVoice?.channelId || null;
+  const inVoice = Boolean(selfVoiceChannelId);
+
+  const handleActivityContextMenu = (e) => {
+    if (!displayGame?.name) return;
+    e.preventDefault();
+    e.stopPropagation();
+    setActivityMenu({ x: e.clientX, y: e.clientY });
+  };
+
+  const globalPermissions = remotePlayStatus.globalPermissions || {
+    gamepad: false,
+    mouse: false,
+    keyboard: false,
+  };
 
   return (
     <div
@@ -48,21 +113,196 @@ export default function RoomRightSidebar({
             type={displayGame.type || "game"}
             state={displayGame.state}
             party={displayGame.party}
+            onContextMenu={handleActivityContextMenu}
             details={
-              displayGame.details ||
-              (displayGame.type === "music"
-                ? t("userPanel.listeningTo", "Escuchando a")
-                : displayGame.type === "movie" || displayGame.type === "cinema" || displayGame.name === "Cinema" || displayGame.source === "addon:onicord-cinema"
-                  ? (displayGame.isCatalog ? t("userPanel.exploring", "Explorando") : t("userPanel.watching", "Viendo"))
-                  : displayGame.type === "app"
-                    ? t("gamesTab.usingNow", "Usando ahora")
-                    : displayGame.type === "client"
-                      ? t("userPopout.inMenus", "En los menús")
-                      : t("userPanel.playing", "Jugando a"))
+              remotePlayStatus.active
+                ? t("remotePlay.activeDescription", {
+                    count: remotePlayStatus.playerCount || 1,
+                    defaultValue: `Remote Play - ${remotePlayStatus.playerCount || 1} jugadores`,
+                  })
+                : lanStatus.active
+                  ? t("lan.activeDescription", {
+                      count: lanStatus.playerCount || 1,
+                      defaultValue: `LAN - ${lanStatus.playerCount || 1} jugadores`,
+                    })
+                  : displayGame.details ||
+                  (displayGame.type === "music"
+                    ? t("richPresence.listeningMusic", "Escuchando música")
+                    : displayGame.type === "movie" || displayGame.type === "cinema" || displayGame.name === "Cinema" || displayGame.source === "addon:onicord-cinema"
+                      ? (displayGame.isCatalog
+                          ? t("richPresence.browsingCatalog", "Explorando catálogo")
+                          : t("richPresence.watchingNow", "Viendo ahora"))
+                      : displayGame.type === "app"
+                        ? t("gamesTab.usingNow", "Usando ahora")
+                        : displayGame.type === "client"
+                          ? t("userPopout.inMenus", "En los menús")
+                          : t("richPresence.playingGame", "Jugando"))
             }
           />
         )}
       </div>
+
+      {/* Dedicated Remote Play control island (between Activity and Members) */}
+      {remotePlayStatus.active && (
+        <div className="shrink-0 rounded-onicord-outer-p4 bg-onicord-base border border-onicord-border-strong p-2 flex items-center gap-1.5">
+          {remotePlayStatus.isHost ? (
+            <>
+              <Tooltip
+                content={t("remotePlay.toggleGamepadTooltip", "Habilitar / revocar mando virtual")}
+                side="top"
+              >
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundEngine.playNav("select");
+                    setGlobalPermissions({ gamepad: !globalPermissions.gamepad });
+                  }}
+                  aria-label={t("remotePlay.toggleGamepadTooltip", "Habilitar / revocar mando virtual")}
+                  className={`flex-1 h-10 rounded-xl flex items-center justify-center border cursor-pointer transition-colors duration-fast active:scale-95 ${
+                    globalPermissions.gamepad
+                      ? "bg-onicord-accent/20 text-onicord-accent border-onicord-accent/40"
+                      : "bg-onicord-surface/60 text-onicord-muted border-onicord-border hover:text-onicord-text hover:bg-onicord-surface"
+                  }`}
+                >
+                  <MaterialIcon name="sports_esports" size={18} />
+                </button>
+              </Tooltip>
+
+              <Tooltip
+                content={t("remotePlay.toggleMouseTooltip", "Habilitar / revocar mouse")}
+                side="top"
+              >
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundEngine.playNav("select");
+                    setGlobalPermissions({ mouse: !globalPermissions.mouse });
+                  }}
+                  aria-label={t("remotePlay.toggleMouseTooltip", "Habilitar / revocar mouse")}
+                  className={`flex-1 h-10 rounded-xl flex items-center justify-center border cursor-pointer transition-colors duration-fast active:scale-95 ${
+                    globalPermissions.mouse
+                      ? "bg-onicord-warning/20 text-onicord-warning border-onicord-warning/40"
+                      : "bg-onicord-surface/60 text-onicord-muted border-onicord-border hover:text-onicord-text hover:bg-onicord-surface"
+                  }`}
+                >
+                  <MaterialIcon name="mouse" size={18} />
+                </button>
+              </Tooltip>
+
+              <Tooltip
+                content={t("remotePlay.toggleKeyboardOnlyTooltip", "Habilitar / revocar teclado")}
+                side="top"
+              >
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundEngine.playNav("select");
+                    setGlobalPermissions({ keyboard: !globalPermissions.keyboard });
+                  }}
+                  aria-label={t("remotePlay.toggleKeyboardOnlyTooltip", "Habilitar / revocar teclado")}
+                  className={`flex-1 h-10 rounded-xl flex items-center justify-center border cursor-pointer transition-colors duration-fast active:scale-95 ${
+                    globalPermissions.keyboard
+                      ? "bg-onicord-info/20 text-onicord-info border-onicord-info/40"
+                      : "bg-onicord-surface/60 text-onicord-muted border-onicord-border hover:text-onicord-text hover:bg-onicord-surface"
+                  }`}
+                >
+                  <MaterialIcon name="keyboard" size={18} />
+                </button>
+              </Tooltip>
+
+              <Tooltip
+                content={t("remotePlay.revokeAllTooltip", "Revocar todo el input remoto")}
+                side="top"
+              >
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundEngine.playCue("error");
+                    revokeAllInput();
+                  }}
+                  aria-label={t("remotePlay.revokeAllTooltip", "Revocar todo el input remoto")}
+                  className="flex-1 h-10 rounded-xl flex items-center justify-center bg-onicord-danger/15 text-onicord-danger border border-onicord-danger/30 hover:bg-onicord-danger/25 cursor-pointer transition-colors duration-fast active:scale-95"
+                >
+                  <MaterialIcon name="block" size={18} />
+                </button>
+              </Tooltip>
+
+              {remotePlayStatus.driver?.requiresInstall && (
+                <Tooltip
+                  content={t("remotePlay.installDriverAutoTooltip", "Instalar ViGEmBus automáticamente")}
+                  side="top"
+                >
+                  <button
+                    type="button"
+                    disabled={isInstallingDriver}
+                    onClick={handleInstallDriver}
+                    aria-label={t("remotePlay.installDriverAutoTooltip", "Instalar ViGEmBus automáticamente")}
+                    className="flex-1 h-10 rounded-xl flex items-center justify-center bg-onicord-warning/15 text-onicord-warning border border-onicord-warning/30 hover:bg-onicord-warning/25 cursor-pointer transition-colors duration-fast active:scale-95 disabled:opacity-50"
+                  >
+                    <MaterialIcon
+                      name={isInstallingDriver ? "progress_activity" : "download"}
+                      size={18}
+                      className={isInstallingDriver ? "animate-spin" : ""}
+                    />
+                  </button>
+                </Tooltip>
+              )}
+
+              <Tooltip
+                content={t("remotePlay.endSessionTooltip", "Finalizar sesión de Remote Play")}
+                side="top"
+              >
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundEngine.playNav("select");
+                    leaveRemotePlaySession("manual");
+                  }}
+                  aria-label={t("remotePlay.endSessionTooltip", "Finalizar sesión de Remote Play")}
+                  className="flex-1 h-10 rounded-xl flex items-center justify-center bg-onicord-danger/15 text-onicord-danger border border-onicord-danger/30 hover:bg-onicord-danger/25 cursor-pointer transition-colors duration-fast active:scale-95"
+                >
+                  <MaterialIcon name="call_end" size={18} />
+                </button>
+              </Tooltip>
+            </>
+          ) : (
+            <>
+              <Tooltip
+                content={t("remotePlay.openStage", "Abrir Stage de Remote Play")}
+                side="top"
+              >
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundEngine.playNav("select");
+                    openStage();
+                  }}
+                  aria-label={t("remotePlay.openStage", "Abrir Stage de Remote Play")}
+                  className="flex-1 h-10 rounded-xl flex items-center justify-center bg-onicord-accent/15 text-onicord-accent border border-onicord-accent/30 hover:bg-onicord-accent/25 cursor-pointer transition-colors duration-fast active:scale-95"
+                >
+                  <MaterialIcon name="open_in_full" size={18} />
+                </button>
+              </Tooltip>
+              <Tooltip
+                content={t("remotePlay.leaveStageTooltip", "Salir del Stage de Remote Play")}
+                side="top"
+              >
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundEngine.playNav("select");
+                    leaveRemotePlaySession("manual");
+                  }}
+                  aria-label={t("remotePlay.leaveStageTooltip", "Salir del Stage de Remote Play")}
+                  className="flex-1 h-10 rounded-xl flex items-center justify-center bg-onicord-danger/15 text-onicord-danger border border-onicord-danger/30 hover:bg-onicord-danger/25 cursor-pointer transition-colors duration-fast active:scale-95"
+                >
+                  <MaterialIcon name="call_end" size={18} />
+                </button>
+              </Tooltip>
+            </>
+          )}
+        </div>
+      )}
 
       <MembersSidebar
         members={sanitizedMembersList}
@@ -88,6 +328,95 @@ export default function RoomRightSidebar({
         server={server}
         voice={voice}
       />
+
+      {activityMenu && displayGame?.name && (
+        <ContextMenu
+          x={activityMenu.x}
+          y={activityMenu.y}
+          title={displayGame.name}
+          onClose={() => setActivityMenu(null)}
+          items={[
+            {
+              label: lanStatus.active
+                ? t("lan.disconnect", "Desconectar LAN")
+                : t("lan.startVirtual", "Iniciar LAN Virtual"),
+              icon: <MaterialIcon name={lanStatus.active ? "link_off" : "lan"} size={16} />,
+              danger: lanStatus.active,
+              onClick: () => {
+                if (lanStatus.active) {
+                  leaveLanSession("manual");
+                } else if (!inVoice) {
+                  notificationManager.showToast(
+                    t("gaming.voiceRequiredTitle", "Únete a un canal de voz"),
+                    t("gaming.voiceRequiredMessage", "Entra a un canal de voz primero para iniciar LAN Virtual o Remote Play."),
+                    "warning"
+                  );
+                } else {
+                  startLanHost({
+                    roomCode: server?.roomCode,
+                    voiceChannelId: selfVoiceChannelId,
+                    gameName: displayGame.name,
+                    defaultPorts: displayGame?.multiplayer?.defaultPorts || [],
+                  });
+                }
+              },
+            },
+            ...(lanStatus.active && lanStatus.virtualIp
+              ? [
+                  {
+                    label: t("lan.copyIp", "Copiar IP virtual"),
+                    icon: <MaterialIcon name="content_copy" size={16} />,
+                    onClick: () => copyTextToClipboard(lanStatus.virtualIp),
+                  },
+                ]
+              : []),
+            ...(!remotePlayStatus.active || !remotePlayStatus.isHost
+              ? [
+                  {
+                    label: remotePlayStatus.active
+                      ? t("remotePlay.openStage", "Abrir Stage de Remote Play")
+                      : t("remotePlay.shareAction", "Compartir en Remote Play"),
+                    icon: <MaterialIcon name="sports_esports" size={16} />,
+                    onClick: () => {
+                      if (remotePlayStatus.active) {
+                        openStage();
+                      } else if (!inVoice) {
+                        notificationManager.showToast(
+                          t("gaming.voiceRequiredTitle", "Únete a un canal de voz"),
+                          t("gaming.voiceRequiredMessage", "Entra a un canal de voz primero para iniciar LAN Virtual o Remote Play."),
+                          "warning"
+                        );
+                      } else {
+                        startRemotePlayHost({
+                          roomCode: server?.roomCode,
+                          voiceChannelId: selfVoiceChannelId,
+                          gameName: displayGame.name,
+                          maxLocalPlayers: displayGame?.multiplayer?.maxLocalPlayers || 4,
+                        });
+                      }
+                    },
+                  },
+                ]
+              : []),
+            ...(remotePlayStatus.active
+              ? [
+                  {
+                    label: t("remotePlay.endSession", "Finalizar Remote Play"),
+                    icon: <MaterialIcon name="call_end" size={16} />,
+                    danger: true,
+                    onClick: () => leaveRemotePlaySession("manual"),
+                  },
+                ]
+              : []),
+            {
+              label: t("gaming.configureCompatibility", "Configurar compatibilidad del juego"),
+              icon: <MaterialIcon name="tune" size={16} />,
+              onClick: () => onOpenAppSettings?.("games"),
+            },
+          ]}
+        />
+      )}
+
     </div>
   );
 }

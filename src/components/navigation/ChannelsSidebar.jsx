@@ -10,6 +10,7 @@ import Tooltip from "../ui/Tooltip";
 import MaterialIcon from "../icons/MaterialIcon";
 import { hasChannelAccess, checkPermission } from "../../lib/permissionsHelper";
 import { getEffectiveProfile } from "../../lib/profileUtils";
+import { useGamingSessionStore } from "../../stores/useGamingSessionStore";
 
 export function VoiceChannelTimer({ startTime }) {
   const [, setTick] = useState(0);
@@ -453,6 +454,16 @@ export default function ChannelsSidebar({
   handleStopScreenShare,
 }) {
   const { t } = useTranslation();
+  const activeGamingSessions = useGamingSessionStore((s) => s.activeChannelSessions);
+  const lastJoinedVoiceChannelRef = useRef(null);
+  useEffect(() => {
+    const chId = globalVoice?.currentVoiceChannelId || null;
+    useGamingSessionStore.getState().setCurrentVoiceChannelId(chId);
+    if (chId && chId !== lastJoinedVoiceChannelRef.current) {
+      useGamingSessionStore.getState().notifyVoiceChannelJoined(chId);
+    }
+    lastJoinedVoiceChannelRef.current = chId;
+  }, [globalVoice?.currentVoiceChannelId]);
   const [, setMuteToggleTick] = useState(0);
   const [dragTargetChannelId, setDragTargetChannelId] = useState(null);
 
@@ -541,6 +552,10 @@ export default function ChannelsSidebar({
         (isConnectedToThisChannel ? musicState?.currentTrack : null) || channelMusic?.currentTrack || null;
       const hasActiveMusicInChannel = Boolean(activeChannelTrack);
       const hasJoinedChannelMusic = isConnectedToThisChannel && musicState?.hasJoinedMusic === true;
+      const gamingChannelState = activeGamingSessions?.[ch.id] || null;
+      const hasActiveLanInChannel = Boolean(gamingChannelState?.lan?.active);
+      const hasActiveRemotePlayInChannel = Boolean(gamingChannelState?.remotePlay?.active);
+      const hasActiveGamingInChannel = hasActiveLanInChannel || hasActiveRemotePlayInChannel;
       const voiceStartTime = voiceStartTimesRef?.current?.[ch.id];
       const canConnectVoice = checkPermission(server, profile?.id, "connect_voice");
       const isAfkChannel = server?.afkSettings?.channelId === ch.id;
@@ -558,6 +573,27 @@ export default function ChannelsSidebar({
         if (!canConnectVoice) return;
         musicState?.requestAutoJoinChannel?.(ch.id);
         globalVoice.joinVoiceChannel?.(server, ch.id);
+      };
+
+      const handleGamingBadgeActivate = (e) => {
+        e.stopPropagation();
+        e.preventDefault();
+        const store = useGamingSessionStore.getState();
+        if (!isConnectedToThisChannel) {
+          if (!canConnectVoice) return;
+          globalVoice.joinVoiceChannel?.(server, ch.id);
+        }
+        if (hasActiveRemotePlayInChannel) {
+          if (store.remotePlayStatus.active) {
+            store.openStage();
+          } else if (gamingChannelState?.remotePlayOffer) {
+            store.joinRemotePlaySession({ offer: gamingChannelState.remotePlayOffer });
+          } else {
+            store.openStage();
+          }
+        } else if (hasActiveLanInChannel && !store.lanStatus.active && gamingChannelState?.lanOffer) {
+          store.joinLanSession({ offer: gamingChannelState.lanOffer });
+        }
       };
 
       return (
@@ -687,6 +723,37 @@ export default function ChannelsSidebar({
                       }
                     >
                       <MaterialIcon name="music_note" size="base" />
+                    </span>
+                  </Tooltip>
+                )}
+                {hasActiveGamingInChannel && (
+                  <Tooltip
+                    content={
+                      hasActiveRemotePlayInChannel
+                        ? t("remotePlay.joinIndicatorTooltip", "Unirse a la sesión de Remote Play")
+                        : t("lan.joinIndicatorTooltip", "Unirse a la sesión LAN")
+                    }
+                    side="top"
+                  >
+                    <span
+                      role="button"
+                      tabIndex={0}
+                      onClick={handleGamingBadgeActivate}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" || e.key === " ") {
+                          handleGamingBadgeActivate(e);
+                        }
+                      }}
+                      className={
+                        isConnectedToThisChannel
+                          ? "onicord-badge bg-onicord-accent/20 text-onicord-accent cursor-pointer"
+                          : "onicord-live-badge-interactive cursor-pointer"
+                      }
+                    >
+                      <MaterialIcon
+                        name={hasActiveRemotePlayInChannel ? "sports_esports" : "lan"}
+                        size="base"
+                      />
                     </span>
                   </Tooltip>
                 )}

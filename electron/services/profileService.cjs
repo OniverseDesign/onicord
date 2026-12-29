@@ -14,6 +14,7 @@ const DEFAULT_KEYBINDINGS = [
   { id: "default-open-server-settings", action: "open_server_settings", shortcut: "Ctrl + Shift + S" },
   { id: "default-switch-server-up", action: "switch_server_up", shortcut: "Ctrl + Alt + ArrowUp" },
   { id: "default-switch-server-down", action: "switch_server_down", shortcut: "Ctrl + Alt + ArrowDown" },
+  { id: "default-remote-play-revoke", action: "remote_play_revoke_input", shortcut: "Ctrl + Shift + Backspace" },
 ];
 
 function normalizeKeybindings(userKeybindings) {

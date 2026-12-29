@@ -45,6 +45,7 @@ import ChannelsSidebar from "../navigation/ChannelsSidebar";
 const RoomStreamStage = lazy(() => import("../voice/RoomStreamStage"));
 const AddonStageHost = lazy(() => import("../voice/AddonStageHost"));
 const WatchPartyStage = lazy(() => import("../voice/WatchPartyStage"));
+const RemotePlayStage = lazy(() => import("../voice/RemotePlayStage"));
 const WhiteboardStage = lazy(() => import("../whiteboard/WhiteboardStage"));
 import { useWhiteboardBackgroundSync } from "../whiteboard/useWhiteboardBackgroundSync";
 import { useWatchParty } from "../../context/WatchPartyContext";
@@ -1937,6 +1938,18 @@ export default function RoomView({
     setTextChannelId(dmChannelId);
   };
 
+  const handleMessageUserRef = useRef(handleMessageUser);
+  handleMessageUserRef.current = handleMessageUser;
+
+  useEffect(() => {
+    const onOpenDm = (e) => {
+      const target = e.detail?.user || e.detail?.userId || e.detail?.target;
+      if (target) handleMessageUserRef.current?.(target);
+    };
+    window.addEventListener("onicord:open-dm", onOpenDm);
+    return () => window.removeEventListener("onicord:open-dm", onOpenDm);
+  }, []);
+
   const handleChannelContextMenu = (e, channel) => {
     e.preventDefault();
     setContextMenu({
@@ -2389,6 +2402,10 @@ export default function RoomView({
 
             <Suspense fallback={null}>
               <WatchPartyStage />
+            </Suspense>
+
+            <Suspense fallback={null}>
+              <RemotePlayStage />
             </Suspense>
           </div>
 

@@ -1,9 +1,13 @@
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import UserListItem from "../ui/UserListItem";
 import Tooltip from "../ui/Tooltip";
+import ContextMenu from "../ui/ContextMenu";
 import { useTranslation } from "react-i18next";
 import MaterialIcon from "../icons/MaterialIcon";
 import { groupMembersByActivity } from "../../lib/memberActivityGrouping";
+import { useGamingSessionStore } from "../../stores/useGamingSessionStore";
+import { copyTextToClipboard } from "../../lib/clipboard";
+import { soundEngine } from "../../lib/soundEngine";
 
 const ACTIVITY_TYPE_ICON = {
   game: "sports_esports",
@@ -27,6 +31,16 @@ export default function MembersSidebar({
   server = null,
 }) {
   const { t } = useTranslation();
+  const [groupMenu, setGroupMenu] = useState(null);
+  const lanStatus = useGamingSessionStore((s) => s.lanStatus);
+  const remotePlayStatus = useGamingSessionStore((s) => s.remotePlayStatus);
+  const lanBusy = useGamingSessionStore((s) => s.lanBusy);
+  const remotePlayBusy = useGamingSessionStore((s) => s.remotePlayBusy);
+  const startLanHost = useGamingSessionStore((s) => s.startLanHost);
+  const leaveLanSession = useGamingSessionStore((s) => s.leaveLanSession);
+  const startRemotePlayHost = useGamingSessionStore((s) => s.startRemotePlayHost);
+  const leaveRemotePlaySession = useGamingSessionStore((s) => s.leaveRemotePlaySession);
+  const openStage = useGamingSessionStore((s) => s.openStage);
   const { inVoice, offline, activityGroups, justOnline } = useMemo(
     () => groupMembersByActivity({ members, voiceMembers }),
     [members, voiceMembers],
@@ -192,24 +206,150 @@ export default function MembersSidebar({
           </section>
         )}
 
-        {activityGroups.map((group) => (
-          <section key={`activity-${group.key}`} className="mb-4 px-2">
-            <h3 className="onicord-sidebar-header text-onicord-accent flex items-center gap-1.5 min-w-0">
-              <MaterialIcon
-                name={ACTIVITY_TYPE_ICON[group.type] || "sports_esports"}
-                size={13}
-                className="shrink-0"
-              />
-              <span className="truncate">{group.displayName}</span>
-              <span className="shrink-0">— {group.members.length}</span>
-            </h3>
-            <ul className="space-y-1">
-              {renderUserList(group.members, `activity-${group.key}`, {
-                prioritizeActivity: true,
-              })}
-            </ul>
-          </section>
-        ))}
+        {activityGroups.map((group) => {
+          const isLanActiveForGroup =
+            lanStatus.active && lanStatus.voiceChannelId === group.channelId;
+          const isRemotePlayActiveForGroup =
+            remotePlayStatus.active && remotePlayStatus.voiceChannelId === group.channelId;
+          const handleGroupContextMenu = (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            setGroupMenu({ x: e.clientX, y: e.clientY, group });
+          };
+          return (
+            <section key={`activity-${group.key}`} className="mb-4 px-2">
+              <div
+                onContextMenu={handleGroupContextMenu}
+                className="mb-2 px-2 flex items-center justify-between gap-2 min-w-0"
+              >
+                <h3 className="onicord-sidebar-header !mb-0 !px-0 text-onicord-accent flex items-center gap-1.5 min-w-0 flex-1 leading-none">
+                  <MaterialIcon
+                    name={ACTIVITY_TYPE_ICON[group.type] || "sports_esports"}
+                    size={13}
+                    className="shrink-0"
+                  />
+                  <span className="truncate">{group.displayName}</span>
+                  <span className="shrink-0">— {group.members.length}</span>
+                </h3>
+                <div className="flex items-center gap-1 shrink-0">
+                  {(group.supportsLan || isLanActiveForGroup) && (
+                    <Tooltip
+                      content={
+                        lanBusy
+                          ? t("lan.startingSession", "Conectando LAN...")
+                          : isLanActiveForGroup
+                            ? t("lan.activeBadge", {
+                                count: lanStatus.playerCount || group.members.length,
+                                defaultValue: `LAN · ${lanStatus.playerCount || group.members.length} jugadores`,
+                              })
+                            : t("lan.connectAction", "Conectar LAN")
+                      }
+                      side="top"
+                    >
+                      <button
+                        type="button"
+                        disabled={lanBusy}
+                        aria-label={
+                          lanBusy
+                            ? t("lan.startingSession", "Conectando LAN...")
+                            : isLanActiveForGroup
+                              ? t("lan.activeBadge", {
+                                  count: lanStatus.playerCount || group.members.length,
+                                  defaultValue: `LAN · ${lanStatus.playerCount || group.members.length} jugadores`,
+                                })
+                              : t("lan.connectAction", "Conectar LAN")
+                        }
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          soundEngine.playNav("select");
+                          if (isLanActiveForGroup) {
+                            leaveLanSession("manual");
+                          } else {
+                            startLanHost({
+                              roomCode,
+                              voiceChannelId: group.channelId,
+                              gameName: group.displayName,
+                              defaultPorts: group.multiplayer?.defaultPorts || [],
+                            });
+                          }
+                        }}
+                        className={`h-6 w-6 rounded-full inline-flex items-center justify-center shrink-0 transition-all duration-fast active:scale-95 ${
+                          lanBusy
+                            ? "bg-onicord-accent/20 text-onicord-accent border border-onicord-accent/30 cursor-wait"
+                            : isLanActiveForGroup
+                              ? "bg-onicord-success/20 text-onicord-success hover:bg-onicord-success/30 cursor-pointer"
+                              : "bg-onicord-accent/15 text-onicord-accent hover:bg-onicord-accent hover:text-onicord-on-accent cursor-pointer"
+                        }`}
+                      >
+                        <MaterialIcon
+                          name={lanBusy ? "progress_activity" : "lan"}
+                          size={14}
+                          className={lanBusy ? "animate-spin" : ""}
+                        />
+                      </button>
+                    </Tooltip>
+                  )}
+                  {(group.supportsRemotePlay || isRemotePlayActiveForGroup) && (
+                    <Tooltip
+                      content={
+                        remotePlayBusy
+                          ? t("remotePlay.startingSession", "Iniciando sesión de Remote Play...")
+                          : isRemotePlayActiveForGroup
+                            ? t("remotePlay.openStage", "Abrir Stage de Remote Play")
+                            : t("remotePlay.shareAction", "Compartir en Remote Play")
+                      }
+                      side="top"
+                    >
+                      <button
+                        type="button"
+                        disabled={remotePlayBusy}
+                        aria-label={
+                          remotePlayBusy
+                            ? t("remotePlay.startingSession", "Iniciando sesión de Remote Play...")
+                            : isRemotePlayActiveForGroup
+                              ? t("remotePlay.openStage", "Abrir Stage de Remote Play")
+                              : t("remotePlay.shareAction", "Compartir en Remote Play")
+                        }
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          soundEngine.playNav("select");
+                          if (isRemotePlayActiveForGroup) {
+                            openStage();
+                          } else {
+                            startRemotePlayHost({
+                              roomCode,
+                              voiceChannelId: group.channelId,
+                              gameName: group.displayName,
+                              maxLocalPlayers: group.multiplayer?.maxLocalPlayers || 4,
+                            });
+                          }
+                        }}
+                        className={`h-6 w-6 rounded-full inline-flex items-center justify-center shrink-0 transition-all duration-fast active:scale-95 ${
+                          remotePlayBusy
+                            ? "bg-onicord-accent/20 text-onicord-accent border border-onicord-accent/30 cursor-wait"
+                            : isRemotePlayActiveForGroup
+                              ? "bg-onicord-success/20 text-onicord-success hover:bg-onicord-success/30 cursor-pointer"
+                              : "bg-onicord-accent/15 text-onicord-accent hover:bg-onicord-accent hover:text-onicord-on-accent cursor-pointer"
+                        }`}
+                      >
+                        <MaterialIcon
+                          name={remotePlayBusy ? "progress_activity" : "cast"}
+                          size={14}
+                          className={remotePlayBusy ? "animate-spin" : ""}
+                        />
+                      </button>
+                    </Tooltip>
+                  )}
+                </div>
+              </div>
+              <ul className="space-y-1">
+                {renderUserList(group.members, `activity-${group.key}`, {
+                  prioritizeActivity: true,
+                })}
+              </ul>
+            </section>
+          );
+        })}
 
         {groupedByRoles ? (
           <>
@@ -278,6 +418,92 @@ export default function MembersSidebar({
           </section>
         )}
       </div>
+      {groupMenu && (() => {
+        const g = groupMenu.group;
+        const isLanForGroup = lanStatus.active && lanStatus.voiceChannelId === g.channelId;
+        const isRpForGroup = remotePlayStatus.active && remotePlayStatus.voiceChannelId === g.channelId;
+        const items = [];
+        if (!isLanForGroup) {
+          items.push({
+            label: lanBusy
+              ? t("lan.startingSession", "Conectando LAN...")
+              : t("lan.createForGroup", "Crear red LAN para este grupo"),
+            icon: (
+              <MaterialIcon
+                name={lanBusy ? "progress_activity" : "lan"}
+                size={16}
+                className={lanBusy ? "animate-spin" : ""}
+              />
+            ),
+            disabled: lanBusy,
+            onClick: () =>
+              startLanHost({
+                roomCode,
+                voiceChannelId: g.channelId,
+                gameName: g.displayName,
+                defaultPorts: g.multiplayer?.defaultPorts || [],
+              }),
+          });
+        } else {
+          if (lanStatus.virtualIp) {
+            items.push({
+              label: t("lan.copyIp", "Copiar IP virtual"),
+              icon: <MaterialIcon name="content_copy" size={16} />,
+              onClick: () => copyTextToClipboard(lanStatus.virtualIp),
+            });
+          }
+          items.push({
+            label: t("lan.disconnect", "Desconectar LAN"),
+            icon: <MaterialIcon name="link_off" size={16} />,
+            danger: true,
+            onClick: () => leaveLanSession("manual"),
+          });
+        }
+        items.push({
+          label: remotePlayBusy
+            ? t("remotePlay.startingSession", "Iniciando sesión de Remote Play...")
+            : isRpForGroup
+              ? t("remotePlay.openStage", "Abrir Stage de Remote Play")
+              : t("remotePlay.shareAction", "Compartir en Remote Play"),
+          icon: (
+            <MaterialIcon
+              name={remotePlayBusy ? "progress_activity" : "cast"}
+              size={16}
+              className={remotePlayBusy ? "animate-spin" : ""}
+            />
+          ),
+          disabled: remotePlayBusy,
+          onClick: () => {
+            if (isRpForGroup) {
+              openStage();
+            } else {
+              startRemotePlayHost({
+                roomCode,
+                voiceChannelId: g.channelId,
+                gameName: g.displayName,
+                maxLocalPlayers: g.multiplayer?.maxLocalPlayers || 4,
+              });
+            }
+          },
+        });
+        if (isRpForGroup) {
+          items.push({
+            label: t("remotePlay.endSession", "Finalizar Remote Play"),
+            icon: <MaterialIcon name="call_end" size={16} />,
+            danger: true,
+            onClick: () => leaveRemotePlaySession("manual"),
+          });
+        }
+        return (
+          <ContextMenu
+            x={groupMenu.x}
+            y={groupMenu.y}
+            title={g.displayName}
+            onClose={() => setGroupMenu(null)}
+            items={items}
+          />
+        );
+      })()}
     </aside>
   );
 }

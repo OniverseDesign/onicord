@@ -516,6 +516,10 @@
   },
   "richPresence": {
     "playing": "JUGANDO A UN JUEGO",
+    "playingGame": "Jugando",
+    "listeningMusic": "Escuchando música",
+    "browsingCatalog": "Explorando catálogo",
+    "watchingNow": "Viendo ahora",
     "elapsed": "transcurrido"
   },
   "serverSettings": {
@@ -532,7 +536,13 @@
       "storage": "Almacenamiento",
       "network": "Red",
       "audit": "Auditoría",
-      "webhooks": "Webhooks"
+      "webhooks": "Webhooks",
+      "membersAndRoles": "Miembros y Roles",
+      "moderation": "Moderación",
+      "automod": "AutoMod",
+      "invitesAndDiscover": "Acceso",
+      "integrations": "Integraciones",
+      "systemAndNetwork": "Sistema y Red"
     },
     "audit": {
       "title": "Registro de Auditoría",
@@ -940,6 +950,11 @@
     "invite": {
       "roomCode": "Código de sala P2P (roomCode)",
       "webInvite": "Enlace de invitación web"
+    },
+    "groups": {
+      "server": "Servidor",
+      "community": "Comunidad",
+      "advanced": "Avanzado"
     }
   },
   "profileTab": {
@@ -1278,7 +1293,9 @@
       "backup": "Copias de Seguridad",
       "node": "Nodo Standalone",
       "mobileApp": "App Móvil",
-      "aiCopilot": "Onicord Agent"
+      "aiCopilot": "Onicord Agent",
+      "gaming": "Gaming",
+      "dataAndNetwork": "Datos y Red"
     },
     "about": {
       "subtitle": "Información, enlaces de la comunidad y donaciones",
@@ -1313,7 +1330,7 @@
       "creditsTitle": "Software de Código Abierto y Créditos",
       "creditsDesc": "Onicord está construido con orgullo sobre proyectos y librerías de código abierto creados por la comunidad global.",
       "thirdPartyLicenses": "Licencias de Terceros",
-      "thirdPartyNotice": "Agradecemos y reconocemos a los creadores de las dependencias que potencian Onicord bajo licencias permisivas (MIT, Apache-2.0, CC0 1.0):",
+      "thirdPartyNotice": "Agradecemos y reconocemos a los creadores de las dependencias y herramientas que potencian Onicord bajo licencias de código abierto (MIT, Apache-2.0, BSD-3-Clause, LGPL-3.0, GPL-3.0, CC0-1.0, Unlicense):",
       "hideLicenses": "Ocultar licencias",
       "showLicenses": "Ver licencias de dependencias",
       "credits": {
@@ -1322,7 +1339,13 @@
         "electronDesc": "Framework multiplataforma para ejecución nativa con Chromium y Node.js.",
         "reactDesc": "Biblioteca para construcción declarativa de interfaces de usuario.",
         "tailwindDesc": "Framework de utilidades y sistema de componentes para la interfaz.",
-        "i18nDesc": "Marco internacional de localización y gestión de traducciones en tiempo real."
+        "i18nDesc": "Marco internacional de localización y gestión de traducciones en tiempo real.",
+        "easytierDesc": "Red mallada P2P y LAN virtual descentralizada con enrutamiento encriptado.",
+        "sunshineDesc": "Host de streaming de juegos de baja latencia por hardware para Remote Play.",
+        "moonlightDesc": "Clientes nativo y WebRTC en navegador para sesiones de Remote Play.",
+        "vigembusDesc": "Controlador virtual de mandos Xbox y DualShock en Windows para Remote Play.",
+        "ffmpegDesc": "Motor de transcodificación multimedia de audio y video para Watch Party.",
+        "ytdlpDesc": "Extractor de flujos de audio y video para Watch Party y reproductor musical."
       },
       "buyMeACoffee": "Cómprame un café",
       "version": "Versión de Onicord y Actualizaciones",
@@ -2083,6 +2106,14 @@
       "approvalModeRequestDesc": "Request: solicita tu confirmación antes de ejecutar cualquier herramienta.",
       "approvalModeAutoDesc": "Auto: lee el contexto libremente y pide confirmación antes de enviar mensajes o reaccionar.",
       "approvalModeTurboDesc": "Turbo: ejecuta automáticamente todas las acciones en el canal sin pedir confirmación."
+    },
+    "groups": {
+      "user": "Usuario",
+      "voiceGames": "Voz, Controles y Juegos",
+      "personalization": "Personalización",
+      "extensions": "Extensiones",
+      "system": "Sistema y Red",
+      "development": "Desarrollo"
     }
   },
   "welcome": {
@@ -2218,6 +2249,7 @@
       "toggleMute": "Alternar Silencio",
       "toggleDeafen": "Alternar Ensordecer",
       "disconnectVoice": "Desconectar de la llamada",
+      "remotePlayRevokeInput": "Remote Play: Revocar todo el input",
       "focusSearch": "Buscar en el chat",
       "openQuickSwitcher": "Selector rápido",
       "pushToTalk": "Apretar para Hablar (PTT)",
@@ -2327,6 +2359,13 @@
     "badgeGame": "Juego",
     "badgeApp": "App",
     "toggleTooltip": "Activar o pausar detección",
+    "lanShort": "LAN",
+    "remotePlayShort": "Remote",
+    "toggleLanTooltip": "Marcar compatible con LAN Virtual",
+    "toggleRemotePlayTooltip": "Marcar compatible con Remote Play",
+    "detectedGamesTitle": "Juegos y actividades detectados",
+    "detectedGamesDesc": "Juegos que Onicord detectó al menos una vez en tu equipo. Activa o desactiva LAN Virtual y Remote Play directamente.",
+    "noDetectedGames": "Todavía no se detectaron juegos automáticamente. Abre un juego para verlo aquí.",
     "errorBrowse": "No se pudo leer el archivo seleccionado.",
     "gameTitlePlaceholder": "Nombre del juego o software"
   },
@@ -2754,14 +2793,124 @@
   },
   "quickSwitcher": {
     "title": "Selector rápido",
-    "placeholder": "¿A dónde quieres ir? Servidores, canales o acciones...",
+    "placeholder": "Buscar canales, DMs, ajustes o acciones...",
     "empty": "Sin resultados para tu búsqueda.",
     "dashboard": "Dashboard",
+    "discover": "Descubrir servidores",
     "navigation": "Navegación",
     "settings": "Configuración de la App",
+    "settingsHint": "Ajustes",
     "action": "Acción",
     "server": "Servidor",
     "currentServer": "Servidor actual",
-    "channel": "Canal"
+    "channel": "Canal",
+    "openPinned": "Mensajes fijados",
+    "openAgent": "Onicord Agent",
+    "configureAgent": "Configurar en Ajustes",
+    "serverSettings": "Ajustes del servidor",
+    "roomGroup": "Sala actual",
+    "dmOnline": "Mensaje directo · En línea",
+    "dmUser": "Mensaje directo",
+    "groups": {
+      "recents": "Recientes",
+      "room": "Sala actual",
+      "dm": "Mensajes directos",
+      "navigation": "Canales y servidores",
+      "settings": "Configuración",
+      "actions": "Acciones"
+    },
+    "hints": {
+      "navigate": "Navegar",
+      "open": "Abrir",
+      "close": "Cerrar"
+    }
+  },
+  "gaming": {
+    "join": "Unirse",
+    "sessionActiveTitle": "Sesión {{mode}} activa",
+    "sessionActiveMessage": "Hay una sesión de {{game}} en este canal.",
+    "downloadingTool": "Descargando {{tool}}... {{percent}}%",
+    "downloadReady": "{{tool}} listo",
+    "downloadError": "Error descargando {{tool}}",
+    "configureCompatibility": "Configurar compatibilidad del juego",
+    "voiceRequiredTitle": "Únete a un canal de voz",
+    "voiceRequiredMessage": "Entra a un canal de voz primero para iniciar LAN Virtual o Remote Play."
+  },
+  "lan": {
+    "connectAction": "Conectar LAN",
+    "startingSession": "Conectando LAN...",
+    "startVirtual": "Iniciar LAN Virtual",
+    "createForGroup": "Crear red LAN para este grupo",
+    "activeBadge": "LAN · {{count}} jugadores",
+    "activeDescription_one": "LAN - {{count}} jugador",
+    "activeDescription_other": "LAN - {{count}} jugadores",
+    "copyIp": "Copiar IP virtual",
+    "disconnect": "Desconectar LAN",
+    "joinIndicatorTooltip": "Unirse a la sesión LAN"
+  },
+  "remotePlay": {
+    "title": "Remote Play",
+    "activeBadge": "Remote Play · {{count}} jugadores",
+    "playerCountShort": "{{count}} jugadores",
+    "shareAction": "Compartir en Remote Play",
+    "startingSession": "Iniciando sesión de Remote Play...",
+    "openStage": "Abrir Stage de Remote Play",
+    "endSession": "Finalizar Remote Play",
+    "joinIndicatorTooltip": "Unirse a la sesión de Remote Play",
+    "viewOnly": "Solo ver",
+    "inputEnabled": "Control habilitado",
+    "gamepadDetected": "Mando detectado",
+    "hostingReady": "Sesión de Remote Play lista",
+    "connectingStage": "Conectando al stream del host...",
+    "stageHint": "Usa la barra flotante inferior para gestionar permisos, calidad o abrir en Moonlight nativo.",
+    "macHostNotice": "En macOS como host los mandos virtuales están limitados por el SO; video, audio y teclado/mouse funcionan con normalidad.",
+    "playerPermissionsTooltip": "Permisos de jugadores (Slots 1–4)",
+    "noGuests": "Aún no hay invitados conectados.",
+    "toggleGamepadTooltip": "Habilitar / revocar mando virtual",
+    "toggleKeyboardTooltip": "Habilitar / revocar teclado y mouse",
+    "revokeAllTooltip": "Revocar todo el input remoto",
+    "openNativeMoonlightTooltip": "Abrir en Moonlight nativo (latencia mínima)",
+    "qualityTooltip": "Calidad y bitrate",
+    "fullscreenTooltip": "Pantalla completa",
+    "exitFullscreenTooltip": "Salir de pantalla completa",
+    "endSessionTooltip": "Finalizar sesión de Remote Play",
+    "leaveStageTooltip": "Salir del Stage de Remote Play",
+    "moonlightError": "No se pudo abrir Moonlight nativo",
+    "driverMissingNotice": "Falta el driver ViGEmBus para mandos virtuales en Windows.",
+    "installDriverTooltip": "Descargar ViGEmBus oficial",
+    "installDriverAutoTooltip": "Instalar ViGEmBus automáticamente",
+    "driverInstallSuccess": "ViGEmBus instalado correctamente",
+    "driverInstallError": "No se pudo instalar ViGEmBus",
+    "hostSwitchedWindowTitle": "El host cambió de ventana",
+    "hostSwitchedWindowDesc": "La transmisión se reanudará automáticamente cuando vuelva al juego.",
+    "activeDescription_one": "Remote Play - {{count}} jugador",
+    "activeDescription_other": "Remote Play - {{count}} jugadores",
+    "toggleMouseTooltip": "Habilitar / revocar mouse",
+    "toggleKeyboardOnlyTooltip": "Habilitar / revocar teclado",
+    "gamepadPermission": "Mando virtual habilitado",
+    "mousePermission": "Mouse habilitado",
+    "keyboardPermission": "Teclado habilitado",
+    "moonlightRequiresInput": "Solicita permisos de control para abrir en Moonlight nativo",
+    "inputRevokedToast": "Todo el input remoto fue revocado"
+  },
+  "lanSetup": {
+    "title": "Preparar LAN Virtual",
+    "createSession": "Crear red LAN",
+    "joinSession": "Unirse a LAN"
+  },
+  "remotePlaySetup": {
+    "title": "Preparar Remote Play",
+    "progressCount": "{{done}} de {{total}} listos",
+    "installAll": "Instalar todo",
+    "installing": "Instalando...",
+    "createSession": "Crear sesión de Remote Play",
+    "joinSession": "Unirse a Remote Play",
+    "items": {
+      "easytier": { "title": "EasyTier (túnel P2P de baja latencia)" },
+      "sunshine": { "title": "Servidor Sunshine (host de video)" },
+      "vigembus": { "title": "Driver ViGEmBus (mandos virtuales)" },
+      "moonlightWeb": { "title": "Visor Moonlight Web (Stage)" },
+      "moonlight": { "title": "Cliente Moonlight nativo" }
+    }
   }
 }

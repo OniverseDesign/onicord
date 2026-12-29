@@ -27,6 +27,10 @@ const ALLOWED_CHANNELS = [
   "voice:join-channel", "voice:leave-channel", "voice:toggle-media",
   "suggestions:updated", "security:peer-key-changed", "diagnostics:consent-request",
   "mobile:pairing-event",
+  "lan:status-changed",
+  "remote-play:status-changed",
+  "bin:download-progress",
+  "gaming:p2p-event",
 ];
 
 contextBridge.exposeInMainWorld("electronAPI", {
@@ -436,4 +440,30 @@ contextBridge.exposeInMainWorld("electronAPI", {
   nodeAdminAddRoom: (payload) => ipcRenderer.invoke("nodeAdmin:add-room", payload),
   nodeAdminRemoveRoom: (roomCode) => ipcRenderer.invoke("nodeAdmin:remove-room", roomCode),
   nodeAdminPruneCas: () => ipcRenderer.invoke("nodeAdmin:prune-cas"),
+
+  // --- Native LAN Virtual (EasyTier) & Remote Play (Stage + Sunshine/Moonlight) ---
+  lanStartHost: (payload) => ipcRenderer.invoke("lan:start-host", payload),
+  lanJoinSession: (payload) => ipcRenderer.invoke("lan:join-session", payload),
+  lanLeaveSession: (reason) => ipcRenderer.invoke("lan:leave-session", reason),
+  lanGetStatus: () => ipcRenderer.invoke("lan:get-status"),
+  lanGetRequirements: () => ipcRenderer.invoke("lan:get-requirements"),
+  lanInstallRequirement: (id) => ipcRenderer.invoke("lan:install-requirement", id),
+  lanRequestJoinCredentials: (payload) => ipcRenderer.invoke("lan:request-join-credentials", payload),
+  onLanStatusChanged: createIpcListener("lan:status-changed"),
+
+  remotePlayStartHost: (payload) => ipcRenderer.invoke("remote-play:start-host", payload),
+  remotePlayJoinSession: (payload) => ipcRenderer.invoke("remote-play:join-session", payload),
+  remotePlayLeaveSession: (reason) => ipcRenderer.invoke("remote-play:leave-session", reason),
+  remotePlaySetGlobalPermissions: (payload) => ipcRenderer.invoke("remote-play:set-global-permissions", payload),
+  remotePlayRevokeAllInput: () => ipcRenderer.invoke("remote-play:revoke-all-input"),
+  remotePlayLaunchMoonlight: (payload) => ipcRenderer.invoke("remote-play:launch-moonlight", payload),
+  remotePlayGetStatus: () => ipcRenderer.invoke("remote-play:get-status"),
+  remotePlayGetDriverStatus: () => ipcRenderer.invoke("remote-play:get-driver-status"),
+  remotePlayInstallDriver: () => ipcRenderer.invoke("remote-play:install-driver"),
+  remotePlayGetRequirements: (role) => ipcRenderer.invoke("remote-play:get-requirements", role),
+  remotePlayInstallRequirement: (payload) => ipcRenderer.invoke("remote-play:install-requirement", payload),
+  remotePlaySetQuality: (payload) => ipcRenderer.invoke("remote-play:set-quality", payload),
+  onRemotePlayStatusChanged: createIpcListener("remote-play:status-changed"),
+  onBinDownloadProgress: createIpcListener("bin:download-progress"),
+  onGamingP2PEvent: createIpcListener("gaming:p2p-event"),
 });

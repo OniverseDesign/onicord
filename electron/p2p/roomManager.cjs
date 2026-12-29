@@ -885,6 +885,12 @@ class RoomManager {
 
   leaveVoice() {
     this.voiceService.leaveVoice(this._getEffectiveVoiceProfile(), () => this._emitVoiceState());
+    try {
+      require("../services/lanMeshService.cjs").stopSession?.("left_voice");
+    } catch (_) {}
+    try {
+      require("../services/remotePlayService.cjs").stopSession?.("left_voice");
+    } catch (_) {}
   }
 
   setVoiceMuted(muted) {
@@ -1902,6 +1908,12 @@ class RoomManager {
     this._callbacks.onPeerLeft?.({ id: peerId, peerId });
     this.voiceService.handlePeerLeft(peerId, () => this._emitVoiceState());
     this.fileService.handlePeerLeft(peerId);
+    try {
+      require("../services/lanMeshService.cjs").handleParticipantLeft?.(peerId);
+    } catch (_) {}
+    try {
+      require("../services/remotePlayService.cjs").handleParticipantLeft?.(peerId);
+    } catch (_) {}
     // Note: _emitVoiceState is already called inside voiceService.handlePeerLeft via callback
   }
 
@@ -1998,6 +2010,116 @@ class RoomManager {
   async _handleMessage(peerId, type, payload) {
     const peer = this.p2pService.peers.get(peerId);
     if (!peer) return;
+
+    if (
+      typeof type === "string" &&
+      (type.startsWith("lan:") || type.startsWith("remote-play:"))
+    ) {
+      try {
+        const lanMesh = require("../services/lanMeshService.cjs");
+        const remotePlay = require("../services/remotePlayService.cjs");
+        const lanSt = lanMesh.getStatus?.() || {};
+        const rpSt = remotePlay.getStatus?.() || {};
+
+        if (type === "lan:join-request" && payload?.sessionId) {
+          // Only coordinator serves secrets privately to peers in the same voice channel (S3)
+          if (lanSt.active && lanSt.isCoordinator && lanSt.sessionId === payload.sessionId) {
+            const voiceMembers = this.voiceService?.getVoiceMembers?.() || [];
+            const inSameChannel =
+              !lanSt.voiceChannelId ||
+              voiceMembers.some(
+                (m) =>
+                  (m?.peerId === peerId || m?.id === peerId) &&
+                  m?.channelId === lanSt.voiceChannelId
+              );
+            if (inSameChannel) {
+              const creds = lanMesh.getJoinCredentials?.(payload.sessionId);
+              if (creds && this.p2pService?._sendToPeer) {
+                this.p2pService._sendToPeer(peerId, "lan:join-credentials", {
+                  sessionId: payload.sessionId,
+                  offer: creds,
+                });
+              }
+            }
+          }
+        } else if (type === "lan:session-update" && Array.isArray(payload?.participants)) {
+          if (lanSt.active && (!payload.sessionId || payload.sessionId === lanSt.sessionId)) {
+            for (const p of payload.participants) {
+              if (p?.peerId) lanMesh.handleParticipantJoined?.(p);
+            }
+          }
+        } else if (type === "lan:session-close" && payload?.sessionId) {
+          // Validate coordinator sender + sessionId and suppress echo (B2, S2)
+          if (
+            lanSt.active &&
+            lanSt.sessionId === payload.sessionId &&
+            (!lanSt.coordinatorPeerId || peerId === lanSt.coordinatorPeerId)
+          ) {
+            lanMesh.stopSession?.(payload.reason || "remote_closed", { broadcast: false });
+          }
+        } else if (type === "remote-play:pair-pin" && payload?.pin) {
+          // Only accept pairing PIN on the host from the active session (S2)
+          const isAllowedGuest =
+            Array.isArray(rpSt.guests) && rpSt.guests.some((g) => g?.peerId === peerId);
+          if (
+            rpSt.active &&
+            rpSt.isHost &&
+            (!payload.sessionId || payload.sessionId === rpSt.sessionId) &&
+            (isAllowedGuest || !rpSt.guests?.length)
+          ) {
+            remotePlay.handlePairPin?.(payload.pin);
+          }
+        } else if (type === "remote-play:guest-joined" && payload) {
+          if (rpSt.active && (!payload.sessionId || payload.sessionId === rpSt.sessionId)) {
+            remotePlay.addGuest?.({
+              peerId: payload.peerId || peerId,
+              nickname: payload.nickname || peer.nickname || "Guest",
+            });
+          }
+        } else if (type === "remote-play:permissions-update" && payload) {
+          // Only accept permissions updates from the session host (S2, O2)
+          if (
+            rpSt.active &&
+            rpSt.sessionId === payload.sessionId &&
+            peerId === rpSt.hostPeerId
+          ) {
+            if (payload.revokeAll) {
+              remotePlay.revokeAllInput?.({ broadcast: false });
+            } else if (payload.applyAll && payload.globalPermissions) {
+              remotePlay.setGlobalPermissions?.(payload.globalPermissions, { broadcast: false });
+            }
+          }
+        } else if (
+          type === "remote-play:focus-state" &&
+          payload &&
+          typeof payload.hostGameFocused === "boolean"
+        ) {
+          if (
+            rpSt.active &&
+            rpSt.sessionId === payload.sessionId &&
+            peerId === rpSt.hostPeerId
+          ) {
+            remotePlay.setHostGameFocused?.(payload.hostGameFocused, { broadcast: false });
+          }
+        } else if (type === "remote-play:session-close" && payload?.sessionId) {
+          if (
+            rpSt.active &&
+            rpSt.sessionId === payload.sessionId &&
+            peerId === rpSt.hostPeerId
+          ) {
+            remotePlay.stopSession?.(payload.reason || "remote_closed", { broadcast: false });
+          }
+        }
+      } catch (_) {}
+
+      try {
+        const win = global.mainWindow;
+        if (win && !win.isDestroyed()) {
+          win.webContents.send("gaming:p2p-event", { peerId, type, payload });
+        }
+      } catch (_) {}
+      return;
+    }
 
     if (type === "room-proofs-matched" && payload) {
       const removedRooms = Array.isArray(payload.removedRooms) ? payload.removedRooms : [];

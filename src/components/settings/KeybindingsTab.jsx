@@ -15,6 +15,7 @@ export default function KeybindingsTab({
     { value: "toggle_mute", label: t("keybindings.actions.toggleMute", "Alternar Silencio") },
     { value: "toggle_deafen", label: t("keybindings.actions.toggleDeafen", "Alternar Ensordecer") },
     { value: "disconnect_voice", label: t("keybindings.actions.disconnectVoice", "Desconectar de la llamada") },
+    { value: "remote_play_revoke_input", label: t("keybindings.actions.remotePlayRevokeInput", "Remote Play: Revocar todo el input") },
     { value: "focus_search", label: t("keybindings.actions.focusSearch", "Buscar en el chat") },
     { value: "open_quick_switcher", label: t("keybindings.actions.openQuickSwitcher", "Selector rápido") },
     { value: "push_to_talk", label: t("keybindings.actions.pushToTalk", "Apretar para Hablar (PTT)") },
@@ -181,15 +182,6 @@ export default function KeybindingsTab({
           <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
-              onClick={handleResetDefaults}
-              className="px-3 py-1.5 text-xs font-semibold rounded-lg bg-onicord-tint/5 border border-onicord-border-strong text-onicord-muted hover:text-onicord-text hover:bg-onicord-hover transition-colors cursor-pointer flex items-center gap-1.5"
-              title={t("keybindings.resetDefaults", "Restablecer atajos por defecto")}
-            >
-              <MaterialIcon name="restart_alt" size={14} />
-              <span>{t("keybindings.resetDefaults", "Restablecer por defecto")}</span>
-            </button>
-            <button
-              type="button"
               onClick={handleAddKeybinding}
               className="px-3.5 py-1.5 text-xs font-bold rounded-lg bg-onicord-accent text-onicord-on-accent hover:opacity-90 transition-opacity cursor-pointer flex items-center gap-1.5 shadow-sm shrink-0"
             >
@@ -204,14 +196,6 @@ export default function KeybindingsTab({
             <MaterialIcon name="keyboard" size={36} className="opacity-45" />
             <p className="text-xs font-semibold">{t("keybindings.noShortcuts", "No tienes atajos de teclado configurados.")}</p>
             <p className="text-2xs text-onicord-muted/70 max-w-xs">{t("keybindings.noShortcutsHint", "Haz clic en añadir atajo arriba para empezar o restablece los atajos por defecto.")}</p>
-            <button
-              type="button"
-              onClick={handleResetDefaults}
-              className="mt-2 px-3 py-1.5 text-xs font-semibold rounded-lg bg-onicord-tint/5 border border-onicord-border-strong text-onicord-accent hover:bg-onicord-hover transition-colors cursor-pointer flex items-center gap-1.5"
-            >
-              <MaterialIcon name="restart_alt" size={14} />
-              <span>{t("keybindings.resetDefaults", "Restablecer atajos por defecto")}</span>
-            </button>
           </div>
         ) : (
           <div className="pt-2 divide-y divide-onicord-border">
@@ -272,6 +256,17 @@ export default function KeybindingsTab({
             </p>
           </div>
         </div>
+      </div>
+
+      {/* RESET BUTTON */}
+      <div className="pt-2">
+        <button
+          type="button"
+          onClick={handleResetDefaults}
+          className="onicord-btn-danger-soft block w-full text-center py-2.5"
+        >
+          {t("keybindings.resetDefaults", "Restablecer atajos por defecto")}
+        </button>
       </div>
     </div>
   );

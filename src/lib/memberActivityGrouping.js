@@ -16,6 +16,24 @@ export function getMemberCanonicalId(member) {
 }
 
 /**
+ * Returns all non-empty identifiers (id, userId, peerId, plus ::mobile-stripped forms)
+ * so members can be matched consistently between members and voiceMembers lists.
+ */
+function getAllMemberIds(member) {
+  if (!member) return [];
+  const ids = new Set();
+  for (const raw of [member.id, member.userId, member.peerId]) {
+    if (typeof raw === "string" && raw.trim()) {
+      const val = raw.trim();
+      ids.add(val);
+      const stripped = val.replace(/::mobile$/i, "");
+      if (stripped) ids.add(stripped);
+    }
+  }
+  return Array.from(ids);
+}
+
+/**
  * Normalizes an activity name for case-, whitespace-, and trademark-insensitive matching.
  */
 export function normalizeActivityName(name) {
@@ -25,6 +43,36 @@ export function normalizeActivityName(name) {
     .replace(/\s+/g, " ")
     .trim()
     .toLowerCase();
+}
+
+/**
+ * Normalizes multiplayer capabilities advertised by a game/emulator activity.
+ */
+export function getActivityMultiplayerCapabilities(activity) {
+  const mp = activity?.multiplayer;
+  if (!mp || typeof mp !== "object") {
+    return {
+      lan: false,
+      remotePlay: false,
+      defaultPorts: [],
+      maxLocalPlayers: null,
+    };
+  }
+
+  const defaultPorts = Array.isArray(mp.defaultPorts)
+    ? [...new Set(mp.defaultPorts.map((p) => Number(p)).filter((p) => Number.isInteger(p) && p > 0 && p <= 65535))]
+    : [];
+  const maxLocalPlayers =
+    Number.isInteger(mp.maxLocalPlayers) && mp.maxLocalPlayers > 0
+      ? mp.maxLocalPlayers
+      : null;
+
+  return {
+    lan: Boolean(mp.lan),
+    remotePlay: Boolean(mp.remotePlay),
+    defaultPorts,
+    maxLocalPlayers,
+  };
 }
 
 /**
@@ -77,6 +125,7 @@ export function getActivityGroupInfo(activity) {
     type: canonicalType,
     displayName: rawDisplayName,
     cover: activity.cover || activity.smallCover || null,
+    multiplayer: getActivityMultiplayerCapabilities(activity),
   };
 }
 
@@ -108,13 +157,13 @@ export function groupMembersByActivity({ members = [], voiceMembers = [] } = {})
   let voiceSelfActivity = null;
   let voiceSelfChannelId = null;
   for (const vm of safeVoice) {
-    const id = getMemberCanonicalId(vm);
+    const vmIds = getAllMemberIds(vm);
     if (vm?.channelId) {
-      if (id) voiceChannelById.set(id, vm.channelId);
+      for (const vid of vmIds) voiceChannelById.set(vid, vm.channelId);
       if (vm.isSelf) voiceSelfChannelId = vm.channelId;
     }
     if (vm?.activity?.name) {
-      if (id) voiceActivityById.set(id, vm.activity);
+      for (const vid of vmIds) voiceActivityById.set(vid, vm.activity);
       if (vm.isSelf) voiceSelfActivity = vm.activity;
     }
   }
@@ -124,14 +173,31 @@ export function groupMembersByActivity({ members = [], voiceMembers = [] } = {})
 
   for (const m of online) {
     const id = getMemberCanonicalId(m);
-    const voiceChannelId =
-      (id ? voiceChannelById.get(id) : null) ||
-      (m.isSelf ? voiceSelfChannelId : null);
+    const mIds = getAllMemberIds(m);
+    let voiceChannelId = null;
+    for (const mid of mIds) {
+      if (voiceChannelById.has(mid)) {
+        voiceChannelId = voiceChannelById.get(mid);
+        break;
+      }
+    }
+    if (!voiceChannelId && m.isSelf) {
+      voiceChannelId = voiceSelfChannelId;
+    }
     if (!voiceChannelId) continue;
 
-    const effectiveActivity = m.activity?.name
-      ? m.activity
-      : (id ? voiceActivityById.get(id) : null) || (m.isSelf ? voiceSelfActivity : null);
+    let effectiveActivity = m.activity?.name ? m.activity : null;
+    if (!effectiveActivity) {
+      for (const mid of mIds) {
+        if (voiceActivityById.has(mid)) {
+          effectiveActivity = voiceActivityById.get(mid);
+          break;
+        }
+      }
+    }
+    if (!effectiveActivity && m.isSelf) {
+      effectiveActivity = voiceSelfActivity;
+    }
 
     const info = getActivityGroupInfo(effectiveActivity);
     if (!info) continue;
@@ -145,11 +211,40 @@ export function groupMembersByActivity({ members = [], voiceMembers = [] } = {})
         type: info.type,
         displayName: info.displayName,
         cover: info.cover,
+        multiplayer: {
+          lan: info.multiplayer.lan,
+          remotePlay: info.multiplayer.remotePlay,
+          defaultPorts: [...info.multiplayer.defaultPorts],
+          maxLocalPlayers: info.multiplayer.maxLocalPlayers,
+        },
+        supportsLan: info.multiplayer.lan,
+        supportsRemotePlay: info.multiplayer.remotePlay,
         members: [],
       };
       groupsByKey.set(scopedKey, group);
-    } else if (!group.cover && info.cover) {
-      group.cover = info.cover;
+    } else {
+      if (!group.cover && info.cover) {
+        group.cover = info.cover;
+      }
+      if (info.multiplayer.lan) {
+        group.multiplayer.lan = true;
+        group.supportsLan = true;
+      }
+      if (info.multiplayer.remotePlay) {
+        group.multiplayer.remotePlay = true;
+        group.supportsRemotePlay = true;
+      }
+      if (info.multiplayer.defaultPorts.length > 0) {
+        group.multiplayer.defaultPorts = [
+          ...new Set([...group.multiplayer.defaultPorts, ...info.multiplayer.defaultPorts]),
+        ];
+      }
+      if (
+        info.multiplayer.maxLocalPlayers &&
+        (!group.multiplayer.maxLocalPlayers || info.multiplayer.maxLocalPlayers > group.multiplayer.maxLocalPlayers)
+      ) {
+        group.multiplayer.maxLocalPlayers = info.multiplayer.maxLocalPlayers;
+      }
     }
 
     const memberEntry =
@@ -173,8 +268,9 @@ export function groupMembersByActivity({ members = [], voiceMembers = [] } = {})
       activityGroups.push(group);
       groupedKeys.add(group.key);
       for (const gm of group.members) {
-        const gid = getMemberCanonicalId(gm);
-        if (gid) groupedMemberIds.add(gid);
+        for (const gid of getAllMemberIds(gm)) {
+          groupedMemberIds.add(gid);
+        }
         if (gm?.isSelf) hasGroupedSelf = true;
       }
     }
@@ -189,8 +285,7 @@ export function groupMembersByActivity({ members = [], voiceMembers = [] } = {})
 
   const filteredInVoice = inVoice.filter((vm) => {
     if (vm?.isSelf && hasGroupedSelf) return false;
-    const vid = getMemberCanonicalId(vm);
-    return !vid || !groupedMemberIds.has(vid);
+    return !getAllMemberIds(vm).some((vid) => groupedMemberIds.has(vid));
   });
 
   const justOnline = [];

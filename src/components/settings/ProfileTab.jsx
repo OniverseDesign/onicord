@@ -472,7 +472,7 @@ export default function ProfileTab({
                 <button
                   type="button"
                   onClick={() => onResetServerProfile?.(activeScopeKey)}
-                  className="text-2xs font-bold text-onicord-accent bg-onicord-tint/5 hover:bg-onicord-hover px-2.5 py-1 rounded-lg transition-colors cursor-pointer"
+                  className="onicord-btn-reset-inline"
                 >
                   {t(
                     "profileTab.resetToServerDefault",

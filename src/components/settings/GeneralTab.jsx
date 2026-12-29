@@ -426,7 +426,7 @@ export default function GeneralTab({ general, setGeneral }) {
                         setTimeout(() => setSuggestionsHiddenCleared(false), 2000);
                       } catch {}
                     }}
-                    className="text-xs px-2.5 py-1 rounded-onicord-inner bg-onicord-mantle border border-onicord-island text-onicord-subtext hover:text-onicord-text hover:border-onicord-accent/50 transition-colors cursor-pointer"
+                    className="onicord-btn-reset-inline"
                   >
                     {suggestionsHiddenCleared
                       ? t("settings.general.hiddenSuggestionsReset", "Ocultas restablecidas")
@@ -758,7 +758,7 @@ export default function GeneralTab({ general, setGeneral }) {
                     <button
                       type="button"
                       onClick={handleResetDirectory}
-                      className="text-xs text-onicord-accent hover:underline hover:text-onicord-accent-hover transition-colors shrink-0 ml-2 cursor-pointer"
+                      className="onicord-btn-reset-inline ml-2"
                     >
                       {t("settings.general.resetDownloadDir", "Restablecer por defecto")}
                     </button>
@@ -1038,7 +1038,7 @@ export default function GeneralTab({ general, setGeneral }) {
             setGeneral({ ...DEFAULT_GENERAL });
             soundEngine.setLevel(DEFAULT_GENERAL.sfxLevel, false);
           }}
-          className="onicord-btn-danger-soft w-full text-center"
+          className="onicord-btn-danger-soft block w-full text-center py-2.5"
         >
           {t("settings.general.resetGeneral", "Restablecer ajustes generales por defecto")}
         </button>

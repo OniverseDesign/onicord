@@ -12,6 +12,8 @@ export default function RichPresenceCard({
   state = null,
   party = null,
   surfaceMode = "default",
+  onContextMenu = null,
+  footerSlot = null,
 }) {
   const { t } = useTranslation();
   const [elapsedTime, setElapsedTime] = useState("00:00");
@@ -115,7 +117,10 @@ export default function RichPresenceCard({
           };
 
   return (
-    <div className={`shrink-0 rounded-onicord-outer-p4 py-3 ${surfaceStyles.cardClass}`}>
+    <div
+      onContextMenu={onContextMenu || undefined}
+      className={`shrink-0 rounded-onicord-outer-p4 py-3 ${surfaceStyles.cardClass}`}
+    >
       <div className="flex items-center gap-4 px-4">
         {/* Cover image / Icon */}
         <div className="relative w-14 h-14 shrink-0">
@@ -226,6 +231,7 @@ export default function RichPresenceCard({
           </div>
         </div>
       </div>
+      {footerSlot}
     </div>
   );
 }

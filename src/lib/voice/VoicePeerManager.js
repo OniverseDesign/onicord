@@ -72,8 +72,13 @@ export class VoicePeerManager {
     initialMuted = false,
     initialDeafened = false,
     onDeviceRebound = null,
+    onConnectionStatusChange = null,
   }) {
-    this.options = { iceServers, alwaysRelay: Boolean(alwaysRelay) };
+    this.options = {
+      iceServers,
+      alwaysRelay: Boolean(alwaysRelay),
+      onConnectionStatusChange,
+    };
     this.audioSettings = audioSettings;
     this.localPeerId = localPeerId;
     this.channelId = channelId;
@@ -1439,10 +1444,14 @@ export class VoicePeerManager {
       (m) => m && m.peerId && m.peerId !== this.localPeerId && this._isMemberInCurrentChannel(m),
     );
     const pendingState = this._hasEverConnectedPeer ? "reconnecting" : "connecting";
+    const isConnectedPeer = (peerId) => {
+      const peer = this.peers.get(peerId);
+      return Boolean(peer && !peer.destroyed && peer._pc?.connectionState === "connected");
+    };
     if (this.networkTopology === "sfu" && !this.isLocalHost) {
       if (remoteMembers.length === 0) return "connected";
       if (!this.sfuHostId) return pendingState;
-      const connected = this.peers.get(this.sfuHostId)?._pc?.connectionState === "connected";
+      const connected = isConnectedPeer(this.sfuHostId);
       if (connected) {
         this._hasEverConnectedPeer = true;
         return "connected";
@@ -1450,9 +1459,7 @@ export class VoicePeerManager {
       return pendingState;
     }
     if (remoteMembers.length === 0) return "connected";
-    const anyConnected = remoteMembers.some(
-      (m) => this.peers.get(m.peerId)?._pc?.connectionState === "connected",
-    );
+    const anyConnected = remoteMembers.some((m) => isConnectedPeer(m.peerId));
     if (anyConnected) {
       this._hasEverConnectedPeer = true;
       return "connected";
@@ -1540,6 +1547,8 @@ export class VoicePeerManager {
         } catch {}
       }
     }
+
+    this._notifyConnectionStatus();
   }
 
   destroy() {

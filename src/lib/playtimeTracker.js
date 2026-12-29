@@ -43,7 +43,7 @@ export function getPlaytimeData() {
  * @param {string} type 
  * @param {boolean} isCatalog
  */
-export function addPlaytime(gameName, addedSeconds, cover = null, type = "game", isCatalog = false) {
+export function addPlaytime(gameName, addedSeconds, cover = null, type = "game", isCatalog = false, extra = null) {
   if (
     !gameName ||
     addedSeconds <= 0 ||
@@ -69,6 +69,8 @@ export function addPlaytime(gameName, addedSeconds, cover = null, type = "game",
       name: gameName,
       cover: cover || existing.cover || null,
       type: type || existing.type || "game",
+      exe: extra?.exe || existing.exe || null,
+      multiplayer: extra?.multiplayer ?? existing.multiplayer ?? null,
       totalSeconds: nextTotal,
       lastPlayed: Date.now(),
     };
@@ -164,7 +166,12 @@ export function initGlobalPlaytimeTracker() {
           currentActive.name,
           elapsedSeconds,
           currentActive.cover,
-          currentActive.type || "game"
+          currentActive.type || "game",
+          Boolean(currentActive.isCatalog),
+          {
+            exe: currentActive.exe || null,
+            multiplayer: currentActive.multiplayer || null,
+          }
         );
         lastTimestamp = now;
       }
@@ -195,6 +202,8 @@ export function initGlobalPlaytimeTracker() {
     if (currentActive && currentActive.name === activity.name) {
       if (activity.cover && !currentActive.cover) currentActive.cover = activity.cover;
       if (activity.type && !currentActive.type) currentActive.type = activity.type;
+      if (activity.exe && !currentActive.exe) currentActive.exe = activity.exe;
+      if (activity.multiplayer) currentActive.multiplayer = activity.multiplayer;
       return;
     }
 
