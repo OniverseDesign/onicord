@@ -4,6 +4,22 @@ on:
   push:
     tags:
       - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Existing release tag to build and upload (e.g. v0.5.3)'
+        required: true
+        type: string
+      target_os:
+        description: 'Target platform to build'
+        required: false
+        default: 'macos-15'
+        type: choice
+        options:
+          - macos-15
+          - windows-latest
+          - ubuntu-24.04
+          - all
 
 permissions:
   contents: write
@@ -12,9 +28,27 @@ jobs:
   validate:
     name: Test & Localization Checks
     runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.set_matrix.outputs.matrix }}
     steps:
       - name: Checkout Code
         uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref }}
+
+      - name: Determine Build Matrix
+        id: set_matrix
+        shell: bash
+        run: |
+          if [[ "${{ github.event_name }}" == "workflow_dispatch" && "${{ inputs.target_os }}" == "macos-15" ]]; then
+            echo 'matrix=[{"os":"macos-15","platform":"--mac dmg zip"}]' >> "$GITHUB_OUTPUT"
+          elif [[ "${{ github.event_name }}" == "workflow_dispatch" && "${{ inputs.target_os }}" == "windows-latest" ]]; then
+            echo 'matrix=[{"os":"windows-latest","platform":"--win nsis portable"}]' >> "$GITHUB_OUTPUT"
+          elif [[ "${{ github.event_name }}" == "workflow_dispatch" && "${{ inputs.target_os }}" == "ubuntu-24.04" ]]; then
+            echo 'matrix=[{"os":"ubuntu-24.04","platform":"--linux AppImage deb"}]' >> "$GITHUB_OUTPUT"
+          else
+            echo 'matrix=[{"os":"windows-latest","platform":"--win nsis portable"},{"os":"ubuntu-24.04","platform":"--linux AppImage deb"},{"os":"macos-15","platform":"--mac dmg zip"}]' >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Setup Node.js 22
         uses: actions/setup-node@v4
@@ -40,17 +74,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - os: windows-latest
-            platform: --win nsis portable
-          - os: ubuntu-24.04
-            platform: --linux AppImage deb
-          - os: macos-15
-            platform: --mac dmg zip
+        include: ${{ fromJson(needs.validate.outputs.matrix) }}
 
     steps:
       - name: Checkout Code
         uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref }}
 
       - name: Setup Node.js 22
         uses: actions/setup-node@v4
@@ -94,6 +124,22 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: npx electron-builder ${{ matrix.platform }} --publish always
 
+      - name: Ensure Missing Release Assets Uploaded
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+        shell: bash
+        run: |
+          EXISTING=$(gh release view "$TAG" --repo "${{ github.repository }}" --json assets --jq '.assets[].name' 2>/dev/null || true)
+          shopt -s nullglob
+          for f in release/*.exe release/*.dmg release/*.zip release/*.AppImage release/*.deb release/*.blockmap release/latest*.yml; do
+            name=$(basename "$f")
+            if ! printf '%s\n' "$EXISTING" | grep -Fxq "$name"; then
+              echo "Uploading missing release asset: $name"
+              gh release upload "$TAG" "$f" --repo "${{ github.repository }}"
+            fi
+          done
+
   checksums:
     name: Generate & Attach SHA256 Checksums
     needs: build
@@ -103,7 +149,7 @@ jobs:
       - name: Download Release Assets and Generate SHA256SUMS.txt
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG: ${{ github.ref_name }}
+          TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
         run: |
           mkdir -p release_assets
           cd release_assets
@@ -118,14 +164,14 @@ jobs:
   winget:
     name: Publish to Windows Package Manager (WinGet)
     needs: [build, checksums]
-    if: always() && !cancelled() && needs.checksums.result == 'success'
+    if: always() && !cancelled() && needs.checksums.result == 'success' && (github.event_name != 'workflow_dispatch' || inputs.target_os == 'windows-latest' || inputs.target_os == 'all')
     runs-on: windows-latest
     steps:
       - name: Check Windows Installer Asset Exists
         id: check_win_asset
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG: ${{ github.ref_name }}
+          TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
         shell: pwsh
         run: |
           $assets = gh release view "$env:TAG" --repo "${{ github.repository }}" --json assets --jq '.assets[].name'
@@ -145,4 +191,5 @@ jobs:
         with:
           identifier: Oniverse.Onicord
           token: ${{ secrets.WINGET_TOKEN }}
+          release-tag: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
           installers-regex: 'Onicord-Setup-.*\.exe$'
