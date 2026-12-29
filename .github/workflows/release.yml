@@ -45,7 +45,7 @@ jobs:
             platform: --win nsis portable
           - os: ubuntu-24.04
             platform: --linux AppImage deb
-          - os: macos-14
+          - os: macos-15
             platform: --mac dmg zip
 
     steps:
