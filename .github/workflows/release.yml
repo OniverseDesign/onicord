@@ -45,7 +45,7 @@ jobs:
             platform: --win nsis portable
           - os: ubuntu-24.04
             platform: --linux AppImage deb
-          - os: macos-latest
+          - os: macos-14
             platform: --mac dmg zip
 
     steps:
@@ -118,12 +118,28 @@ jobs:
   winget:
     name: Publish to Windows Package Manager (WinGet)
     needs: [build, checksums]
-    if: success()
+    if: always() && !cancelled() && needs.checksums.result == 'success'
     runs-on: windows-latest
     steps:
+      - name: Check Windows Installer Asset Exists
+        id: check_win_asset
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        shell: pwsh
+        run: |
+          $assets = gh release view "$env:TAG" --repo "${{ github.repository }}" --json assets --jq '.assets[].name'
+          $hasWin = ($assets -split "`n") | Where-Object { $_ -match '^Onicord-Setup-.*\.exe$' }
+          if ($hasWin) {
+            "has_win=true" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          } else {
+            Write-Host "No Onicord-Setup-*.exe found on release $env:TAG; skipping WinGet."
+            "has_win=false" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          }
+
       - name: Submit package to WinGet Community Repository
         uses: vedantmgoyal2009/winget-releaser@v2
-        if: env.WINGET_TOKEN != ''
+        if: steps.check_win_asset.outputs.has_win == 'true' && env.WINGET_TOKEN != ''
         env:
           WINGET_TOKEN: ${{ secrets.WINGET_TOKEN }}
         with:

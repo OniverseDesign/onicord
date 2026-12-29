@@ -1175,8 +1175,7 @@ class YtdlpService {
     const existingCached = this._findCachedTrackFile(cacheDir, trackId);
     if (existingCached) {
       console.log(`⚡ [Core Downloader] Caché en disco encontrado para "${title}": ${path.basename(existingCached)}`);
-      const formattedPath = existingCached.replace(/\\/g, "/");
-      const trackData = buildTrackData(`onicord-media://win-disk/${formattedPath}?t=${Date.now()}`);
+      const trackData = buildTrackData(`onicord-media://music/${encodeURIComponent(path.basename(existingCached))}?t=${Date.now()}`);
       trackData.fileName = path.basename(existingCached);
       trackData.localPath = existingCached;
       return emitAndResolve(trackData);
@@ -1236,8 +1235,7 @@ class YtdlpService {
 
       let audioUrl = streamUrlOverride;
       if (!audioUrl) {
-        const formattedPath = localTrackPath.replace(/\\/g, "/");
-        audioUrl = `onicord-media://win-disk/${formattedPath}?t=${Date.now()}`;
+        audioUrl = `onicord-media://music/${encodeURIComponent(path.basename(localTrackPath))}?t=${Date.now()}`;
       }
 
       const isFileAvailable = fs.existsSync(localTrackPath) && fs.statSync(localTrackPath).size > 200;
@@ -1325,8 +1323,7 @@ class YtdlpService {
     const cacheDir = path.join(app.getPath("userData"), "music_cache");
     const cachedPath = this._findCachedTrackFile(cacheDir, track.trackId);
     if (cachedPath) {
-      const formattedPath = cachedPath.replace(/\\/g, "/");
-      const proxyUrl = `onicord-media://win-disk/${formattedPath}`;
+      const proxyUrl = `onicord-media://music/${encodeURIComponent(path.basename(cachedPath))}`;
       console.log(`[Localizer] Found cached music file locally: ${path.basename(cachedPath)}`);
       return { success: true, audioUrl: proxyUrl };
     }

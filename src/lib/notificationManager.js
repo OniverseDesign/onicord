@@ -139,6 +139,11 @@ class NotificationManager {
     );
   }
 
+  dismissToast(id) {
+    if (!id) return;
+    window.dispatchEvent(new CustomEvent("onicord:toast-dismiss", { detail: { id } }));
+  }
+
   notifySystem(title, body) {
     if (window.electronAPI?.testOSNotification) {
       return window.electronAPI.testOSNotification(title, body);

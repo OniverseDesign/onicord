@@ -15,6 +15,8 @@ function formatSeconds(sec) {
 const MusicProgressBar = memo(function MusicProgressBar({
   durationLabel = "0:00",
   timeTextClassName = "text-onicord-text",
+  trackClassName = "bg-onicord-tint/10",
+  fillClassName = "bg-onicord-accent",
   wrapperClassName = "w-full",
   onSeek = null,
   canSeek = false,
@@ -74,12 +76,12 @@ const MusicProgressBar = memo(function MusicProgressBar({
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
         onPointerCancel={handlePointerCancel}
-        className={`h-2 bg-onicord-tint/10 rounded-full overflow-hidden w-full relative transition-all ${
+        className={`h-2 ${trackClassName} rounded-full overflow-hidden w-full relative transition-all ${
           interactive ? "cursor-pointer hover:h-2.5" : ""
         } ${isLoadingTrack ? "animate-pulse" : ""}`}
       >
         <div
-          className="h-full bg-onicord-accent transition-all duration-fast rounded-full"
+          className={`h-full ${fillClassName} transition-all duration-fast rounded-full`}
           style={{ width: `${displayedPercent}%` }}
         />
       </div>

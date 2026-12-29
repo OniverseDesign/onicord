@@ -2604,6 +2604,7 @@
     "joinIndicatorTooltip": "Join music playback",
     "playingInServer": "Music in room",
     "joinPromptText": "Do you want to join the music playback in the server?",
+    "joinToastMessage": "\"{{title}}\" is playing in this channel. Do you want to join?",
     "stopForAll": "Stop music for everyone",
     "leaveListening": "Leave listening",
     "loadingTrack": "Loading track...",

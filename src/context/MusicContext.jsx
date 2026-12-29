@@ -12,6 +12,7 @@ import { useVoiceChannelInfo } from "./VoiceContext";
 import { checkPermission } from "../lib/permissionsHelper";
 import { triggerServerFlameInteraction } from "../lib/flameService";
 import { notificationManager } from "../lib/notificationManager";
+import { soundEngine } from "../lib/soundEngine";
 import { useMusicPlaybackStore } from "../stores/useMusicPlaybackStore";
 
 const MusicContext = createContext(null);
@@ -44,6 +45,15 @@ export function MusicProvider({ profile, activeServer, children }) {
   // Server-wide active music sessions per voice channel (visible even before joining voice)
   const [activeMusicByChannel, setActiveMusicByChannel] = useState({});
   const pendingAutoJoinChannelRef = useRef(null);
+  const lastPromptedChannelRef = useRef(null);
+  const activeJoinToastIdRef = useRef(null);
+
+  const dismissJoinToast = useCallback(() => {
+    if (activeJoinToastIdRef.current) {
+      notificationManager.dismissToast(activeJoinToastIdRef.current);
+      activeJoinToastIdRef.current = null;
+    }
+  }, []);
 
   // Volume: persisted locally per user
   const [volume, setVolumeState] = useState(() => {
@@ -347,6 +357,8 @@ export function MusicProvider({ profile, activeServer, children }) {
       }
       prefetchedTrackIdRef.current = null;
       loadingCountRef.current = 0;
+      lastPromptedChannelRef.current = null;
+      dismissJoinToast();
       useMusicPlaybackStore.getState().setLoadingTrack(false);
       setCurrentTrack(null);
       setPlaylist([]);
@@ -777,6 +789,8 @@ export function MusicProvider({ profile, activeServer, children }) {
     if (!canManageMusic) return;
     if (isDJ) {
       window.electronAPI?.abortMusicDownloads?.().catch(() => {});
+      lastPromptedChannelRef.current = null;
+      dismissJoinToast();
       setCurrentTrack(null);
       setPlaylist([]);
       setIsPlaying(false);
@@ -977,6 +991,11 @@ export function MusicProvider({ profile, activeServer, children }) {
       setDjUserId(incoming.djUserId || null);
       setDjPeerId(incoming.djPeerId || data.peerId || null);
       setCurrentTrack(incoming.currentTrack || null);
+      if (!incoming.currentTrack) {
+        setHasJoinedMusic(false);
+        lastPromptedChannelRef.current = null;
+        dismissJoinToast();
+      }
       setPlaylist(Array.isArray(incoming.playlist) ? incoming.playlist : []);
       setIsPlaying(Boolean(incoming.isPlaying));
       setRepeatMode(incoming.repeatMode || 0);
@@ -1316,9 +1335,81 @@ export function MusicProvider({ profile, activeServer, children }) {
   }, [pauseTrack, resumeTrack, skipTrack, stopTrack, isDJ, broadcastCurrentState, playTrackNow, enqueueTrack]);
 
   const joinMusic = useCallback(() => {
+    dismissJoinToast();
     setHasJoinedMusic(true);
     triggerServerFlameInteraction(profile, currentVoiceRoomCode || currentVoiceServer || activeServer);
-  }, [profile, currentVoiceRoomCode, currentVoiceServer, activeServer]);
+  }, [dismissJoinToast, profile, currentVoiceRoomCode, currentVoiceServer, activeServer]);
+
+  // 12b. Remote-Play-style join toast when entering or witnessing an active music session
+  useEffect(() => {
+    if (!inVoice || !currentVoiceChannelId || !currentTrack) {
+      lastPromptedChannelRef.current = null;
+      dismissJoinToast();
+      return;
+    }
+
+    if (isDJ || hasJoinedMusic === true || hasJoinedMusic === "ignored") {
+      dismissJoinToast();
+      return;
+    }
+
+    if (pendingAutoJoinChannelRef.current === currentVoiceChannelId) {
+      return;
+    }
+
+    if (lastPromptedChannelRef.current === currentVoiceChannelId) {
+      return;
+    }
+
+    lastPromptedChannelRef.current = currentVoiceChannelId;
+    const toastId = `music-join-${currentVoiceChannelId}`;
+    activeJoinToastIdRef.current = toastId;
+
+    if (!notificationManager.isDoNotDisturb()) {
+      soundEngine.playCue("notification");
+    }
+
+    window.dispatchEvent(
+      new CustomEvent("onicord:toast", {
+        detail: {
+          id: toastId,
+          type: "info",
+          icon: "music_note",
+          title: t("music.playingInServer", "Música en la sala"),
+          message: currentTrack.title
+            ? t("music.joinToastMessage", {
+                title: currentTrack.title,
+                defaultValue: `Está sonando "${currentTrack.title}" en este canal. ¿Deseas unirte?`,
+              })
+            : t(
+                "music.joinPromptText",
+                "¿Deseas unirte a la reproducción de música en el servidor?"
+              ),
+          duration: 12000,
+          buttons: [
+            {
+              label: t("common.ignore", "Ignorar"),
+              onClick: () => setHasJoinedMusic("ignored"),
+            },
+            {
+              label: t("common.join", "Unirme"),
+              variant: "primary",
+              onClick: () => joinMusic(),
+            },
+          ],
+        },
+      })
+    );
+  }, [
+    inVoice,
+    currentVoiceChannelId,
+    currentTrack,
+    isDJ,
+    hasJoinedMusic,
+    joinMusic,
+    dismissJoinToast,
+    t,
+  ]);
 
   const requestAutoJoinChannel = useCallback((channelId) => {
     pendingAutoJoinChannelRef.current = channelId || null;

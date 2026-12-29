@@ -71,13 +71,20 @@ export default function ToastContainer() {
       }
     };
 
+    const handleDismissEvent = (e) => {
+      const id = e.detail?.id;
+      if (id) handleDismiss(id);
+    };
+
     window.addEventListener("onicord:toast", handleToast);
+    window.addEventListener("onicord:toast-dismiss", handleDismissEvent);
     return () => {
       window.removeEventListener("onicord:toast", handleToast);
+      window.removeEventListener("onicord:toast-dismiss", handleDismissEvent);
       timersRef.current.forEach((timer) => clearTimeout(timer));
       timersRef.current.clear();
     };
-  }, []);
+  }, [handleDismiss]);
 
   const handleToastClick = (toast) => {
     if (!toast.action) return;

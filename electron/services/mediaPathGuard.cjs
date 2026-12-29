@@ -4,6 +4,11 @@ const os = require("os");
 
 const SAFE_ONICORD_SUBDIRS = ["cas", "downloads", "stickers", "emojis", "addons"];
 
+const VIRTUAL_MEDIA_ROOTS = {
+  music: "music_cache",
+  plugins: "plugins",
+};
+
 const SENSITIVE_BASENAMES = new Set([
   "drive-tokens.enc",
   "drive-oauth-config.json",
@@ -196,10 +201,85 @@ function isAllowedMediaPath(rawPath, options = {}) {
   return { allowed: true, reason: "USER_PATH", canonicalPath };
 }
 
+/**
+ * Resolves virtual internal Onicord media routes (e.g. `music/<file>`, `plugins/<id>/<asset>`)
+ * directly against their dedicated subdirectory inside `userDataDir`, keeping `win-disk/`
+ * and `SAFE_ONICORD_SUBDIRS` locked down.
+ */
+function resolveVirtualMediaPath(urlPath, options = {}) {
+  if (!urlPath || typeof urlPath !== "string") {
+    return { matched: false };
+  }
+
+  let matchedRoute = null;
+  let subdir = null;
+  for (const [route, dir] of Object.entries(VIRTUAL_MEDIA_ROOTS)) {
+    if (urlPath.startsWith(`${route}/`)) {
+      matchedRoute = route;
+      subdir = dir;
+      break;
+    }
+  }
+  if (!matchedRoute) {
+    return { matched: false };
+  }
+
+  const userDataDir = options.userDataDir || null;
+  if (!userDataDir) {
+    return { matched: true, allowed: false, reason: "MISSING_USER_DATA_DIR", canonicalPath: "" };
+  }
+
+  let decodedRel;
+  try {
+    decodedRel = decodeURIComponent(urlPath.slice(matchedRoute.length + 1));
+  } catch {
+    return { matched: true, allowed: false, reason: "INVALID_PATH", canonicalPath: "" };
+  }
+
+  if (
+    !decodedRel ||
+    decodedRel.includes("\0") ||
+    decodedRel.startsWith("/") ||
+    decodedRel.startsWith("\\") ||
+    /^[a-zA-Z]:/.test(decodedRel) ||
+    decodedRel.split(/[\\/]/).includes("..")
+  ) {
+    return { matched: true, allowed: false, reason: "INVALID_PATH", canonicalPath: "" };
+  }
+
+  const platform = options.platform || process.platform;
+  const pathMod = platform === "win32" ? path.win32 : path.posix;
+  const rootDir = pathMod.join(userDataDir, subdir);
+  const canonicalRoot = resolveCanonicalPath(rootDir, options);
+  const candidate = pathMod.resolve(rootDir, decodedRel);
+  const canonicalPath = resolveCanonicalPath(candidate, options);
+  const baseName = pathMod.basename(canonicalPath).toLowerCase();
+
+  if (SENSITIVE_BASENAMES.has(baseName) || baseName.startsWith("drive-tokens") || baseName.startsWith("client_secret_")) {
+    return { matched: true, allowed: false, reason: "SENSITIVE_FILE", canonicalPath };
+  }
+
+  if (
+    !isSubPathOrEqual(canonicalPath, canonicalRoot, platform) ||
+    normalizeForPlatform(canonicalPath, platform) === normalizeForPlatform(canonicalRoot, platform)
+  ) {
+    return { matched: true, allowed: false, reason: "VIRTUAL_ROUTE_ESCAPE", canonicalPath };
+  }
+
+  return {
+    matched: true,
+    allowed: true,
+    reason: `VIRTUAL_${matchedRoute.toUpperCase()}_ROUTE`,
+    canonicalPath,
+  };
+}
+
 module.exports = {
   SAFE_ONICORD_SUBDIRS,
+  VIRTUAL_MEDIA_ROOTS,
   SENSITIVE_BASENAMES,
   resolveCanonicalPath,
   isAllowedMediaPath,
+  resolveVirtualMediaPath,
   isSubPathOrEqual,
 };

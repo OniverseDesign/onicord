@@ -705,6 +705,9 @@ function registerMediaProtocol() {
     let urlPath = request.url.replace("onicord-media://", "");
     urlPath = urlPath.split("?")[0];
 
+    const { isAllowedMediaPath, resolveVirtualMediaPath } = require("./services/mediaPathGuard.cjs");
+    let guard = null;
+
     // Support Content-Addressed Storage: onicord-media://cas/<sha256>.<ext>
     if (urlPath.startsWith("cas/")) {
       const casRef = decodeURIComponent(urlPath.slice("cas/".length));
@@ -727,34 +730,47 @@ function registerMediaProtocol() {
         urlPath = resolvedCasPath;
       }
     } else {
-      if (urlPath.startsWith("win-disk/")) {
-        urlPath = urlPath.replace("win-disk/", "");
-      }
-      urlPath = decodeURIComponent(urlPath);
+      const virtualGuard = resolveVirtualMediaPath(urlPath, {
+        platform: process.platform,
+        userDataDir: app.getPath("userData"),
+      });
+      if (virtualGuard.matched) {
+        if (!virtualGuard.allowed) {
+          console.warn(`🚨 [Security] Acceso bloqueado por mediaPathGuard (${virtualGuard.reason}): ${urlPath}`);
+          return new Response("Forbidden", { status: 403 });
+        }
+        guard = virtualGuard;
+      } else {
+        if (urlPath.startsWith("win-disk/")) {
+          urlPath = urlPath.replace("win-disk/", "");
+        }
+        urlPath = decodeURIComponent(urlPath);
 
-      if (/^[a-zA-Z]\//.test(urlPath)) {
-        urlPath = urlPath.charAt(0) + ":" + urlPath.slice(1);
+        if (/^[a-zA-Z]\//.test(urlPath)) {
+          urlPath = urlPath.charAt(0) + ":" + urlPath.slice(1);
+        }
       }
     }
 
-    if (urlPath.includes("..")) {
+    if (!guard && urlPath.includes("..")) {
       console.warn(`🚨 Bloqueado intento de Path Traversal: ${urlPath}`);
       return new Response("Forbidden", { status: 403 });
     }
 
     try {
-      const { isAllowedMediaPath } = require("./services/mediaPathGuard.cjs");
-      const guard = isAllowedMediaPath(urlPath, {
-        platform: process.platform,
-        userDataDir: app.getPath("userData"),
-        extraAllowedDirs: [
-          path.join(process.cwd(), "dev-user-2", "cas"),
-          process.env.APPDATA ? path.join(process.env.APPDATA, "onicord", "cas") : null,
-        ].filter(Boolean),
-      });
-      if (!guard.allowed) {
-        console.warn(`🚨 [Security] Acceso bloqueado por mediaPathGuard (${guard.reason}): ${urlPath}`);
-        return new Response("Forbidden", { status: 403 });
+      if (!guard) {
+        guard = isAllowedMediaPath(urlPath, {
+          platform: process.platform,
+          userDataDir: app.getPath("userData"),
+          extraAllowedDirs: [
+            path.join(process.cwd(), "dev-user-2", "cas"),
+            process.env.APPDATA ? path.join(process.env.APPDATA, "onicord", "cas") : null,
+          ].filter(Boolean),
+        });
+        if (!guard.allowed) {
+          console.warn(`🚨 [Security] Acceso bloqueado por mediaPathGuard (${guard.reason}): ${urlPath}`);
+          return new Response("Forbidden", { status: 403 });
+        }
       }
       const absolutePath = guard.canonicalPath;
       const ext = path.extname(absolutePath).toLowerCase();

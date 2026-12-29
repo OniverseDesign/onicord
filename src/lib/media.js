@@ -11,6 +11,9 @@ export function getMediaUrl(localPath) {
 
   // Strip existing protocol/host prefix if already formatted
   let cleanPath = localPath.trim();
+  if (/^onicord-media:\/\/(cas|music|plugins)\//.test(cleanPath)) {
+    return cleanPath;
+  }
   if (cleanPath.startsWith("onicord-media://")) {
     cleanPath = cleanPath.slice("onicord-media://".length);
   }

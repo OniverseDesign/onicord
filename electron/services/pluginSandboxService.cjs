@@ -430,7 +430,12 @@ class PluginSandboxService {
           if (fs.existsSync(entryPath)) {
             htmlContent = fs.readFileSync(entryPath, "utf-8");
             const widgetDir = path.dirname(entryPath);
-            const baseHref = `onicord-media://win-disk/${widgetDir.replace(/\\/g, "/")}/`;
+            const relWidgetDir = pluginsDir ? path.relative(pluginsDir, widgetDir) : "";
+            const isInsidePluginsDir = Boolean(pluginsDir) && !relWidgetDir.startsWith("..") && !path.isAbsolute(relWidgetDir);
+            const encodedRelWidgetDir = relWidgetDir ? relWidgetDir.split(/[\\/]+/).filter(Boolean).map(encodeURIComponent).join("/") : "";
+            const baseHref = isInsidePluginsDir
+              ? (encodedRelWidgetDir ? `onicord-media://plugins/${encodedRelWidgetDir}/` : "onicord-media://plugins/")
+              : `onicord-media://win-disk/${widgetDir.replace(/\\/g, "/")}/`;
             const fallbackNick =
               profileService.activeProfile?.nickname || profileService.activeProfile?.username || "Oniverse";
             let initialUserNick = stageDef?.userNick || stageDef?.authorName;
@@ -752,7 +757,12 @@ class PluginSandboxService {
           if (fs.existsSync(entryPath)) {
             let htmlContent = fs.readFileSync(entryPath, "utf-8");
             const widgetDir = path.dirname(entryPath);
-            const baseHref = `onicord-media://win-disk/${widgetDir.replace(/\\/g, "/")}/`;
+            const relWidgetDir = pluginsDir ? path.relative(pluginsDir, widgetDir) : "";
+            const isInsidePluginsDir = Boolean(pluginsDir) && !relWidgetDir.startsWith("..") && !path.isAbsolute(relWidgetDir);
+            const encodedRelWidgetDir = relWidgetDir ? relWidgetDir.split(/[\\/]+/).filter(Boolean).map(encodeURIComponent).join("/") : "";
+            const baseHref = isInsidePluginsDir
+              ? (encodedRelWidgetDir ? `onicord-media://plugins/${encodedRelWidgetDir}/` : "onicord-media://plugins/")
+              : `onicord-media://win-disk/${widgetDir.replace(/\\/g, "/")}/`;
             const fallbackNick =
               profileService.activeProfile?.nickname || profileService.activeProfile?.username || "Oniverse";
             let initialUserNick = resolvedStage?.userNick || resolvedStage?.authorName;

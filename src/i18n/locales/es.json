@@ -2604,6 +2604,7 @@
     "joinIndicatorTooltip": "Unirse a la reproducción de música",
     "playingInServer": "Música en la sala",
     "joinPromptText": "¿Deseas unirte a la reproducción de música en el servidor?",
+    "joinToastMessage": "Está sonando \"{{title}}\" en este canal. ¿Deseas unirte?",
     "stopForAll": "Detener música para todos",
     "leaveListening": "Dejar de escuchar",
     "loadingTrack": "Cargando pista...",
