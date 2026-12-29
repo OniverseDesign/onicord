@@ -1,5 +1,8 @@
 const { describe, it } = require("node:test");
 const assert = require("node:assert/strict");
+const fs = require("fs");
+const os = require("os");
+const path = require("path");
 
 const remotePlay = require("../electron/services/remotePlayService.cjs");
 const { RemotePlayService, getDriverStatus, buildSunshineConfig, isForegroundMatchingGame } = remotePlay._internals;
@@ -113,13 +116,14 @@ describe("remotePlayService", () => {
       stdin: { writable: true, write: (chunk) => stdinChunks.push(chunk) },
       kill() { this.killed = true; },
     };
+    const tempBinDir = fs.mkdtempSync(path.join(os.tmpdir(), "onicord-rp-test-"));
     const spawnCalls = [];
     const broadcasts = [];
     const service = new RemotePlayService({
       binManager: {
         ensureRemotePlayBins: async () => ({
-          sunshine: "/bin/sunshine",
-          moonlightWeb: "/bin/moonlight-web/web-server.exe",
+          sunshine: path.join(tempBinDir, "sunshine"),
+          moonlightWeb: path.join(tempBinDir, "moonlight-web", "web-server.exe"),
         }),
       },
       spawnFn: (bin, args, opts) => {
@@ -129,44 +133,48 @@ describe("remotePlayService", () => {
       onBroadcast: (type, payload) => broadcasts.push({ type, payload }),
     });
 
-    const hostSt = await service.startHost({
-      roomCode: "ROOM1",
-      voiceChannelId: "vc-1",
-      gameName: "PCSX2",
-      peerId: "host-1",
-    });
-    assert.equal(hostSt.streamReady, true);
-    const sunshineCall = spawnCalls.find((c) => c.bin.includes("sunshine"));
-    assert.ok(sunshineCall);
-    assert.equal(sunshineCall.args.includes("-0"), true);
-
-    const pairRes = await service.handlePairPin("3273");
-    assert.equal(pairRes.ok, true);
-    assert.equal(pairRes.method, "stdin");
-    assert.equal(stdinChunks.includes("3273\n"), true);
-
-    const guestSt = await service.joinSession({
-      offer: {
-        sessionId: "rp-1",
+    try {
+      const hostSt = await service.startHost({
         roomCode: "ROOM1",
         voiceChannelId: "vc-1",
         gameName: "PCSX2",
-        hostPeerId: "host-1",
-        hostIp: "10.144.1.2",
-      },
-      peerId: "guest-1",
-      nickname: "Bob",
-    });
-    assert.equal(guestSt.bridgeUrl, "http://127.0.0.1:48080");
-    assert.equal(guestSt.streamReady, true);
-    assert.equal(broadcasts.some((b) => b.type === "remote-play:guest-joined" && b.payload.peerId === "guest-1"), true);
-    const bridgeCall = spawnCalls.find((c) => c.bin.includes("web-server.exe"));
-    assert.ok(bridgeCall);
-    assert.equal(bridgeCall.args.includes("--bind-address"), true);
-    assert.equal(bridgeCall.args.includes("127.0.0.1:48080"), true);
+        peerId: "host-1",
+      });
+      assert.equal(hostSt.streamReady, true);
+      const sunshineCall = spawnCalls.find((c) => c.bin.includes("sunshine"));
+      assert.ok(sunshineCall);
+      assert.equal(sunshineCall.args.includes("-0"), true);
 
-    service.shutdown();
-    assert.equal(fakeProc.killed, true);
+      const pairRes = await service.handlePairPin("3273");
+      assert.equal(pairRes.ok, true);
+      assert.equal(pairRes.method, "stdin");
+      assert.equal(stdinChunks.includes("3273\n"), true);
+
+      const guestSt = await service.joinSession({
+        offer: {
+          sessionId: "rp-1",
+          roomCode: "ROOM1",
+          voiceChannelId: "vc-1",
+          gameName: "PCSX2",
+          hostPeerId: "host-1",
+          hostIp: "10.144.1.2",
+        },
+        peerId: "guest-1",
+        nickname: "Bob",
+      });
+      assert.equal(guestSt.bridgeUrl, "http://127.0.0.1:48080");
+      assert.equal(guestSt.streamReady, true);
+      assert.equal(broadcasts.some((b) => b.type === "remote-play:guest-joined" && b.payload.peerId === "guest-1"), true);
+      const bridgeCall = spawnCalls.find((c) => c.bin.includes("web-server.exe"));
+      assert.ok(bridgeCall);
+      assert.equal(bridgeCall.args.includes("--bind-address"), true);
+      assert.equal(bridgeCall.args.includes("127.0.0.1:48080"), true);
+
+      service.shutdown();
+      assert.equal(fakeProc.killed, true);
+    } finally {
+      fs.rmSync(tempBinDir, { recursive: true, force: true });
+    }
   });
 
   it("tracks host window focus and broadcasts session-close with roomCode", async () => {
