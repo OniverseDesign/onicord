@@ -9,7 +9,7 @@ async function loadEsm(relPath) {
 }
 
 test("computeFirstUnreadIndex: locates first unread message by lastReadMessageId skipping self messages", async () => {
-  const { computeFirstUnreadIndex } = await loadEsm("src/lib/unreadDividerUtils.js");
+  const { computeFirstUnreadIndex } = await loadEsm("src/lib/unreadDividerUtils.ts");
   const messages = [
     { id: "m1", authorId: "u2", timestamp: 1000 },
     { id: "m2", authorId: "u1", timestamp: 2000 }, // self
@@ -28,7 +28,7 @@ test("computeFirstUnreadIndex: locates first unread message by lastReadMessageId
 });
 
 test("computeFirstUnreadIndex: falls back to timestamp and unreadCount", async () => {
-  const { computeFirstUnreadIndex } = await loadEsm("src/lib/unreadDividerUtils.js");
+  const { computeFirstUnreadIndex } = await loadEsm("src/lib/unreadDividerUtils.ts");
   const messages = [
     { id: "m1", authorId: "u2", timestamp: 1000 },
     { id: "m2", authorId: "u2", timestamp: 2500 },
@@ -61,7 +61,7 @@ test("computeFirstUnreadIndex: falls back to timestamp and unreadCount", async (
 });
 
 test("groupMembersByActivity: groups game + app + playing variants in the same voice channel", async () => {
-  const { groupMembersByActivity } = await loadEsm("src/lib/memberActivityGrouping.js");
+  const { groupMembersByActivity } = await loadEsm("src/lib/memberActivityGrouping.ts");
   const members = [
     { id: "u1", nickname: "Alice", status: "online", activity: { name: "Counter-Strike 2", type: "game" } },
     { id: "u2", nickname: "Bob", status: "online", activity: { name: "Counter Strike 2™", type: "app" } },
@@ -90,7 +90,7 @@ test("groupMembersByActivity: groups game + app + playing variants in the same v
 });
 
 test("groupMembersByActivity: groups client (e.g. League of Legends in menus) only when in same voice channel", async () => {
-  const { groupMembersByActivity } = await loadEsm("src/lib/memberActivityGrouping.js");
+  const { groupMembersByActivity } = await loadEsm("src/lib/memberActivityGrouping.ts");
   const members = [
     { id: "u1", nickname: "Oniverse", status: "online", activity: { name: "League of Legends", type: "client" } },
     { id: "u2", nickname: "Juancarlo", status: "idle", activity: { name: "League of Legends", type: "client" } },
@@ -127,7 +127,7 @@ test("groupMembersByActivity: groups client (e.g. League of Legends in menus) on
 });
 
 test("groupMembersByActivity: groups Cinema details with movie type and voice fallback for self", async () => {
-  const { groupMembersByActivity } = await loadEsm("src/lib/memberActivityGrouping.js");
+  const { groupMembersByActivity } = await loadEsm("src/lib/memberActivityGrouping.ts");
   const members = [
     { id: "self", isSelf: true, nickname: "Me", status: "online", activity: null },
     { id: "u2", nickname: "Bob", status: "online", activity: { name: "Interstellar", type: "watching" } },
@@ -151,7 +151,7 @@ test("groupMembersByActivity: groups Cinema details with movie type and voice fa
 });
 
 test("groupMembersByActivity: propagates LAN and Remote Play capabilities for shared activity groups", async () => {
-  const { groupMembersByActivity, getActivityMultiplayerCapabilities } = await loadEsm("src/lib/memberActivityGrouping.js");
+  const { groupMembersByActivity, getActivityMultiplayerCapabilities } = await loadEsm("src/lib/memberActivityGrouping.ts");
 
   const emptyCaps = getActivityMultiplayerCapabilities({ name: "Notepad", type: "app" });
   assert.equal(emptyCaps.lan, false);
@@ -193,7 +193,7 @@ test("groupMembersByActivity: propagates LAN and Remote Play capabilities for sh
 });
 
 test("groupMembersByActivity: matches voiceMembers when members.id differs from voiceMembers.id via peerId", async () => {
-  const { groupMembersByActivity } = await loadEsm("src/lib/memberActivityGrouping.js");
+  const { groupMembersByActivity } = await loadEsm("src/lib/memberActivityGrouping.ts");
   const members = [
     {
       id: "user-self",

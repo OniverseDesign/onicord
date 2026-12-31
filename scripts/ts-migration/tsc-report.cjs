@@ -60,28 +60,46 @@ function runStrictSingleFile(targetRel) {
     console.error(`[tsc-report] File not found: ${targetRel}`);
     process.exit(1);
   }
-  console.log(`[tsc-report] Running strict check on ${relFromRoot(abs)}...`);
-  const res = runTsc(["--strict", "--pretty", "false", targetRel], { capture: true });
+  const rel = relFromRoot(abs);
+  console.log(`[tsc-report] Running strict check on ${rel}...`);
+  const tmpCfg = path.join(ROOT, `.tsconfig.strict-check.${process.pid}.json`);
+  const cfg = {
+    extends: "./tsconfig.json",
+    compilerOptions: {
+      strict: true,
+      noEmit: true,
+    },
+    include: [rel, "src/vite-env.d.ts", "src/types/**/*.d.ts"],
+  };
+  let res;
+  try {
+    fs.writeFileSync(tmpCfg, JSON.stringify(cfg, null, 2), "utf8");
+    res = runTsc(["-p", tmpCfg, "--pretty", "false"], { capture: true });
+  } finally {
+    try {
+      if (fs.existsSync(tmpCfg)) fs.unlinkSync(tmpCfg);
+    } catch {}
+  }
   if (res.skipped) {
     console.log(`[tsc-report] ${res.reason}`);
     process.exit(1);
   }
   const combined = `${res.stdout}\n${res.stderr}`.trim();
   const diags = parseDiagnostics(combined).filter((d) =>
-    d.file.endsWith(relFromRoot(abs))
+    d.file.endsWith(rel)
   );
-  if (diags.length === 0 && res.ok) {
-    console.log(`[tsc-report] PASS — 0 strict errors in ${relFromRoot(abs)}.`);
+  if (diags.length === 0) {
+    console.log(`[tsc-report] PASS — 0 strict errors in ${rel}.`);
     return;
   }
-  console.log(`[tsc-report] ${diags.length} diagnostic(s) in ${relFromRoot(abs)}:`);
+  console.log(`[tsc-report] ${diags.length} diagnostic(s) in ${rel}:`);
   for (const d of diags.slice(0, 40)) {
     console.log(`  ${d.file}:${d.line}:${d.col} ${d.code} ${d.message}`);
   }
   if (diags.length > 40) {
     console.log(`  ... (+${diags.length - 40} more)`);
   }
-  process.exit(res.ok ? 0 : 1);
+  process.exit(1);
 }
 
 function main() {

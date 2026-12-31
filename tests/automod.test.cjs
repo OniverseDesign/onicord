@@ -2,7 +2,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 
 async function loadAutomod() {
-  return await import("../src/lib/automod/automodEngine.js");
+  return await import("../src/lib/automod/automodEngine.ts");
 }
 
 test("AutoMod: detects Spanish/English words with accents and leetspeak", async () => {

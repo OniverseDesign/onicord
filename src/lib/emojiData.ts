@@ -1,7 +1,97 @@
 import emojiCatalog from "./emojiCatalog.json" with { type: "json" };
 
+export interface EmojiCatalogCategory {
+  id: string;
+  name: string;
+  emojis: string[];
+}
+
+export interface EmojiCatalogMeta {
+  shortcode?: string;
+  aliases?: string[];
+  keywords?: string;
+}
+
+export interface EmojiEntry {
+  isCustom: boolean;
+  emoji: string;
+  shortcode: string;
+  aliases: string[];
+  keywords: string;
+  categoryId: string;
+  categoryName: string;
+  catalogIndex: number;
+  normalizedShortcode: string;
+  normalizedAliases: string[];
+  normalizedAliasSet: Set<string>;
+  normalizedKeywords: string;
+  normalizedKeywordTokens: string[];
+  normalizedCategory: string;
+  searchText: string;
+  id?: string;
+  token?: string;
+  ext?: string;
+  animated?: boolean;
+  localPath?: string | null;
+  casUri?: string | null;
+  packId?: string | null;
+}
+
+export interface CustomEmojiEntry extends EmojiEntry {
+  isCustom: true;
+  id: string;
+  token: string;
+  ext: string;
+  animated: boolean;
+  localPath: string | null;
+  casUri: string | null;
+  packId: string | null;
+}
+
+export interface RawCustomEmojiItem {
+  id?: string;
+  shortcode?: string;
+  name?: string;
+  ext?: string;
+  animated?: boolean;
+  localPath?: string | null;
+  casUri?: string | null;
+  packId?: string | null;
+}
+
+export interface ParsedCustomEmojiToken {
+  animated: boolean;
+  shortcode: string;
+  id: string;
+  ext: string;
+  token: string;
+}
+
+export interface SearchEmojisOptions {
+  recentEmojis?: string[];
+  limit?: number;
+  includeCustom?: boolean;
+}
+
+export interface ActiveEmojiQuery {
+  query: string;
+  startIndex: number;
+  endIndex: number;
+}
+
+export interface ReplacedShortcodeResult {
+  newText: string;
+  newCursorPos: number;
+  emoji: string;
+  shortcode: string;
+}
+
+type CustomEmojiSubscriber = (list: CustomEmojiEntry[]) => void;
+
+const catalogEntries = emojiCatalog.entries as Record<string, EmojiCatalogMeta | undefined>;
+
 export const RECENT_EMOJIS_KEY = "onicord_recent_emojis";
-export const EMOJI_CATEGORIES = emojiCatalog.categories;
+export const EMOJI_CATEGORIES: EmojiCatalogCategory[] = emojiCatalog.categories;
 
 const SHORTCODE_PATTERN_BODY = "[a-zA-Z0-9_+\\-\\u00C0-\\u017F]{2,32}";
 export const CUSTOM_EMOJI_TOKEN_SOURCE =
@@ -27,7 +117,7 @@ const CODE_SEGMENT_REGEX = new RegExp(
   "gi"
 );
 
-export function normalizeEmojiSearch(str) {
+export function normalizeEmojiSearch(str?: string | null): string {
   return (str || "")
     .trim()
     .toLowerCase()
@@ -40,11 +130,16 @@ export function formatCustomEmojiToken({
   id,
   ext = "webp",
   animated = false,
-}) {
+}: {
+  shortcode: string;
+  id: string;
+  ext?: string;
+  animated?: boolean;
+}): string {
   return `<${animated ? "a" : ""}:${shortcode}:${id}:${String(ext || "webp").toLowerCase()}>`;
 }
 
-export function parseCustomEmojiToken(value) {
+export function parseCustomEmojiToken(value?: string | null): ParsedCustomEmojiToken | null {
   if (!value || typeof value !== "string") return null;
   const match = CUSTOM_EMOJI_TOKEN_EXACT_REGEX.exec(value.trim());
   if (!match) return null;
@@ -57,14 +152,14 @@ export function parseCustomEmojiToken(value) {
   };
 }
 
-export function isCustomEmojiToken(value) {
+export function isCustomEmojiToken(value?: string | null): boolean {
   return Boolean(parseCustomEmojiToken(value));
 }
 
-const seenEmojis = new Set();
-export const EMOJI_LIST = [];
-export const EMOJI_TO_SHORTCODE = new Map();
-export const SHORTCODE_TO_EMOJI = new Map();
+const seenEmojis = new Set<string>();
+export const EMOJI_LIST: EmojiEntry[] = [];
+export const EMOJI_TO_SHORTCODE = new Map<string, string>();
+export const SHORTCODE_TO_EMOJI = new Map<string, string>();
 
 for (const category of EMOJI_CATEGORIES) {
   const normalizedCategory = normalizeEmojiSearch(category.name);
@@ -72,7 +167,7 @@ for (const category of EMOJI_CATEGORIES) {
     if (seenEmojis.has(emoji)) continue;
     seenEmojis.add(emoji);
 
-    const meta = emojiCatalog.entries[emoji] || {};
+    const meta: EmojiCatalogMeta = catalogEntries[emoji] || {};
     const shortcode = meta.shortcode || "";
     const aliases = Array.isArray(meta.aliases) ? meta.aliases : [];
     const keywords = meta.keywords || "";
@@ -126,18 +221,18 @@ for (const entry of EMOJI_LIST) {
   }
 }
 
-let customEmojiList = [];
-let customShortcodeToEntry = new Map();
-let customIdToEntry = new Map();
-const customSubscribers = new Set();
+let customEmojiList: CustomEmojiEntry[] = [];
+let customShortcodeToEntry = new Map<string, CustomEmojiEntry>();
+let customIdToEntry = new Map<string, CustomEmojiEntry>();
+const customSubscribers = new Set<CustomEmojiSubscriber>();
 let customSyncInitialized = false;
-let unsubCustomSync = null;
+let unsubCustomSync: (() => void) | null = null;
 
-export function setCustomEmojis(rawList = []) {
-  const nextList = [];
-  const nextShortcodeMap = new Map();
-  const nextIdMap = new Map();
-  const seenIds = new Set();
+export function setCustomEmojis(rawList: RawCustomEmojiItem[] = []): CustomEmojiEntry[] {
+  const nextList: CustomEmojiEntry[] = [];
+  const nextShortcodeMap = new Map<string, CustomEmojiEntry>();
+  const nextIdMap = new Map<string, CustomEmojiEntry>();
+  const seenIds = new Set<string>();
 
   if (Array.isArray(rawList)) {
     rawList.forEach((item) => {
@@ -169,10 +264,10 @@ export function setCustomEmojis(rawList = []) {
 
       const normalizedShortcode = normalizeEmojiSearch(shortcode);
       const normalizedKeywords = `${normalizedShortcode} custom`.trim();
-      const normalizedAliasSet = new Set();
+      const normalizedAliasSet = new Set<string>();
       const searchText = `${normalizedKeywords} custom`;
 
-      const entry = {
+      const entry: CustomEmojiEntry = {
         isCustom: true,
         id: cleanId,
         emoji: token,
@@ -212,21 +307,21 @@ export function setCustomEmojis(rawList = []) {
   for (const listener of customSubscribers) {
     try {
       listener(customEmojiList);
-    } catch (_) {}
+    } catch {}
   }
   return customEmojiList;
 }
 
-export function getCustomEmojis() {
+export function getCustomEmojis(): CustomEmojiEntry[] {
   return customEmojiList;
 }
 
-export function getCustomEmojiById(id) {
+export function getCustomEmojiById(id?: string | null): CustomEmojiEntry | null {
   if (!id) return null;
   return customIdToEntry.get(String(id).trim()) || null;
 }
 
-export function subscribeCustomEmojis(listener) {
+export function subscribeCustomEmojis(listener: CustomEmojiSubscriber): () => void {
   if (typeof listener !== "function") return () => {};
   customSubscribers.add(listener);
   return () => {
@@ -234,7 +329,7 @@ export function subscribeCustomEmojis(listener) {
   };
 }
 
-export async function refreshCustomEmojis() {
+export async function refreshCustomEmojis(): Promise<CustomEmojiEntry[]> {
   try {
     if (
       typeof window === "undefined" ||
@@ -250,7 +345,7 @@ export async function refreshCustomEmojis() {
   }
 }
 
-export function initCustomEmojisSync() {
+export function initCustomEmojisSync(): () => void {
   if (customSyncInitialized) return unsubCustomSync || (() => {});
   customSyncInitialized = true;
 
@@ -272,7 +367,7 @@ export function initCustomEmojisSync() {
   return unsubCustomSync || (() => {});
 }
 
-export function getEmojiShortcode(emojiOrToken) {
+export function getEmojiShortcode(emojiOrToken?: string | null): string {
   const parsed = parseCustomEmojiToken(emojiOrToken);
   if (parsed) return parsed.shortcode;
   if (!emojiOrToken) return "";
@@ -283,19 +378,19 @@ export function getEmojiShortcode(emojiOrToken) {
   );
 }
 
-export function getRecentEmojis() {
+export function getRecentEmojis(): string[] {
   try {
     if (typeof localStorage === "undefined") return [];
     const saved = localStorage.getItem(RECENT_EMOJIS_KEY);
     if (!saved) return [];
-    const parsed = JSON.parse(saved);
-    return Array.isArray(parsed) ? parsed : [];
+    const parsed: unknown = JSON.parse(saved);
+    return Array.isArray(parsed) ? (parsed as string[]) : [];
   } catch {
     return [];
   }
 }
 
-export function addRecentEmoji(emoji, max = 14) {
+export function addRecentEmoji(emoji?: string | null, max = 14): string[] {
   if (!emoji) return getRecentEmojis();
   const current = getRecentEmojis();
   const updated = [emoji, ...current.filter((e) => e !== emoji)].slice(0, max);
@@ -309,7 +404,7 @@ export function addRecentEmoji(emoji, max = 14) {
   return updated;
 }
 
-export function resolveEmojiShortcode(code) {
+export function resolveEmojiShortcode(code?: string | null): string | null {
   if (!code || typeof code !== "string") return null;
   const cleaned = code.trim().replace(/^:|:$/g, "");
   const norm = normalizeEmojiSearch(cleaned);
@@ -320,14 +415,14 @@ export function resolveEmojiShortcode(code) {
 }
 
 export function searchEmojis(
-  query,
-  { recentEmojis = [], limit = Infinity, includeCustom = true } = {}
-) {
+  query?: string | null,
+  { recentEmojis = [], limit = Infinity, includeCustom = true }: SearchEmojisOptions = {}
+): EmojiEntry[] {
   const rawTrimmed = (query || "").trim();
   const norm = normalizeEmojiSearch(rawTrimmed);
   if (!norm) return [];
 
-  const recentRank = new Map();
+  const recentRank = new Map<string, number>();
   if (Array.isArray(recentEmojis)) {
     recentEmojis.forEach((emoji, idx) => {
       if (!recentRank.has(emoji)) {
@@ -336,8 +431,8 @@ export function searchEmojis(
     });
   }
 
-  const pool = includeCustom ? [...customEmojiList, ...EMOJI_LIST] : EMOJI_LIST;
-  const matches = [];
+  const pool: EmojiEntry[] = includeCustom ? [...customEmojiList, ...EMOJI_LIST] : EMOJI_LIST;
+  const matches: Array<{ entry: EmojiEntry; tier: number }> = [];
 
   for (const entry of pool) {
     let tier = -1;
@@ -368,12 +463,8 @@ export function searchEmojis(
 
   matches.sort((a, b) => {
     if (a.tier !== b.tier) return a.tier - b.tier;
-    const aRecent = recentRank.has(a.entry.emoji)
-      ? recentRank.get(a.entry.emoji)
-      : Infinity;
-    const bRecent = recentRank.has(b.entry.emoji)
-      ? recentRank.get(b.entry.emoji)
-      : Infinity;
+    const aRecent = recentRank.get(a.entry.emoji) ?? Infinity;
+    const bRecent = recentRank.get(b.entry.emoji) ?? Infinity;
     if (aRecent !== bRecent) return aRecent - bRecent;
     return a.entry.catalogIndex - b.entry.catalogIndex;
   });
@@ -382,7 +473,7 @@ export function searchEmojis(
   return Number.isFinite(limit) ? ordered.slice(0, limit) : ordered;
 }
 
-export function isInsideBackticks(text, index) {
+export function isInsideBackticks(text: string, index: number): boolean {
   if (!text || index <= 0) return false;
   const limit = Math.min(index, text.length);
   let inFenced = false;
@@ -424,7 +515,7 @@ export function isInsideBackticks(text, index) {
   return inFenced || inInline;
 }
 
-export function getActiveEmojiQuery(text, cursorPos) {
+export function getActiveEmojiQuery(text?: string | null, cursorPos?: number): ActiveEmojiQuery | null {
   if (!text || typeof cursorPos !== "number" || cursorPos <= 0) return null;
   const before = text.slice(0, cursorPos);
   const match = ACTIVE_QUERY_REGEX.exec(before);
@@ -440,7 +531,10 @@ export function getActiveEmojiQuery(text, cursorPos) {
   };
 }
 
-export function replaceCompletedShortcodeAtCursor(text, cursorPos) {
+export function replaceCompletedShortcodeAtCursor(
+  text?: string | null,
+  cursorPos?: number
+): ReplacedShortcodeResult | null {
   if (!text || typeof cursorPos !== "number" || cursorPos <= 0) return null;
   const before = text.slice(0, cursorPos);
   const match = COMPLETED_SHORTCODE_REGEX.exec(before);
@@ -460,7 +554,7 @@ export function replaceCompletedShortcodeAtCursor(text, cursorPos) {
   };
 }
 
-export function replaceShortcodesInText(text) {
+export function replaceShortcodesInText(text: string): string {
   if (!text || typeof text !== "string" || !text.includes(":")) return text;
 
   const segments = text.split(CODE_SEGMENT_REGEX);
@@ -471,7 +565,7 @@ export function replaceShortcodesInText(text) {
       let out = "";
       let cursor = 0;
       let lastReplacedEnd = -1;
-      let match;
+      let match: RegExpExecArray | null;
       TEXT_SHORTCODE_REGEX.lastIndex = 0;
 
       while ((match = TEXT_SHORTCODE_REGEX.exec(segment)) !== null) {

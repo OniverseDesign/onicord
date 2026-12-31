@@ -2,7 +2,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 
 async function loadFollowLogic() {
-  return await import("../src/lib/voice/followSessionLogic.js");
+  return await import("../src/lib/voice/followSessionLogic.ts");
 }
 
 test("FollowMe: inviter waits until first invitee accepts, then others join", async () => {

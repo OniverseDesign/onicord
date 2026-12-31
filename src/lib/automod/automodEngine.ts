@@ -1,7 +1,106 @@
-import { getActiveWordList } from "./wordLists.js";
-import { normalizeForAutomod, normalizeWord } from "./normalizeText.js";
+import { getActiveWordList, type AutomodPresets } from "./wordLists.ts";
+import { normalizeForAutomod, normalizeWord } from "./normalizeText.ts";
 
-export const DEFAULT_AUTOMOD_SETTINGS = {
+export type AutomodAction = "censor" | "delete" | "warn";
+export type AutomodLinkMode = "all" | "blacklist" | "whitelist";
+
+export interface AutomodRuleConfig {
+  enabled?: boolean;
+  action?: AutomodAction;
+}
+
+export interface AutomodSpamRuleConfig extends AutomodRuleConfig {
+  maxMessages?: number;
+  windowSec?: number;
+  blockDuplicates?: boolean;
+}
+
+export interface AutomodLinksRuleConfig extends AutomodRuleConfig {
+  mode?: AutomodLinkMode;
+  domains?: string[];
+}
+
+export interface AutomodMentionsRuleConfig extends AutomodRuleConfig {
+  maxMentions?: number;
+}
+
+export interface AutomodCapsRuleConfig extends AutomodRuleConfig {
+  thresholdPercent?: number;
+  minLength?: number;
+}
+
+export interface AutomodSettings {
+  enabled?: boolean;
+  defaultAction?: AutomodAction;
+  presets?: AutomodPresets;
+  customWords?: string[];
+  rules?: {
+    words?: AutomodRuleConfig;
+    spam?: AutomodSpamRuleConfig;
+    links?: AutomodLinksRuleConfig;
+    mentions?: AutomodMentionsRuleConfig;
+    caps?: AutomodCapsRuleConfig;
+  };
+  exemptRoleIds?: string[];
+  exemptChannelIds?: string[];
+  exemptUserIds?: string[];
+}
+
+export interface ResolvedAutomodSettings {
+  enabled: boolean;
+  defaultAction: AutomodAction;
+  presets: Required<AutomodPresets>;
+  customWords: string[];
+  rules: {
+    words: Required<AutomodRuleConfig>;
+    spam: Required<AutomodSpamRuleConfig>;
+    links: Required<AutomodLinksRuleConfig>;
+    mentions: Required<AutomodMentionsRuleConfig>;
+    caps: Required<AutomodCapsRuleConfig>;
+  };
+  exemptRoleIds: string[];
+  exemptChannelIds: string[];
+  exemptUserIds: string[];
+}
+
+export interface ForbiddenWordMatch {
+  start: number;
+  end: number;
+  word: string;
+}
+
+export interface AutomodRecentMessage {
+  text: string;
+  timestamp: number;
+  authorId?: string;
+}
+
+export interface EvaluateMessageParams {
+  text?: string;
+  authorId?: string | null;
+  authorRoleIds?: string[];
+  isAuthorAdmin?: boolean;
+  channelId?: string | null;
+  automodSettings?: AutomodSettings | null;
+  recentMessages?: AutomodRecentMessage[];
+  now?: number;
+}
+
+export type AutomodRuleName = "words" | "spam" | "links" | "mentions" | "caps";
+
+export type EvaluateMessageResult =
+  | { matched: false }
+  | {
+      matched: true;
+      rule: AutomodRuleName;
+      action: AutomodAction;
+      matches: ForbiddenWordMatch[];
+      reasonKey: string;
+      reason: string;
+      reasonParams?: Record<string, number | string>;
+    };
+
+export const DEFAULT_AUTOMOD_SETTINGS: ResolvedAutomodSettings = {
   enabled: false,
   defaultAction: "censor", // "censor" | "delete" | "warn"
   presets: { es: false, en: false },
@@ -38,7 +137,7 @@ export const DEFAULT_AUTOMOD_SETTINGS = {
   exemptUserIds: [],
 };
 
-export function mergeAutomodDefaults(raw) {
+export function mergeAutomodDefaults(raw?: AutomodSettings | null): ResolvedAutomodSettings {
   if (!raw || typeof raw !== "object") {
     return structuredClone(DEFAULT_AUTOMOD_SETTINGS);
   }
@@ -63,19 +162,19 @@ export function mergeAutomodDefaults(raw) {
   };
 }
 
-function isWordBoundaryChar(ch) {
+function isWordBoundaryChar(ch: string): boolean {
   return !ch || !/[a-z0-9ñ]/i.test(ch);
 }
 
 /**
  * Finds all forbidden word matches in text and maps them to original string ranges.
  */
-export function findForbiddenWordMatches(text, wordList = []) {
+export function findForbiddenWordMatches(text: string, wordList: string[] = []): ForbiddenWordMatch[] {
   if (!text || !Array.isArray(wordList) || wordList.length === 0) return [];
   const { normalized, indexMap } = normalizeForAutomod(text);
   if (!normalized) return [];
 
-  const matches = [];
+  const matches: ForbiddenWordMatch[] = [];
   const normalizedWords = wordList
     .map(normalizeWord)
     .filter((w) => w.length >= 2)
@@ -102,7 +201,7 @@ export function findForbiddenWordMatches(text, wordList = []) {
 
   // Sort & merge overlapping ranges
   matches.sort((a, b) => a.start - b.start || b.end - a.end);
-  const merged = [matches[0]];
+  const merged: ForbiddenWordMatch[] = [matches[0]];
   for (let i = 1; i < matches.length; i++) {
     const prev = merged[merged.length - 1];
     const curr = matches[i];
@@ -117,9 +216,9 @@ export function findForbiddenWordMatches(text, wordList = []) {
 
 const URL_EXTRACT_REGEX = /https?:\/\/([^\s/$.?#].[^\s]*)/gi;
 
-function extractDomains(text = "") {
-  const domains = [];
-  let match;
+function extractDomains(text = ""): string[] {
+  const domains: string[] = [];
+  let match: RegExpExecArray | null;
   URL_EXTRACT_REGEX.lastIndex = 0;
   while ((match = URL_EXTRACT_REGEX.exec(text)) !== null) {
     try {
@@ -135,16 +234,6 @@ function extractDomains(text = "") {
 
 /**
  * Pure AutoMod evaluation function.
- *
- * @param {Object} params
- * @param {string} params.text
- * @param {string} [params.authorId]
- * @param {string[]} [params.authorRoleIds]
- * @param {boolean} [params.isAuthorAdmin]
- * @param {string} [params.channelId]
- * @param {Object} params.automodSettings
- * @param {Array<{text: string, timestamp: number, authorId?: string}>} [params.recentMessages]
- * @param {number} [params.now]
  */
 export function evaluateMessage({
   text = "",
@@ -155,7 +244,7 @@ export function evaluateMessage({
   automodSettings = null,
   recentMessages = [],
   now = Date.now(),
-} = {}) {
+}: EvaluateMessageParams = {}): EvaluateMessageResult {
   if (!automodSettings?.enabled || !text || typeof text !== "string") {
     return { matched: false };
   }
