@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect, useCallback, useMemo, lazy, Suspense } from "react";
+import { useState, useRef, useEffect, useCallback, useMemo, lazy, Suspense, type ChangeEvent, type ClipboardEvent, type DragEvent, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent } from "react";
 import { useTranslation } from "react-i18next";
 import MaterialIcon from "../../icons/MaterialIcon";
 import ChatMessageItem from "../ChatMessageItem";
@@ -6,7 +6,7 @@ import ForumPostCard from "./ForumPostCard";
 import { ThreadLoadingSkeleton } from "./ChatLoadingSkeleton";
 import { useAnimatedMount } from "../../../hooks/useAnimatedMount";
 import ChatInputArea from "./ChatInputArea";
-import ContextMenu from "../../ui/ContextMenu";
+import ContextMenu, { type ContextMenuEntry } from "../../ui/ContextMenu";
 const DeleteMessageModal = lazy(() => import("../../modals/DeleteMessageModal"));
 const ForwardMessageModal = lazy(() => import("../../modals/ForwardMessageModal"));
 import ConfirmDialogModal from "../../modals/ConfirmDialogModal";
@@ -14,12 +14,10 @@ import { formatBytes } from "./MessageMediaAttachment";
 
 const MediaPreviewModal = lazy(() => import("../../modals/MediaPreviewModal"));
 import { ONICORD_COMMANDS } from "../../../lib/commands";
-import { copyTextToClipboard, readTextFromClipboard } from "../../../lib/clipboard";
+import { copyTextToClipboard } from "../../../lib/clipboard";
 import {
   getSelectionCharacterOffsets,
   setSelectionOffsets,
-  renderHTMLForInput,
-  applyMarkdownFormat,
   extractTextFromInput,
   tryBuildMarkdownLinkFromPaste,
 } from "../../../lib/inputFormatter";
@@ -38,10 +36,83 @@ import { useQuickSuggestions } from "../composer/useQuickSuggestions";
 import { buildInputContextMenuItems } from "../../../lib/inputContextMenu";
 import { replaceShortcodesInText } from "../../../lib/emojiData";
 
+interface ThreadMessageLike {
+  id: string;
+  authorId?: string;
+  authorName?: string;
+  authorNickname?: string;
+  authorAvatar?: string | null;
+  avatar?: string | null;
+  author?: string;
+  channelId?: string;
+  channelName?: string;
+  title?: string;
+  text?: string;
+  fileName?: string;
+  filePath?: string;
+  tags?: string[];
+  isComplement?: boolean;
+  complementName?: string;
+  user?: { nickname?: string; avatar?: string | null };
+  [key: string]: unknown;
+}
+
+interface ThreadRoleItem {
+  id: string;
+  color?: string;
+  [key: string]: unknown;
+}
+
+interface ThreadServerLike {
+  id?: string;
+  roomCode?: string;
+  code?: string;
+  name?: string;
+  channels?: Array<{ id: string; type?: string; [key: string]: unknown }>;
+  roles?: ThreadRoleItem[];
+  userRoles?: Record<string, string | string[]>;
+  [key: string]: unknown;
+}
+
+interface ThreadPreviewMediaState {
+  isOpen: boolean;
+  localPath: string | null;
+  fileName: string | null;
+  fileSize: number | null;
+  isImage: boolean;
+  isVideo: boolean;
+  initialTime: number;
+  filesList: Array<{ localPath?: string; name?: string; size?: number; [key: string]: unknown }>;
+  currentIndex: number;
+}
+
+interface ThreadContextMenuState {
+  type: string;
+  x: number;
+  y: number;
+  title?: string;
+  data?: Record<string, unknown>;
+}
+
+interface ThreadSidePanelProps {
+  parentMessage: ThreadMessageLike | null | undefined;
+  messages?: ThreadMessageLike[];
+  currentUserId?: string;
+  profile?: { id?: string; [key: string]: unknown } | null;
+  peers?: unknown[];
+  server?: ThreadServerLike | null;
+  searchQuery?: string;
+  onClose: () => void;
+  onSendThreadReply?: (parentId: string, text: string, replyTo?: unknown) => Promise<void> | void;
+  onToggleReaction?: (messageId: string, emoji: string) => void;
+  isForum?: boolean;
+  loading?: boolean;
+}
+
 export default function ThreadSidePanel({
   parentMessage,
   messages = [],
-  currentUserId,
+  currentUserId: _currentUserId,
   profile,
   peers = [],
   server,
@@ -51,13 +122,14 @@ export default function ThreadSidePanel({
   onToggleReaction,
   isForum: isForumProp,
   loading = false,
-}) {
+}: ThreadSidePanelProps) {
   const { t } = useTranslation();
+  const tCompat = (key: string, defaultValue?: string): string =>
+    defaultValue !== undefined ? t(key, { defaultValue }) : t(key);
   const {
     input,
     setInput,
     selection,
-    setSelection,
     isInputFocused,
     setIsInputFocused,
     showCommandsPopup,
@@ -75,20 +147,28 @@ export default function ThreadSidePanel({
     processComposerInput,
     handleSelectEmoji,
     applyFormatting,
-  } = useChatComposer({ profile, peers });
+  } = useChatComposer({ profile: profile as never, peers: peers as never });
 
-  const [replyTarget, setReplyTarget] = useState(null);
-  const [isDragging, setIsDragging] = useState(false);
-  const [isEphemeralMode, setIsEphemeralMode] = useState(false);
+  const [replyTarget, setReplyTarget] = useState<ThreadMessageLike | null>(null);
+  const [isDragging, setIsDragging] = useState<boolean>(false);
+  const [isEphemeralMode, setIsEphemeralMode] = useState<boolean>(false);
 
   // Context menu and message action states
-  const [contextMenu, setContextMenu] = useState(null);
-  const [messageToDelete, setMessageToDelete] = useState(null);
-  const [forwardModalMsg, setForwardModalMsg] = useState(null);
-  const [editingMsg, setEditingMsg] = useState(null);
-  const [editInputText, setEditInputText] = useState("");
-  const [alertModal, setAlertModal] = useState({ isOpen: false, title: "", msg: "" });
-  const [previewMedia, setPreviewMedia] = useState({
+  const [contextMenu, setContextMenu] = useState<ThreadContextMenuState | null>(null);
+  const [messageToDelete, setMessageToDelete] = useState<{
+    msg: ThreadMessageLike;
+    nickname?: string;
+    avatar?: string | null;
+  } | null>(null);
+  const [forwardModalMsg, setForwardModalMsg] = useState<ThreadMessageLike | null>(null);
+  const [editingMsg, setEditingMsg] = useState<ThreadMessageLike | null>(null);
+  const [editInputText, setEditInputText] = useState<string>("");
+  const [alertModal, setAlertModal] = useState<{ isOpen: boolean; title: string; msg: string }>({
+    isOpen: false,
+    title: "",
+    msg: "",
+  });
+  const [previewMedia, setPreviewMedia] = useState<ThreadPreviewMediaState>({
     isOpen: false,
     localPath: null,
     fileName: null,
@@ -100,14 +180,14 @@ export default function ThreadSidePanel({
     currentIndex: 0,
   });
 
-  const handleOpenPreview = useCallback((data) => {
-    setPreviewMedia({ isOpen: true, ...data });
+  const handleOpenPreview = useCallback((data: Partial<ThreadPreviewMediaState>) => {
+    setPreviewMedia((prev) => ({ ...prev, ...data, isOpen: true }));
   }, []);
 
-  const endRef = useRef(null);
-  const fileInputRef = useRef(null);
-  const stickersBtnRef = useRef(null);
-  const emojisBtnRef = useRef(null);
+  const endRef = useRef<HTMLDivElement | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const stickersBtnRef = useRef<HTMLButtonElement | null>(null);
+  const emojisBtnRef = useRef<HTMLButtonElement | null>(null);
 
   // Filter thread replies linked to this parentMessage
   const threadReplies = useMemo(() => {
@@ -179,7 +259,7 @@ export default function ThreadSidePanel({
     setReplyTarget(null);
   }, [parentMessage?.id]);
 
-  const handleSend = (e) => {
+  const handleSend = (e?: FormEvent) => {
     if (e) e.preventDefault();
     let text = input.trim();
     if (!text || !parentMessage) return;
@@ -195,22 +275,19 @@ export default function ThreadSidePanel({
         try {
           comandoObjeto.execute(argumentos, {
             setMessages: () => {},
-            injectSystemMessage: (txt) => {
+            injectSystemMessage: (txt: string) => {
               setAlertModal({
                 isOpen: true,
                 title: "Onicord",
                 msg: txt,
               });
             },
-            resetInputState: () => {
-              setReplyTarget(null);
-            },
-            sendP2PMessage: async (payloadRendicion) => {
+            sendP2PMessage: async (payloadRendicion: string) => {
               if (onSendThreadReply) {
                 await onSendThreadReply(parentMessage.id, payloadRendicion, null);
-              } else if (window.electronAPI?.sendChatMessage) {
+              } else if (window.electronAPI?.sendChatMessage && server?.roomCode) {
                 await window.electronAPI.sendChatMessage(
-                  server?.roomCode,
+                  server.roomCode,
                   targetChannelId,
                   JSON.stringify({
                     body: payloadRendicion,
@@ -221,7 +298,7 @@ export default function ThreadSidePanel({
               }
             },
             fullInput: text,
-          });
+          } as never);
         } catch (err) {
           console.error("Error al ejecutar comando interno en hilo:", err);
         } finally {
@@ -293,7 +370,7 @@ export default function ThreadSidePanel({
         })
       : text;
 
-    onSendThreadReply(parentMessage.id, outgoingText, replyData);
+    onSendThreadReply?.(parentMessage.id, outgoingText, replyData);
     soundEngine.playCue("send");
     setInput("");
     setReplyTarget(null);
@@ -305,7 +382,7 @@ export default function ThreadSidePanel({
     }
   };
 
-  const handleKeyDown = (e) => {
+  const handleKeyDown = (e: ReactKeyboardEvent<HTMLElement>) => {
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
       handleSend(e);
@@ -330,17 +407,18 @@ export default function ThreadSidePanel({
     }
   };
 
-  const handleInputChange = (e) => {
+  const handleInputChange = (e: FormEvent<HTMLElement>) => {
     const rawVal = extractTextFromInput(e.currentTarget);
     processComposerInput(rawVal);
   };
 
-  const handlePaste = (e) => {
+  const handlePaste = (e: ClipboardEvent<HTMLDivElement>) => {
     e.preventDefault();
     const text = e.clipboardData?.getData("text") || "";
     if (text) {
       const el = tyrannyInputRef.current;
-      if (el && el.contains(window.getSelection()?.anchorNode)) {
+      const anchor = window.getSelection()?.anchorNode;
+      if (el && anchor && el.contains(anchor)) {
         const { start, end } = getSelectionCharacterOffsets(el);
         const rawText = extractTextFromInput(el);
         const linked = tryBuildMarkdownLinkFromPaste(rawText, start, end, text);
@@ -358,7 +436,8 @@ export default function ThreadSidePanel({
     }
   };
 
-  const handleSendSticker = (stickerObj) => {
+  const handleSendSticker = (stickerObj: { id?: string; name?: string; ext?: string; fallbackBase64?: string }) => {
+    if (!parentMessage) return;
     const baseSticker = JSON.stringify({
       type: "sticker",
       stickerId: stickerObj.id,
@@ -375,15 +454,15 @@ export default function ThreadSidePanel({
           expiresAt: Date.now() + 60000,
         })
       : baseSticker;
-    onSendThreadReply(parentMessage.id, stickerPayload);
+    onSendThreadReply?.(parentMessage.id, stickerPayload);
     setStickersTargetRect(null);
   };
 
-  const uploadAndSendThreadFiles = async (fileList) => {
+  const uploadAndSendThreadFiles = async (fileList: FileList | Array<File & { path?: string }>) => {
     if (!fileList || fileList.length === 0 || !parentMessage || !server?.roomCode) return;
-    const processedAttachments = [];
+    const processedAttachments: Array<{ id: string; name?: string; size?: number; thumbnail?: string }> = [];
 
-    for (const file of Array.from(fileList)) {
+    for (const file of Array.from(fileList) as Array<File & { path?: string }>) {
       try {
         const realPath =
           file.path ||
@@ -391,21 +470,22 @@ export default function ThreadSidePanel({
             ? await window.electronAPI.getNativePath(file)
             : null);
 
-        let meta = null;
+        type UploadedThreadMeta = { id?: string; name?: string; size?: number; thumbnail?: string };
+        let meta: UploadedThreadMeta | null = null;
         const threadChannelId = parentMessage?.channelId || null;
         if (realPath && window.electronAPI?.processDroppedMeta) {
-          meta = await window.electronAPI.processDroppedMeta(server.roomCode, realPath, threadChannelId);
+          meta = (await window.electronAPI.processDroppedMeta(server.roomCode, realPath, threadChannelId)) as UploadedThreadMeta | null;
         } else if (file.arrayBuffer && window.electronAPI?.uploadClipboardImage) {
           const arrayBuffer = await file.arrayBuffer();
-          meta = await window.electronAPI.uploadClipboardImage(server.roomCode, arrayBuffer, threadChannelId);
+          meta = (await window.electronAPI.uploadClipboardImage(server.roomCode, arrayBuffer, threadChannelId)) as UploadedThreadMeta | null;
         }
-
-        if (meta && meta.id) {
+        const fileMeta = meta as UploadedThreadMeta | null;
+        if (fileMeta && fileMeta.id) {
           processedAttachments.push({
-            id: meta.id,
-            name: meta.name || file.name,
-            size: meta.size ?? file.size,
-            ...(meta.thumbnail ? { thumbnail: meta.thumbnail } : {}),
+            id: fileMeta.id,
+            name: fileMeta.name || file.name,
+            size: fileMeta.size ?? file.size,
+            ...(fileMeta.thumbnail ? { thumbnail: fileMeta.thumbnail } : {}),
           });
         }
       } catch (err) {
@@ -442,15 +522,15 @@ export default function ThreadSidePanel({
     }
   };
 
-  const handleFileChange = async (e) => {
+  const handleFileChange = async (e: ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files;
     if (files && files.length > 0) {
       await uploadAndSendThreadFiles(files);
     }
-    e.target.value = null;
+    e.target.value = "";
   };
 
-  const handleDragOver = (e) => {
+  const handleDragOver = (e: DragEvent<HTMLElement>) => {
     const hasFiles = Array.from(e.dataTransfer.types || []).includes("Files");
     if (!hasFiles) return;
     e.preventDefault();
@@ -458,13 +538,13 @@ export default function ThreadSidePanel({
     setIsDragging(true);
   };
 
-  const handleDragLeave = (e) => {
+  const handleDragLeave = (e: DragEvent<HTMLElement>) => {
     e.preventDefault();
     e.stopPropagation();
     setIsDragging(false);
   };
 
-  const handleDrop = async (e) => {
+  const handleDrop = async (e: DragEvent<HTMLElement>) => {
     e.preventDefault();
     e.stopPropagation();
     setIsDragging(false);
@@ -477,7 +557,7 @@ export default function ThreadSidePanel({
   };
 
   const handleMessageContextMenu = useCallback(
-    (e, msg, nickname, avatar, isMyMessage) => {
+    (e: ReactMouseEvent<HTMLElement>, msg: ThreadMessageLike, nickname: string, avatar: string | null | undefined, isMyMessage: boolean) => {
       let esUnSticker = msg.text?.startsWith('{"type":"sticker"');
       if (msg.text?.startsWith('{') && msg.text?.includes('"threadParentId"')) {
         try {
@@ -487,7 +567,7 @@ export default function ThreadSidePanel({
           }
         } catch(e) {}
       }
-      const linkNode = e.target.closest("a");
+      const linkNode = (e.target as HTMLElement).closest("a");
       let clickedUrl = linkNode ? linkNode.href : null;
 
       if (!clickedUrl && msg.text && !esUnSticker) {
@@ -510,8 +590,8 @@ export default function ThreadSidePanel({
   );
 
   const handleTogglePinMessage = useCallback(
-    (msgId) => {
-      if (window.electronAPI?.sendChatMessage) {
+    (msgId: string) => {
+      if (window.electronAPI?.sendChatMessage && server?.roomCode && parentMessage) {
         const isPinned = pinnedMsgIds.includes(msgId);
         window.electronAPI.sendChatMessage(
           server.roomCode,
@@ -520,12 +600,12 @@ export default function ThreadSidePanel({
         );
       }
     },
-    [pinnedMsgIds, server, parentMessage.channelId]
+    [pinnedMsgIds, server, parentMessage]
   );
 
   const handleSaveEditMessage = useCallback(
-    async (msgId, newText) => {
-      if (!newText.trim() || !window.electronAPI?.sendChatMessage) return;
+    async (msgId: string, newText: string) => {
+      if (!newText.trim() || !window.electronAPI?.sendChatMessage || !server?.roomCode || !parentMessage) return;
       try {
         let finalEditPayloadText;
         if (msgId === parentMessage.id) {
@@ -557,7 +637,7 @@ export default function ThreadSidePanel({
   );
 
   const handleDeleteConfirm = useCallback(async () => {
-    if (!messageToDelete?.msg?.id || !server?.roomCode) return;
+    if (!messageToDelete?.msg?.id || !server?.roomCode || !parentMessage) return;
     try {
       await window.electronAPI?.deleteChatMessage?.(
         server.roomCode,
@@ -568,11 +648,11 @@ export default function ThreadSidePanel({
     } catch (err) {
       console.error("Error deleting message in thread:", err);
     }
-  }, [messageToDelete, server?.roomCode, parentMessage?.channelId]);
+  }, [messageToDelete, server?.roomCode, parentMessage]);
 
   const handleForwardMessageConfirm = useCallback(
-    async (originalMsg, targetChannelId) => {
-      if (!originalMsg || !targetChannelId || !window.electronAPI?.sendChatMessage) return;
+    async (originalMsg: ThreadMessageLike, targetChannelId: string) => {
+      if (!originalMsg || !targetChannelId || !window.electronAPI?.sendChatMessage || !server?.roomCode) return;
       try {
         let cleanText = originalMsg.text || "";
         let authorNickname = originalMsg.authorNickname || originalMsg.user?.nickname || "Usuario";
@@ -609,7 +689,7 @@ export default function ThreadSidePanel({
   );
 
   const handleJumpToMessage = useCallback(
-    (targetChannelId, targetMsgId) => {
+    (_targetChannelId: string | null, targetMsgId: string) => {
       if (!targetMsgId) return;
 
       const performScroll = () => {
@@ -629,13 +709,14 @@ export default function ThreadSidePanel({
   );
 
   const handleToggleReaction = useCallback(
-    (messageId, emoji) => {
+    (messageId: string | undefined, emoji: string) => {
+      if (!messageId) return;
       if (onToggleReaction) {
         onToggleReaction(messageId, emoji);
         return;
       }
       const myId = profile?.id || "self";
-      if (window.electronAPI?.sendChatMessage) {
+      if (window.electronAPI?.sendChatMessage && server?.roomCode && parentMessage) {
         soundEngine.playCue("reaction");
         window.electronAPI.sendChatMessage(
           server.roomCode,
@@ -645,7 +726,7 @@ export default function ThreadSidePanel({
         triggerServerFlameInteraction(profile, server);
       }
     },
-    [onToggleReaction, profile, server, parentMessage.channelId]
+    [onToggleReaction, profile, server, parentMessage]
   );
 
   const {
@@ -658,31 +739,31 @@ export default function ThreadSidePanel({
     channelId: parentMessage?.channelId || "general",
     messages,
     profile,
-    peers,
+    peers: peers as never,
     isInputFocused,
     input,
   });
 
-  const handleReplyClick = useCallback((target) => {
+  const handleReplyClick = useCallback((target: ThreadMessageLike) => {
     setReplyTarget(target);
     tyrannyInputRef.current?.focus();
   }, []);
 
   const getNameColor = useCallback(
-    (authorId) => {
-      if (!server || !server.roles || !server.userRoles) return null;
+    (authorId: string | undefined) => {
+      if (!authorId || !server || !server.roles || !server.userRoles) return null;
       const uRoles = server.userRoles[authorId];
       if (!uRoles) return null;
       const roleIds = Array.isArray(uRoles) ? uRoles : [uRoles];
       const activeRoles = roleIds
-        .map((id) => server.roles.find((r) => r.id === id))
-        .filter(Boolean)
+        .map((id) => server.roles?.find((r) => r.id === id))
+        .filter((r): r is ThreadRoleItem => Boolean(r))
         .sort(
           (a, b) =>
-            server.roles.findIndex((r) => r.id === a.id) -
-            server.roles.findIndex((r) => r.id === b.id)
+            (server.roles?.findIndex((r) => r.id === a.id) ?? 0) -
+            (server.roles?.findIndex((r) => r.id === b.id) ?? 0)
         );
-      return activeRoles.length > 0 ? activeRoles[0].color : null;
+      return activeRoles.length > 0 ? activeRoles[0].color || null : null;
     },
     [server]
   );
@@ -787,13 +868,13 @@ export default function ThreadSidePanel({
                       peers={peers}
                       server={server}
                       nameColor={getNameColor(activeRootMessage.authorId)}
-                      onOpenDeleteModal={(e, m, nick, av) => {
-                        setMessageToDelete({ msg: m, nickname: nick, avatar: av });
+                      onOpenDeleteModal={(_e, m, nick, av) => {
+                        setMessageToDelete({ msg: m as ThreadMessageLike, nickname: nick, avatar: av });
                       }}
-                      onContextMenu={handleMessageContextMenu}
+                      onContextMenu={handleMessageContextMenu as never}
                       onToggleReaction={handleToggleReaction}
-                      onForwardClick={(m) => setForwardModalMsg(m)}
-                      onOpenPreview={handleOpenPreview}
+                      onForwardClick={(m) => setForwardModalMsg(m as ThreadMessageLike)}
+                      onOpenPreview={handleOpenPreview as never}
                       onOpenThread={() => {
                         tyrannyInputRef.current?.focus();
                       }}
@@ -814,11 +895,11 @@ export default function ThreadSidePanel({
                       server={server}
                       nameColor={getNameColor(activeRootMessage.authorId)}
                       disableThreadAction={true}
-                      onContextMenu={handleMessageContextMenu}
+                      onContextMenu={handleMessageContextMenu as never}
                       onToggleReaction={handleToggleReaction}
                       onJumpToMessage={handleJumpToMessage}
-                      onOpenPreview={handleOpenPreview}
-                      onReplyClick={handleReplyClick}
+                      onOpenPreview={handleOpenPreview as never}
+                      onReplyClick={handleReplyClick as never}
                     />
                   </>
                 )}
@@ -848,11 +929,11 @@ export default function ThreadSidePanel({
                   server={server}
                   nameColor={getNameColor(replyMsg.authorId)}
                   disableThreadAction={true}
-                  onContextMenu={handleMessageContextMenu}
+                  onContextMenu={handleMessageContextMenu as never}
                   onToggleReaction={handleToggleReaction}
                   onJumpToMessage={handleJumpToMessage}
-                  onOpenPreview={handleOpenPreview}
-                  onReplyClick={handleReplyClick}
+                  onOpenPreview={handleOpenPreview as never}
+                  onReplyClick={handleReplyClick as never}
                 />
               ))}
 
@@ -881,21 +962,21 @@ export default function ThreadSidePanel({
           previewUrl: null,
           setPreviewUrl: () => {},
           replyTarget,
-          setReplyTarget,
+          setReplyTarget: setReplyTarget as never,
           typingUsers: {},
-          visibleSuggestions,
+          visibleSuggestions: visibleSuggestions as never,
           selection,
           isInputFocused,
           setIsInputFocused,
-          applyFormatting,
+          applyFormatting: applyFormatting as never,
         }}
         popovers={{
           showCommandsPopup,
           setShowCommandsPopup,
           showMentionsPopup,
           setShowMentionsPopup,
-          emojiQuery,
-          setEmojiQuery,
+          emojiQuery: emojiQuery as never,
+          setEmojiQuery: setEmojiQuery as never,
           emojisTargetRect,
           setEmojisTargetRect,
           stickersTargetRect,
@@ -909,25 +990,32 @@ export default function ThreadSidePanel({
           stickerButtonRef: stickersBtnRef,
         }}
         handlers={{
-          handleSend,
-          handleInputChange,
+          handleSend: handleSend as never,
+          handleInputChange: handleInputChange as never,
           handleKeyDown,
           handlePaste,
           handleInputSelection,
-          handleFileInputChange: handleFileChange,
+          handleFileInputChange: handleFileChange as never,
           handleAttachFileClick: () => fileInputRef.current?.click(),
           handleSelectEmoji,
-          onSelectSticker: handleSendSticker,
-          setContextMenu,
+          onSelectSticker: handleSendSticker as never,
+          setContextMenu: setContextMenu as never,
         }}
       />
 
       {/* ContextMenu popover in Thread panel */}
       {contextMenu &&
         (() => {
-          let menuItems = [];
-          if (contextMenu.type === "message") {
-            const { msg, isMyMessage, nickname, avatar, esUnSticker, clickedUrl } = contextMenu.data;
+          const menuItems: ContextMenuEntry[] = [];
+          if (contextMenu.type === "message" && contextMenu.data) {
+            const { msg, isMyMessage, nickname, avatar, esUnSticker, clickedUrl } = contextMenu.data as {
+              msg: ThreadMessageLike;
+              isMyMessage: boolean;
+              nickname?: string;
+              avatar?: string | null;
+              esUnSticker?: boolean;
+              clickedUrl?: string | null;
+            };
 
             const serverScopeKey = String(server?.roomCode || server?.code || server?.id || "")
               .trim()
@@ -938,18 +1026,18 @@ export default function ThreadSidePanel({
 
             if (singleImageAttachments.length === 1) {
               const targetImage = singleImageAttachments[0];
-              const handleSetFromThreadImage = async (field) => {
+              const handleSetFromThreadImage = async (field: "avatar" | "banner") => {
                 try {
                   const diskPath = await resolveMessageImageLocalPath({
                     imageAtt: targetImage,
-                    msg,
+                    msg: msg as never,
                     isMyMessage,
                   });
                   if (!diskPath) {
                     notificationManager.showToast(
                       t("mediaPreview.imageNotDownloaded", "Descarga la imagen primero para usarla en tu perfil."),
                       "",
-                      { type: "warning" }
+                      "warning"
                     );
                     return;
                   }
@@ -959,7 +1047,7 @@ export default function ThreadSidePanel({
                     server,
                     roomCode: server?.roomCode,
                     field,
-                    currentProfile: profile,
+                    currentProfile: profile as never,
                   });
                   soundEngine.playCue("success");
                   notificationManager.showToast(
@@ -967,16 +1055,16 @@ export default function ThreadSidePanel({
                       ? t("mediaPreview.serverAvatarUpdated", "Imagen de perfil del servidor actualizada")
                       : t("mediaPreview.serverBannerUpdated", "Banner del servidor actualizado"),
                     server?.name || serverScopeKey,
-                    { type: "success" }
+                    "success"
                   );
                 } catch (err) {
                   let errMsg = t("mediaPreview.updateServerProfileError", "No se pudo actualizar el perfil del servidor.");
-                  if (err?.message === "IMAGE_TOO_LARGE") {
+                  if ((err as Error)?.message === "IMAGE_TOO_LARGE") {
                     errMsg = t("mediaPreview.imageTooLarge", "La imagen no debe superar los 8 MB.");
-                  } else if (err?.message === "UNSUPPORTED_IMAGE") {
+                  } else if ((err as Error)?.message === "UNSUPPORTED_IMAGE") {
                     errMsg = t("mediaPreview.unsupportedImage", "Formato de imagen no soportado.");
                   }
-                  notificationManager.showToast(errMsg, "", { type: "error" });
+                  notificationManager.showToast(errMsg, "", "error");
                 }
               };
 
@@ -1001,7 +1089,7 @@ export default function ThreadSidePanel({
 
             if (esUnSticker) {
               try {
-                let parsedStk = JSON.parse(msg.text);
+                let parsedStk = JSON.parse(msg.text || "");
                 if (parsedStk && typeof parsedStk === "object" && parsedStk.body) {
                   if (typeof parsedStk.body === "string") {
                     try { parsedStk = JSON.parse(parsedStk.body); } catch (_) {}
@@ -1013,6 +1101,7 @@ export default function ThreadSidePanel({
                   label: "Save Sticker",
                   icon: <MaterialIcon name="bookmark" size="base" />,
                   onClick: async () => {
+                    if (!window.electronAPI) return;
                     const yaExiste = await window.electronAPI.getStickerPath(parsedStk.stickerId);
                     if (yaExiste) {
                       setAlertModal({
@@ -1152,7 +1241,7 @@ export default function ThreadSidePanel({
           if (contextMenu.type === "input") {
             menuItems.push(
               ...buildInputContextMenuItems({
-                t,
+                t: tCompat,
                 data: contextMenu.data,
                 input,
                 setInput,
@@ -1162,7 +1251,7 @@ export default function ThreadSidePanel({
           }
 
           if (contextMenu.type === "quick-suggestion" && contextMenu.data) {
-            const item = contextMenu.data;
+            const item = contextMenu.data as { kind?: string; isPinned?: boolean; normKey?: string };
             if (item.kind === "phrase") {
               menuItems.push({
                 label: item.isPinned
@@ -1176,7 +1265,7 @@ export default function ThreadSidePanel({
                 ),
                 onClick: () => {
                   if (item.isPinned) unpinSuggestion(item.normKey);
-                  else pinSuggestion(item);
+                  else pinSuggestion(item as never);
                 },
               });
             }
@@ -1223,7 +1312,7 @@ export default function ThreadSidePanel({
             message={forwardModalMsg}
             server={server}
             currentChannelId={parentMessage.channelId || "general"}
-            onForward={handleForwardMessageConfirm}
+            onForward={handleForwardMessageConfirm as never}
             onClose={() => setForwardModalMsg(null)}
           />
         </Suspense>
@@ -1290,23 +1379,25 @@ export default function ThreadSidePanel({
             isVideo={previewMedia.isVideo}
             initialTime={previewMedia.initialTime}
             formatBytes={formatBytes}
-            filesList={previewMedia.filesList || []}
-            currentIndex={previewMedia.currentIndex || 0}
-            server={server}
-            roomCode={server?.roomCode}
-            profile={profile}
-            onNavigate={(newIdx) => {
-              setPreviewMedia((prev) => {
-                const nextItem = prev.filesList?.[newIdx];
-                return {
-                  ...prev,
-                  currentIndex: newIdx,
-                  localPath: nextItem?.localPath || prev.localPath,
-                  fileName: nextItem?.name || prev.fileName,
-                  fileSize: nextItem?.size || prev.fileSize,
-                };
-              });
-            }}
+            {...({
+              filesList: previewMedia.filesList || [],
+              currentIndex: previewMedia.currentIndex || 0,
+              server,
+              roomCode: server?.roomCode,
+              profile,
+              onNavigate: (newIdx: number) => {
+                setPreviewMedia((prev) => {
+                  const nextItem = prev.filesList?.[newIdx];
+                  return {
+                    ...prev,
+                    currentIndex: newIdx,
+                    localPath: nextItem?.localPath || prev.localPath,
+                    fileName: nextItem?.name || prev.fileName,
+                    fileSize: nextItem?.size || prev.fileSize,
+                  };
+                });
+              },
+            } as Record<string, unknown>)}
           />
         </Suspense>
       )}

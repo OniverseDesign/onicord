@@ -20,6 +20,111 @@ import MessageWebhookEmbed from "./subcomponents/MessageWebhookEmbed";
 import MessageTextContent, { parseMessageText } from "./subcomponents/MessageTextContent";
 import { isInviteUrl } from "../../lib/inviteUtils";
 
+interface ChatAttachmentData {
+  id?: string;
+  name?: string;
+  [key: string]: unknown;
+}
+
+interface ChatMessageUser {
+  id?: string;
+  nickname?: string;
+  avatar?: string | null;
+}
+
+interface ChatReplyData {
+  id?: string;
+  authorId?: string;
+  text?: string;
+  [key: string]: unknown;
+}
+
+interface ChatMessageLike {
+  id?: string;
+  authorId?: string;
+  userId?: string;
+  authorNickname?: string;
+  authorAvatar?: string | null;
+  avatar?: string | null;
+  complementName?: string;
+  user?: ChatMessageUser;
+  roomCode?: string;
+  text?: string;
+  rawText?: string;
+  timestamp?: number;
+  edited?: boolean;
+  isForwarded?: boolean;
+  isComplement?: boolean;
+  isWebhook?: boolean;
+  isEphemeral?: boolean;
+  expiresAt?: number | null;
+  isSystemMessage?: boolean;
+  systemType?: string;
+  systemData?: { nickname?: string; [key: string]: unknown };
+  replyTo?: ChatReplyData | null;
+  threadParentId?: string | null;
+  linkUrl?: string | null;
+  hidePreview?: boolean;
+  suppressEmbeds?: boolean;
+  embeds?: unknown[];
+  reactions?: Record<string, string[]>;
+  [key: string]: unknown;
+}
+
+interface ProfileLike {
+  id?: string;
+  userId?: string;
+  _id?: string;
+  nickname?: string;
+  general?: { enableOpenGraph?: boolean; [key: string]: unknown };
+  [key: string]: unknown;
+}
+
+interface RoleItem {
+  id: string;
+  name?: string;
+  [key: string]: unknown;
+}
+
+interface ServerLike {
+  id?: string;
+  roomCode?: string;
+  roles?: RoleItem[];
+  userRoles?: Record<string, string | string[]>;
+  [key: string]: unknown;
+}
+
+export interface ChatMessageItemProps {
+  msg: ChatMessageLike | null | undefined;
+  index?: number;
+  messages?: ChatMessageLike[];
+  allMessages?: ChatMessageLike[] | null;
+  threadRepliesCount?: number;
+  precomputedThreadParticipants?: unknown[];
+  peersLookup?: unknown;
+  showDivider?: boolean;
+  isReplyPreview?: boolean;
+  disableThreadAction?: boolean;
+  profile?: ProfileLike | null;
+  peers?: unknown[];
+  server?: ServerLike | null;
+  nameColor?: string | null;
+  fileProgress?: Record<string, unknown>;
+  onDownloadFile?: (...args: unknown[]) => void;
+  onCancelDownload?: (...args: unknown[]) => void;
+  onOpenDeleteModal?: (...args: unknown[]) => void;
+  onContextMenu?: (...args: unknown[]) => void;
+  onReplyClick?: (...args: unknown[]) => void;
+  onShowAlert?: (title?: string, message?: string) => void;
+  onOpenPreview?: (...args: unknown[]) => void;
+  onToggleReaction?: (msgId: string | undefined, emoji: string) => void;
+  onForwardClick?: (...args: unknown[]) => void;
+  onOpenThread?: (msg: ChatMessageLike) => void;
+  onJumpToMessage?: (targetChannelId: string | null, targetMsgId: string) => void;
+  onPluginAction?: (...args: unknown[]) => void;
+  searchQuery?: string;
+}
+
 const ChatMessageItem = memo(
   ({
     msg,
@@ -50,9 +155,9 @@ const ChatMessageItem = memo(
     onJumpToMessage = () => {},
     onPluginAction = () => {},
     searchQuery = "",
-  }) => {
+  }: ChatMessageItemProps) => {
     const { t } = useTranslation();
-    const [pickerTargetRect, setPickerTargetRect] = useState(null);
+    const [pickerTargetRect, setPickerTargetRect] = useState<DOMRect | null>(null);
 
     const isInvalidOrHiddenMusic =
       !msg ||
@@ -62,18 +167,18 @@ const ChatMessageItem = memo(
     const prevMsg = Array.isArray(messages) && index > 0 ? messages[index - 1] : null;
 
     const peersLookup = useMemo(
-      () => passedPeersLookup || buildPeerLookup(peers),
+      () => passedPeersLookup || buildPeerLookup(peers as never),
       [passedPeersLookup, peers]
     );
 
-    const safeMsg = msg || {};
+    const safeMsg: ChatMessageLike = msg || {};
 
     let { nickname, avatar } = resolveAuthorDisplay(
       safeMsg.authorId,
-      profile,
-      peersLookup,
-      safeMsg,
-      server || server?.roomCode || server?.id || safeMsg.roomCode,
+      profile as never,
+      peersLookup as never,
+      safeMsg as never,
+      server as never,
     );
 
     if (safeMsg.authorId === "onicord-bot") {
@@ -117,10 +222,10 @@ const ChatMessageItem = memo(
 
             const prevDisplay = resolveAuthorDisplay(
               prevMsg.authorId,
-              profile,
-              peersLookup,
-              prevMsg,
-              server || server?.roomCode || server?.id || prevMsg.roomCode
+              profile as never,
+              peersLookup as never,
+              prevMsg as never,
+              server as never
             );
             const prevNick = prevDisplay.nickname;
             const currentNick = nickname;
@@ -135,18 +240,18 @@ const ChatMessageItem = memo(
     }
 
     const isRecent =
-      prevMsg && safeMsg.timestamp - prevMsg.timestamp < 5 * 60 * 1000;
+      prevMsg && (safeMsg.timestamp ?? 0) - (prevMsg.timestamp ?? 0) < 5 * 60 * 1000;
 
     let textContent = safeMsg.text || "";
-    let fileData = null;
-    let replyToData = safeMsg.replyTo || null;
-    let effectiveThreadParentId = safeMsg.threadParentId || null;
+    let fileData: ChatAttachmentData | null = null;
+    let replyToData: ChatReplyData | null = safeMsg.replyTo || null;
+    let effectiveThreadParentId: string | null = safeMsg.threadParentId || null;
     let isEphemeral = Boolean(safeMsg.isEphemeral);
-    let expiresAt = safeMsg.expiresAt || null;
+    let expiresAt: number | null = safeMsg.expiresAt || null;
     let isForwarded = false;
-    let originChannelName = null;
-    let originChannelId = null;
-    let originalMessageId = null;
+    let originChannelName: string | null = null;
+    let originChannelId: string | null = null;
+    let originalMessageId: string | null = null;
 
     if (
       safeMsg.text &&
@@ -240,7 +345,7 @@ const ChatMessageItem = memo(
       if (!isHiddenLog && isTTSPayload && ttsCleanText) {
         try {
           const ahora = Date.now();
-          const edadDelMensaje = ahora - safeMsg.timestamp;
+          const edadDelMensaje = ahora - (safeMsg.timestamp ?? 0);
 
           if (edadDelMensaje > 4000) {
             console.log(
@@ -267,7 +372,7 @@ const ChatMessageItem = memo(
 
     const fullChannelMessages = allMessages || messages;
 
-    const checkIsThreadReply = useCallback((m) => {
+    const checkIsThreadReply = useCallback((m: ChatMessageLike | null | undefined) => {
       if (!m || !safeMsg?.id || m.id === safeMsg.id) return false;
       if (m.threadParentId === safeMsg.id) return true;
       if (typeof m.text === "string" && m.text.includes(safeMsg.id)) {
@@ -299,28 +404,29 @@ const ChatMessageItem = memo(
       if (!fullChannelMessages || !Array.isArray(fullChannelMessages)) return [];
       const replies = fullChannelMessages.filter(checkIsThreadReply);
 
-      const userMap = new Map();
+      const userMap = new Map<string, unknown>();
       replies.forEach((r) => {
-        if (!userMap.has(r.authorId)) {
-          userMap.set(r.authorId, resolveAuthorDisplay(r.authorId, profile, peersLookup, r, server));
+        const key = r.authorId || "";
+        if (!userMap.has(key)) {
+          userMap.set(key, resolveAuthorDisplay(r.authorId, profile as never, peersLookup as never, r as never, server as never));
         }
       });
 
       return Array.from(userMap.values());
     }, [isHiddenLog, precomputedThreadParticipants, fullChannelMessages, checkIsThreadReply, isReplyPreview, disableThreadAction, profile, peersLookup, safeMsg?.id, server]);
 
-    if (isHiddenLog) {
+    if (isHiddenLog || !msg) {
       return null;
     }
 
-    let allAttachments = [];
+    const allAttachments: ChatAttachmentData[] = [];
     if (isFilePayload && textContent) {
       try {
         const parts = textContent.split("[FILE_ATTACHMENT]:");
         textContent = parts[0] ? parts[0].trim() : "";
         for (let i = 1; i < parts.length; i++) {
           try {
-            const parsed = JSON.parse(parts[i]);
+            const parsed = JSON.parse(parts[i]) as ChatAttachmentData | null;
             if (parsed) allAttachments.push(parsed);
           } catch {}
         }
@@ -333,7 +439,7 @@ const ChatMessageItem = memo(
     const imageAttachments = allAttachments.filter((att) => isImageFile(att.name));
     const otherAttachments = allAttachments.filter((att) => !isImageFile(att.name));
 
-    let linkUrlOverride = msg.linkUrl || null;
+    let linkUrlOverride: string | null = msg.linkUrl || null;
     if (textContent && textContent.includes("[LINK]:")) {
       const parts = textContent.split("[LINK]:");
       textContent = parts[0] ? parts[0].trim() : "";
@@ -354,7 +460,7 @@ const ChatMessageItem = memo(
       !msg.suppressEmbeds;
     const detectedUrl = hasLink ? rawDetectedUrl : null;
 
-    const handleJumpToMessage = (targetId) => {
+    const handleJumpToMessage = (targetId: string | undefined) => {
       if (!targetId) return;
       if (typeof onJumpToMessage === "function") {
         onJumpToMessage(null, targetId);
@@ -405,12 +511,12 @@ const ChatMessageItem = memo(
     const usuarioCitado = replyToData
       ? resolveAuthorDisplay(
           replyToData.authorId,
-          profile,
-          peersLookup,
-          fallbackForReply,
-          server,
+          profile as never,
+          peersLookup as never,
+          fallbackForReply as never,
+          server as never,
         )
-      : { nickname: "Usuario", avatar: null };
+      : { nickname: "Usuario", avatar: null, isComplement: false };
 
     const isMentioned = (() => {
       if (!textContent) return false;
@@ -419,8 +525,10 @@ const ChatMessageItem = memo(
       const myNick = (profile?.nickname || "").toLowerCase();
       if (myNick && textLower.includes(`@${myNick}`)) return true;
 
-      const myUserIds = [profile?.id, profile?.userId, profile?._id].filter(Boolean);
-      let myRoleIds = [];
+      const myUserIds = [profile?.id, profile?.userId, profile?._id].filter(
+        (id): id is string => Boolean(id)
+      );
+      const myRoleIds: string[] = [];
       const userRolesObj = server?.userRoles || {};
 
       for (const uid of myUserIds) {
@@ -458,7 +566,7 @@ const ChatMessageItem = memo(
         } catch (_) {}
       }
 
-      const resolvedWelcome = resolveWelcomeMessageText(welcomeText, welcomeData, server, t);
+      const resolvedWelcome = resolveWelcomeMessageText(welcomeText, welcomeData as never, server as never, t);
       welcomeText = resolvedWelcome.text;
       const displayNickname = resolvedWelcome.userNick || welcomeData.nickname || t("chat.newMember", "Nuevo Miembro");
 
@@ -479,7 +587,7 @@ const ChatMessageItem = memo(
                 {t("chat.welcomeBadge", "Bienvenida")}
               </span>
               <span className="text-2xs text-onicord-muted ml-auto">
-                {formatTime(msg.timestamp)}
+                {formatTime(msg.timestamp ?? Date.now())}
               </span>
             </div>
             <p className="text-xs text-onicord-text/90 mt-0.5 whitespace-pre-wrap font-medium">
@@ -532,11 +640,11 @@ const ChatMessageItem = memo(
                 <span className="truncate block">
                   {parseMessageText(
                     replyToData.text,
-                    peers,
+                    peers as never,
                     profile,
                     searchQuery,
                     true,
-                    server?.roles || [],
+                    (server?.roles || []) as never,
                   )}
                 </span>
               )}
@@ -590,7 +698,7 @@ const ChatMessageItem = memo(
                 <EphemeralCountdownBadge expiresAt={expiresAt} compact />
               ) : (
                 <span className="opacity-0 group-hover:opacity-60">
-                  {formatTime(msg.timestamp)}
+                  {formatTime(msg.timestamp ?? Date.now())}
                 </span>
               )}
             </div>
@@ -599,7 +707,7 @@ const ChatMessageItem = memo(
               src={avatar}
               name={nickname}
               nameColor={nameColor}
-              timestamp={msg.timestamp}
+              timestamp={msg.timestamp ?? Date.now()}
               isComplement={msg.isComplement}
             />
           )}
@@ -611,7 +719,7 @@ const ChatMessageItem = memo(
                 nameColor={nameColor}
                 isComplement={msg.isComplement}
                 isWebhook={msg.isWebhook}
-                timestamp={msg.timestamp}
+                timestamp={msg.timestamp ?? Date.now()}
                 edited={msg.edited}
                 isForwarded={msg.isForwarded}
                 isEphemeral={isEphemeral}
@@ -631,34 +739,34 @@ const ChatMessageItem = memo(
             ) : isStickerPayload ? (
               <MessageStickerContent
                 rawText={textContent}
-                timestamp={msg.timestamp}
+                timestamp={msg.timestamp ?? Date.now()}
               />
             ) : (
               <MessageTextContent
                 textContent={textContent}
-                peers={peers}
+                peers={peers as never}
                 profile={profile}
                 searchQuery={searchQuery}
-                roles={server?.roles || []}
-                server={server}
-                msg={msg}
+                roles={(server?.roles || []) as never}
+                server={server as never}
+                msg={msg as never}
               />
             )}
 
             {hasLink && detectedUrl && <MessageEmbedCard url={detectedUrl} />}
 
             {Array.isArray(msg.embeds) && msg.embeds.length > 0 && (
-              <MessageWebhookEmbed embeds={msg.embeds} />
+              <MessageWebhookEmbed embeds={msg.embeds as never} />
             )}
 
             {imageAttachments.length > 0 && (
               <div className="mb-2 max-w-2xl">
                 <MessageMediaGallery
-                  images={imageAttachments}
-                  msg={msg}
+                  images={imageAttachments as never}
+                  msg={msg as never}
                   isMyMessage={isMyMessage}
-                  profile={profile}
-                  fileProgress={fileProgress}
+                  profile={profile as never}
+                  fileProgress={fileProgress as never}
                   onDownloadFile={onDownloadFile}
                   onOpenPreview={onOpenPreview}
                 />
@@ -668,12 +776,12 @@ const ChatMessageItem = memo(
             {otherAttachments.map((otherAtt, attIdx) => (
               <MessageMediaAttachment
                 key={otherAtt.id || attIdx}
-                fileData={otherAtt}
+                fileData={otherAtt as never}
                 msg={msg}
                 isMyMessage={isMyMessage}
-                profile={profile}
+                profile={profile as never}
                 server={server}
-                fileProgress={fileProgress}
+                fileProgress={fileProgress as never}
                 onDownloadFile={onDownloadFile}
                 onCancelDownload={onCancelDownload}
                 onOpenPreview={onOpenPreview}
@@ -683,7 +791,7 @@ const ChatMessageItem = memo(
 
             <MessageThreadBadge
               threadRepliesCount={threadRepliesCount}
-              threadParticipants={threadParticipants}
+              threadParticipants={threadParticipants as never}
               isReplyPreview={isReplyPreview}
               disableThreadAction={disableThreadAction}
               onOpenThread={() => onOpenThread?.(msg)}
@@ -691,9 +799,9 @@ const ChatMessageItem = memo(
 
             <MessageReactionsBar
               reactions={msg.reactions}
-              msgId={msg.id}
+              msgId={msg.id || ""}
               profile={profile}
-              peers={peers}
+              peers={peers as never}
               server={server}
               onToggleReaction={onToggleReaction}
               pickerTargetRect={pickerTargetRect}
@@ -707,16 +815,16 @@ const ChatMessageItem = memo(
             disableThreadAction={disableThreadAction}
             pickerTargetRect={pickerTargetRect}
             setPickerTargetRect={setPickerTargetRect}
-            msg={msg}
+            msg={msg as never}
             nickname={nickname}
             avatar={avatar}
             textContent={textContent}
             fileData={fileData}
             isStickerPayload={isStickerPayload}
-            onReplyClick={onReplyClick}
-            onForwardClick={onForwardClick}
-            onOpenThread={onOpenThread}
-            onOpenDeleteModal={onOpenDeleteModal}
+            onReplyClick={onReplyClick as never}
+            onForwardClick={onForwardClick as never}
+            onOpenThread={onOpenThread as never}
+            onOpenDeleteModal={onOpenDeleteModal as never}
           />
         </div>
 
