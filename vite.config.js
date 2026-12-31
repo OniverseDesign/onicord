@@ -56,7 +56,7 @@ export default defineConfig(({ command }) => ({
   resolve: {
     alias: {
       ...(command === "build"
-        ? { "@/demo/autoInit": path.resolve(__dirname, "./src/demo/noop.js") }
+        ? { "@/demo/autoInit": path.resolve(__dirname, "./src/demo/noop.ts") }
         : {}),
       "@": path.resolve(__dirname, "./src"),
     },

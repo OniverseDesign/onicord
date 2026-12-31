@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useCallback } from "react";
+import { useEffect, useRef, useState, useCallback, type PointerEvent as ReactPointerEvent, type CSSProperties } from "react";
 import { useTranslation } from "react-i18next";
 import MaterialIcon from "../icons/MaterialIcon";
 import { soundEngine } from "../../lib/soundEngine";
@@ -13,6 +13,127 @@ import {
   organizeSubtitlesList,
 } from "./addonStageHelpers";
 
+interface StageActionItem {
+  id: string;
+  title?: string;
+  icon?: string;
+  danger?: boolean;
+  [key: string]: unknown;
+}
+
+interface StageControlItem {
+  id: string;
+  icon?: string;
+  title?: string;
+  label?: string;
+  active?: boolean;
+  [key: string]: unknown;
+}
+
+interface StageSubtitleItem {
+  id: string;
+  label?: string;
+  lang?: string;
+  url?: string;
+  [key: string]: unknown;
+}
+
+interface StageAudioTrackItem {
+  id: number;
+  label?: string;
+  title?: string;
+  lang?: string;
+  enabled?: boolean;
+  [key: string]: unknown;
+}
+
+interface StageDataLike {
+  id?: string;
+  pluginId?: string;
+  title?: string;
+  details?: string;
+  state?: string | null;
+  url?: string | null;
+  streamUrl?: string | null;
+  htmlContent?: string | null;
+  entryPoint?: string | null;
+  authorName?: string;
+  userNick?: string;
+  icon?: string;
+  type?: string;
+  mediaType?: string;
+  cover?: string | null;
+  logo?: string | null;
+  banner?: string | null;
+  infoHash?: string | null;
+  fileIdx?: number;
+  trackers?: unknown[];
+  sources?: unknown[];
+  subtitles?: StageSubtitleItem[];
+  actions?: StageActionItem[];
+  controls?: StageControlItem[];
+  duration?: number;
+  resumeTime?: number;
+  hasTimeline?: boolean;
+  isChannel?: boolean;
+  syncMode?: string;
+  isSyncHost?: boolean;
+  shareCapture?: { queryParam?: string; urlPattern?: string | null; [key: string]: unknown } | null;
+  frameScripts?: unknown[];
+  activity?: {
+    name?: string;
+    details?: string;
+    state?: string | null;
+    cover?: string | null;
+    type?: string;
+    isCatalog?: boolean;
+    startTime?: number;
+    [key: string]: unknown;
+  };
+  [key: string]: unknown;
+}
+
+interface AddonConfirmDialogState {
+  requestId?: string;
+  title: string;
+  message: string;
+  warningMessage?: string | null;
+  confirmLabel?: string;
+  cancelLabel?: string;
+  type?: "alert" | "confirm" | "danger";
+  onConfirm?: () => void;
+  onCancel?: () => void;
+}
+
+interface AudioTrackListLike {
+  length: number;
+  [index: number]: { language?: string; label?: string; enabled?: boolean };
+  addEventListener?: (type: string, listener: EventListener) => void;
+  removeEventListener?: (type: string, listener: EventListener) => void;
+}
+
+interface StageHTMLVideoElement extends HTMLVideoElement {
+  audioTracks?: AudioTrackListLike;
+}
+
+interface HlsLike {
+  audioTrack: number;
+  loadSource: (url: string) => void;
+  attachMedia: (media: HTMLMediaElement) => void;
+  on: (event: string, handler: (event: string, data: Record<string, unknown>) => void) => void;
+  destroy: () => void;
+}
+
+export interface AddonStageDisplayProps {
+  stageData?: StageDataLike | null;
+  onClose?: () => void;
+  isMini?: boolean;
+  onToggleSize?: (() => void) | null;
+  isFullscreen?: boolean;
+  onToggleFullscreen?: (() => void) | null;
+  onShareToChat?: ((url?: string | null, context?: StageDataLike) => void) | null;
+}
+
 export default function AddonStageDisplay({
   stageData, // { pluginId, title, url, htmlContent, authorName, inviteData }
   onClose,
@@ -21,7 +142,7 @@ export default function AddonStageDisplay({
   isFullscreen = false,
   onToggleFullscreen = null,
   onShareToChat = null,
-}) {
+}: AddonStageDisplayProps) {
   const { t, i18n } = useTranslation();
   const currentLang = (i18n.language || "es").split("-")[0].toLowerCase();
   const watchParty = useWatchParty();
@@ -37,20 +158,20 @@ export default function AddonStageDisplay({
     sendAudioTrack: sendWatchPartyAudioTrack,
     sendSubtitle: sendWatchPartySubtitle,
   } = watchParty || {};
-  const iframeRef = useRef(null);
-  const videoRef = useRef(null);
-  const hlsRef = useRef(null);
+  const iframeRef = useRef<HTMLIFrameElement>(null);
+  const videoRef = useRef<StageHTMLVideoElement>(null);
+  const hlsRef = useRef<HlsLike | null>(null);
   const streamLoadTokenRef = useRef(0);
   const [volume, setVolume] = useState(100);
   const [isMuted, setIsMuted] = useState(false);
   const [hasGamepad, setHasGamepad] = useState(false);
   const [showControls, setShowControls] = useState(true);
   const [duckMultiplier, setDuckMultiplier] = useState(1.0);
-  const inactivityTimeoutRef = useRef(null);
+  const inactivityTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
-    const handleDucking = (e) => {
-      const mult = e.detail?.duckMultiplier ?? 1.0;
+    const handleDucking = (e: Event) => {
+      const mult = (e as CustomEvent<{ duckMultiplier?: number } | undefined>).detail?.duckMultiplier ?? 1.0;
       setDuckMultiplier(mult);
     };
     window.addEventListener("voice-ducking-change", handleDucking);
@@ -58,26 +179,26 @@ export default function AddonStageDisplay({
   }, []);
 
   // Dynamic states enabling smooth transitions between Launcher and the selected game
-  const initialDirectMedia = isDirectMediaPayload(stageData);
+  const initialDirectMedia = isDirectMediaPayload(stageData as never);
   const returnedFromDirectStageRef = useRef(false);
-  const [activeUrl, setActiveUrl] = useState(() =>
-    initialDirectMedia ? stageData.streamUrl || stageData.url : stageData?.url || null
+  const [activeUrl, setActiveUrl] = useState<string | null>(() =>
+    initialDirectMedia ? (stageData?.streamUrl || stageData?.url || null) : (stageData?.url || null)
   );
-  const [activeHtml, setActiveHtml] = useState(() =>
-    initialDirectMedia ? null : stageData?.htmlContent || null
+  const [activeHtml, setActiveHtml] = useState<string | null>(() =>
+    initialDirectMedia ? null : (stageData?.htmlContent || null)
   );
-  const [activeTitle, setActiveTitle] = useState(
+  const [activeTitle, setActiveTitle] = useState<string>(
     () => stageData?.title || "Escenario de Complemento"
   );
-  const [activeGame, setActiveGame] = useState(() => buildDirectMediaGame(stageData));
+  const [activeGame, setActiveGame] = useState<StageDataLike | null>(() => buildDirectMediaGame(stageData as never) as StageDataLike | null);
 
-  const activeGameRef = useRef(activeGame);
+  const activeGameRef = useRef<StageDataLike | null>(activeGame);
   activeGameRef.current = activeGame;
-  const activeHtmlRef = useRef(activeHtml);
+  const activeHtmlRef = useRef<string | null>(activeHtml);
   activeHtmlRef.current = activeHtml;
 
   // Dynamic Addon Action Protocol (Agnostic header buttons)
-  const [stageActions, setStageActions] = useState(Array.isArray(stageData?.actions) ? stageData.actions : []);
+  const [stageActions, setStageActions] = useState<StageActionItem[]>(Array.isArray(stageData?.actions) ? stageData.actions : []);
   const [logoLoadFailed, setLogoLoadFailed] = useState(false);
 
   useEffect(() => {
@@ -95,7 +216,7 @@ export default function AddonStageDisplay({
           (activeGame.mediaType === "video" ||
             activeGame.type === "movie" ||
             Boolean(activeGame.streamUrl))
-      : isDirectMediaPayload(stageData) && !returnedFromDirectStageRef.current
+      : isDirectMediaPayload(stageData as never) && !returnedFromDirectStageRef.current
   );
 
   useEffect(() => {
@@ -133,16 +254,16 @@ export default function AddonStageDisplay({
   const [mediaPlaying, setMediaPlaying] = useState(false);
   const [mediaSeeking, setMediaSeeking] = useState(false);
   const [mediaSeekValue, setMediaSeekValue] = useState(0);
-  const [mediaSubtitles, setMediaSubtitles] = useState([]);
+  const [mediaSubtitles, setMediaSubtitles] = useState<StageSubtitleItem[]>([]);
   const [currentSubtitle, setCurrentSubtitle] = useState("off");
   const [showSubtitlesMenu, setShowSubtitlesMenu] = useState(false);
-  const [mediaError, setMediaError] = useState(null);
+  const [mediaError, setMediaError] = useState<string | null>(null);
   const [mediaBuffering, setMediaBuffering] = useState(false);
   const [mediaLoading, setMediaLoading] = useState(initialDirectMedia);
   const [loadingProgress, setLoadingProgress] = useState(0);
   const loadingDoneRef = useRef(false);
   const [loadingMessage, setLoadingMessage] = useState("Conectando con la fuente de video...");
-  const subtitleBlobsRef = useRef([]);
+  const subtitleBlobsRef = useRef<string[]>([]);
 
   useEffect(() => {
     return () => {
@@ -161,7 +282,7 @@ export default function AddonStageDisplay({
       setMediaLoading(false);
     }, 300);
   }, []);
-  const [audioTracks, setAudioTracks] = useState([]);
+  const [audioTracks, setAudioTracks] = useState<StageAudioTrackItem[]>([]);
   const [currentAudioTrack, setCurrentAudioTrack] = useState(0);
   const currentAudioTrackRef = useRef(0);
   currentAudioTrackRef.current = currentAudioTrack;
@@ -186,12 +307,12 @@ export default function AddonStageDisplay({
   isCurrentMediaRef.current = isCurrentMedia;
   const lastSavedContinueTimeRef = useRef(0);
 
-  const getContinueStorageKey = useCallback((targetPluginId) => {
+  const getContinueStorageKey = useCallback((targetPluginId?: string) => {
     const pid = targetPluginId || activeGameRef.current?.pluginId || stageData?.pluginId || "default";
     return pid === "onicord-cinema" ? "onicord_cinema_continue_watching" : `onicord_stage_continue_${pid}`;
   }, [stageData?.pluginId]);
 
-  const removeContinueWatching = useCallback((mediaId, targetPluginId) => {
+  const removeContinueWatching = useCallback((mediaId: string | undefined, targetPluginId?: string) => {
     if (!mediaId) return;
     try {
       const key = getContinueStorageKey(targetPluginId);
@@ -212,7 +333,7 @@ export default function AddonStageDisplay({
     } catch (_) {}
   }, [getContinueStorageKey, stageData?.pluginId]);
 
-  const saveContinueWatching = useCallback((cTime, dur) => {
+  const saveContinueWatching = useCallback((cTime: number, dur: number) => {
     const curGame = activeGameRef.current;
     if (!curGame || !isCurrentMediaRef.current) return;
     const mediaId = curGame.id;
@@ -232,7 +353,7 @@ export default function AddonStageDisplay({
       let list = stored ? JSON.parse(stored) : [];
       if (!Array.isArray(list)) list = [];
 
-      const existingIdx = list.findIndex((x) => x.id === mediaId);
+      const existingIdx = list.findIndex((x: { id?: string }) => x.id === mediaId);
       const itemToSave = {
         id: mediaId,
         pluginId: pid,
@@ -358,7 +479,7 @@ export default function AddonStageDisplay({
   }, [stageData, isMini, isCinemaWatchParty, isSyncHost, stopWatchParty]);
 
   // Comprehensive dictionary of ISO 639 language codes to names
-  const LANGUAGE_NAMES = {
+  const LANGUAGE_NAMES: Record<string, string> = {
     spa: "Español",
     es: "Español",
     spanish: "Español",
@@ -459,7 +580,7 @@ export default function AddonStageDisplay({
   }, [syncStageContextToIframe, activeUrl, activeHtml]);
 
   // Helper to display clean localized language names based on active language
-  const ISO_639_TO_BCP47 = {
+  const ISO_639_TO_BCP47: Record<string, string> = {
     spa: "es", es: "es", spanish: "es", "es-419": "es-419", lat: "es-419", latino: "es-419",
     pob: "pt-BR", "pt-br": "pt-BR", por: "pt", pt: "pt",
     eng: "en", en: "en", english: "en",
@@ -479,7 +600,7 @@ export default function AddonStageDisplay({
     heb: "he", he: "he", ind: "id", id: "id", tha: "th", vie: "vi", per: "fa", fa: "fa",
   };
 
-  const formatLanguageName = (code, isAudio = false) => {
+  const formatLanguageName = (code: string | undefined, isAudio = false): string => {
     if (!code) return isAudio ? t("stage.primary") : t("stage.unknown");
     const c = String(code).toLowerCase().trim();
     const bcp47 = ISO_639_TO_BCP47[c] || (c.length <= 3 ? c : null);
@@ -496,7 +617,7 @@ export default function AddonStageDisplay({
     return code.length <= 4 ? code.toUpperCase() : code;
   };
 
-  const resolveSubtitlesList = useCallback(async (rawSubs) => {
+  const resolveSubtitlesList = useCallback(async (rawSubs: StageSubtitleItem[]) => {
     subtitleBlobsRef.current.forEach((u) => {
       try { URL.revokeObjectURL(u); } catch (_) {}
     });
@@ -511,8 +632,9 @@ export default function AddonStageDisplay({
     const prepared = await Promise.all(
       organized.map(async (sub) => {
         try {
-          if (sub.url && !sub.url.endsWith(".vtt") && !sub.url.startsWith("blob:")) {
-            const res = await fetch(sub.url);
+          const subUrl = typeof sub.url === "string" ? sub.url : "";
+          if (subUrl && !subUrl.endsWith(".vtt") && !subUrl.startsWith("blob:")) {
+            const res = await fetch(subUrl);
             if (res.ok) {
               const raw = await res.text();
               const vtt = raw.startsWith("WEBVTT")
@@ -530,7 +652,7 @@ export default function AddonStageDisplay({
         return sub;
       })
     );
-    setMediaSubtitles(prepared);
+    setMediaSubtitles(prepared as StageSubtitleItem[]);
   }, [currentLang]);
 
   // Real progress + monotonic interpolation from 0% to 100% for video loading
@@ -587,7 +709,7 @@ export default function AddonStageDisplay({
     };
   }, [mediaLoading]);
 
-  const loadMediaStream = useCallback((targetUrl) => {
+  const loadMediaStream = useCallback((targetUrl: string) => {
     const video = videoRef.current;
     if (!video || !targetUrl) return;
 
@@ -623,7 +745,7 @@ export default function AddonStageDisplay({
               lowLatencyMode: false,
               backBufferLength: 60,
             });
-            hlsRef.current = hls;
+            hlsRef.current = hls as unknown as HlsLike;
             hls.loadSource(targetUrl);
             hls.attachMedia(videoRef.current);
             hls.on(Hls.Events.MANIFEST_PARSED, () => {
@@ -698,9 +820,9 @@ export default function AddonStageDisplay({
       (async () => {
         let targetUrl = activeGame.streamUrl || activeUrl;
         const combinedTrackers = extractTrackersFromUrlOrList(
-          activeGame.trackers,
-          activeGame.sources,
-          stageData?.trackers,
+          activeGame.trackers as never,
+          activeGame.sources as never,
+          stageData?.trackers as never,
           watchPartySessionRef.current?.trackers,
           activeGame.streamUrl,
           stageData?.streamUrl,
@@ -709,11 +831,11 @@ export default function AddonStageDisplay({
         );
         if (activeGame.infoHash && window.electronAPI?.getTorrentStreamUrl) {
           try {
-            targetUrl = await window.electronAPI.getTorrentStreamUrl({
+            targetUrl = (await window.electronAPI.getTorrentStreamUrl({
               infoHash: activeGame.infoHash,
               fileIdx: activeGame.fileIdx ?? 0,
               trackers: combinedTrackers,
-            });
+            })) as string | null;
           } catch (_) {}
         }
         if (!cancelled && targetUrl) {
@@ -781,7 +903,7 @@ export default function AddonStageDisplay({
   }, [isCurrentMedia, activeGame?.streamUrl, activeGame?.infoHash, activeGame?.fileIdx, activeUrl, loadMediaStream]);
 
   // Dynamic audio track changer (supports native tracks, HLS and ffmpeg torrent stream transcode queries)
-  const applyAudioTrackChange = useCallback((trackId) => {
+  const applyAudioTrackChange = useCallback((trackId: number) => {
     setCurrentAudioTrack(trackId);
     currentAudioTrackRef.current = trackId;
     const video = videoRef.current;
@@ -820,7 +942,7 @@ export default function AddonStageDisplay({
   }, [isCinemaWatchParty, watchPartySession?.isPlaying]);
 
   // Reusable agnostic video seek helper (distinguishes HTTP 206 native Range seek vs FFmpeg transcoded stream seek)
-  const applyVideoSeek = useCallback((targetTime) => {
+  const applyVideoSeek = useCallback((targetTime: number) => {
     const video = videoRef.current;
     if (!video || typeof targetTime !== "number" || isNaN(targetTime)) return;
     const safeTime = Math.max(0, targetTime);
@@ -887,8 +1009,8 @@ export default function AddonStageDisplay({
   // 1. Host processes incoming commands (PLAY, PAUSE, SEEK, AUDIO, SUBTITLE) triggered by channel peers
   useEffect(() => {
     if (!isCinemaWatchParty || !isSyncHost) return;
-    const handleHostCommand = (e) => {
-      const cmd = e.detail;
+    const handleHostCommand = (e: Event) => {
+      const cmd = (e as CustomEvent<{ type?: string; time?: number; trackId?: number; subtitleId?: string } | undefined>).detail;
       const video = videoRef.current;
       if (!cmd || !video) return;
 
@@ -1016,9 +1138,9 @@ export default function AddonStageDisplay({
 
     const combinedTrackers = extractTrackersFromUrlOrList(
       candidateUrl,
-      activeGame?.trackers,
-      activeGame?.sources,
-      stageData?.trackers,
+      activeGame?.trackers as never,
+      activeGame?.sources as never,
+      stageData?.trackers as never,
       watchPartySession?.trackers,
       activeGame?.streamUrl,
       stageData?.streamUrl,
@@ -1035,7 +1157,7 @@ export default function AddonStageDisplay({
     const metaUrl = `http://127.0.0.1:${port}/torrent/${infoHash}/${fileIdx}/meta${trackerQs ? `?${trackerQs}` : ""}`;
     let attempts = 0;
     let active = true;
-    let retryTimer = null;
+    let retryTimer: ReturnType<typeof setTimeout> | null = null;
 
     const fetchMeta = () => {
       if (!active) return;
@@ -1140,7 +1262,7 @@ export default function AddonStageDisplay({
 
   useEffect(() => {
     if (!isFullscreen) return;
-    const handleKeyDown = (e) => {
+    const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         e.preventDefault();
         onToggleFullscreen?.();
@@ -1157,7 +1279,7 @@ export default function AddonStageDisplay({
     if (!video?.textTracks) return;
 
     const tracks = video.textTracks;
-    let cleanup = null;
+    let cleanup: (() => void) | null = null;
 
     for (let i = 0; i < tracks.length; i++) {
       const track = tracks[i];
@@ -1168,17 +1290,17 @@ export default function AddonStageDisplay({
         track.mode = "hidden";
         const handleCueChange = () => {
           const offset = streamTimeOffsetRef.current || 0;
-          let cues = [];
+          let cues: VTTCue[] = [];
           if (offset > 0 && track.cues && track.cues.length > 0) {
             const effectiveTime = (video.currentTime || 0) + offset;
             for (let cIdx = 0; cIdx < track.cues.length; cIdx++) {
-              const cue = track.cues[cIdx];
+              const cue = track.cues[cIdx] as VTTCue;
               if (cue.startTime <= effectiveTime && cue.endTime >= effectiveTime) {
                 cues.push(cue);
               }
             }
           } else if (track.activeCues && track.activeCues.length > 0) {
-            cues = Array.from(track.activeCues);
+            cues = Array.from(track.activeCues) as VTTCue[];
           }
 
           if (cues.length > 0) {
@@ -1208,14 +1330,14 @@ export default function AddonStageDisplay({
   }, [currentSubtitle, mediaSubtitles]);
 
   // Agnostic state for native confirmation dialogs (used by stage and addons)
-  const [addonConfirmDialog, setAddonConfirmDialog] = useState(null);
+  const [addonConfirmDialog, setAddonConfirmDialog] = useState<AddonConfirmDialogState | null>(null);
   const [isClearingStorage, setIsClearingStorage] = useState(false);
 
   const handleConfirmClearStorage = async () => {
     setIsClearingStorage(true);
     try {
       if (window.electronAPI?.clearStageStorage) {
-        const res = await window.electronAPI.clearStageStorage();
+        const res = (await (window.electronAPI.clearStageStorage as (origins?: string[]) => Promise<{ success?: boolean }>)()) || null;
         console.log("[AddonStage] Datos de juegos eliminados con éxito:", res);
         iframeRef.current?.contentWindow?.postMessage(
           { type: "ONICORD_CLEAR_STAGE_STORAGE_SUCCESS", success: res?.success !== false },
@@ -1289,7 +1411,7 @@ export default function AddonStageDisplay({
       (stageData?.type === "movie" && (stageData?.url || stageData?.streamUrl))
     );
 
-    if (isDirectMedia) {
+    if (isDirectMedia && stageData) {
       const initialDur = typeof stageData.duration === "number" && stageData.duration > 0 ? stageData.duration : 0;
       knownTotalDurationRef.current = initialDur;
       setMediaDuration(initialDur);
@@ -1317,7 +1439,7 @@ export default function AddonStageDisplay({
         isSyncHost: isHostFlag,
       };
       setActiveGame(gameObj);
-      setActiveUrl(stageData.streamUrl || stageData.url);
+      setActiveUrl(stageData.streamUrl || stageData.url || null);
       setActiveHtml(null);
 
       if (Array.isArray(stageData.subtitles) && stageData.subtitles.length > 0) {
@@ -1361,8 +1483,8 @@ export default function AddonStageDisplay({
   });
   const currentPos = useRef(position);
   const isDragging = useRef(false);
-  const stageContainerRef = useRef(null);
-  const rafId = useRef(null);
+  const stageContainerRef = useRef<HTMLDivElement>(null);
+  const rafId = useRef<number | null>(null);
   const lastPointerPos = useRef({ x: 0, y: 0 });
   const hasMoved = useRef(false);
 
@@ -1376,7 +1498,7 @@ export default function AddonStageDisplay({
 
   // Listen for messages emitted from internal stage widgets
   useEffect(() => {
-    const handleWindowMessage = (e) => {
+    const handleWindowMessage = (e: MessageEvent) => {
       // 1. Validate sender: only accept messages originating from our own iframe
       if (!iframeRef.current || e.source !== iframeRef.current.contentWindow) return;
       if (!e.data || typeof e.data !== "object") return;
@@ -1411,7 +1533,7 @@ export default function AddonStageDisplay({
             }
           }
 
-          const isGeneric = (n) => !n || n === "Jugador" || n === "PLAYER";
+          const isGeneric = (n: unknown) => !n || n === "Jugador" || n === "PLAYER";
           const userNick = (!isGeneric(game.userNick) ? game.userNick : null)
             || (!isGeneric(game.authorName) ? game.authorName : null)
             || (!isGeneric(stageData?.userNick) ? stageData?.userNick : null)
@@ -1539,9 +1661,10 @@ export default function AddonStageDisplay({
       } else if (e.data.type === "ONICORD_CLEAR_STAGE_STORAGE") {
         const origins = Array.isArray(e.data.origins) ? e.data.origins : undefined;
         if (window.electronAPI?.clearStageStorage) {
-          window.electronAPI.clearStageStorage(origins).then((res) => {
+          window.electronAPI.clearStageStorage(origins).then((res: unknown) => {
+            const r = res as { success?: boolean } | null | undefined;
             iframeRef.current?.contentWindow?.postMessage(
-              { type: "ONICORD_CLEAR_STAGE_STORAGE_SUCCESS", success: Boolean(res?.success) },
+              { type: "ONICORD_CLEAR_STAGE_STORAGE_SUCCESS", success: Boolean(r?.success) },
               "*"
             );
           });
@@ -1586,7 +1709,7 @@ export default function AddonStageDisplay({
     try {
       const doc = iframeRef.current?.contentDocument;
       if (doc) {
-        const mediaEls = doc.querySelectorAll("audio, video");
+        const mediaEls = doc.querySelectorAll<HTMLMediaElement>("audio, video");
         mediaEls.forEach((el) => {
           el.volume = isMuted ? 0 : effectiveVolume / 100;
           el.muted = isMuted;
@@ -1602,7 +1725,7 @@ export default function AddonStageDisplay({
       return;
     }
 
-    let animId = null;
+    let animId: number | null = null;
     let isLoopRunning = false;
 
     const checkAndSyncGamepads = () => {
@@ -1753,7 +1876,7 @@ export default function AddonStageDisplay({
       setPosition({ x: nextX, y: nextY });
     };
     handleResize();
-    const handleGlobalPointerUp = (e) => {
+    const handleGlobalPointerUp = (e: PointerEvent) => {
       if (isDragging.current) {
         handlePointerUp(e);
       }
@@ -1804,8 +1927,8 @@ export default function AddonStageDisplay({
     };
   }, [isFullscreen]);
 
-  const handlePointerDown = (e) => {
-    if (e.target.closest("button") || e.target.closest("input")) return;
+  const handlePointerDown = (e: ReactPointerEvent<HTMLElement>) => {
+    if ((e.target as Element).closest("button") || (e.target as Element).closest("input")) return;
     isDragging.current = true;
     hasMoved.current = false;
     lastPointerPos.current = { x: e.clientX, y: e.clientY };
@@ -1822,7 +1945,7 @@ export default function AddonStageDisplay({
     }
   };
 
-  const handlePointerMove = (e) => {
+  const handlePointerMove = (e: ReactPointerEvent<HTMLElement>) => {
     if (!isDragging.current) return;
     const deltaX = e.clientX - lastPointerPos.current.x;
     const deltaY = e.clientY - lastPointerPos.current.y;
@@ -1852,7 +1975,7 @@ export default function AddonStageDisplay({
     }
   };
 
-  const handlePointerUp = (e) => {
+  const handlePointerUp = (e: ReactPointerEvent<HTMLElement> | PointerEvent) => {
     if (!isDragging.current) return;
     isDragging.current = false;
 
@@ -1889,7 +2012,7 @@ export default function AddonStageDisplay({
 
   // Dynamic classes for persistent root container (iframe is NEVER unmounted)
   let containerClasses = "";
-  let containerStyles = {};
+  let containerStyles: CSSProperties = {};
 
   if (isMini) {
     containerClasses =
@@ -2045,16 +2168,17 @@ export default function AddonStageDisplay({
                 }
               }}
               onTimeUpdate={(e) => {
-                const rawCt = e.target.currentTime;
-                if (streamTimeOffsetRef.current > 0 && rawCt === 0 && e.target.readyState < 2) {
+                const v = e.currentTarget;
+                const rawCt = v.currentTime;
+                if (streamTimeOffsetRef.current > 0 && rawCt === 0 && v.readyState < 2) {
                   return;
                 }
                 const ct = rawCt + streamTimeOffsetRef.current;
                 const dur =
-                  streamTimeOffsetRef.current === 0 && e.target.duration && Number.isFinite(e.target.duration) && e.target.duration > 0
-                    ? e.target.duration
+                  streamTimeOffsetRef.current === 0 && v.duration && Number.isFinite(v.duration) && v.duration > 0
+                    ? v.duration
                     : (knownTotalDurationRef.current || activeGame?.duration || 0);
-                if (rawCt > 0 && !e.target.paused) finishMediaLoading();
+                if (rawCt > 0 && !v.paused) finishMediaLoading();
                 setMediaPlaybackTime(ct);
                 if (isCinemaWatchParty && isSyncHost && updateHostPlaybackTime) {
                   updateHostPlaybackTime(ct);
@@ -2064,7 +2188,7 @@ export default function AddonStageDisplay({
                     setMediaDuration(dur);
                   }
                 }
-                setMediaPlaying(!e.target.paused);
+                setMediaPlaying(!v.paused);
                 if (Math.abs(ct - lastSavedContinueTimeRef.current) >= 4) {
                   lastSavedContinueTimeRef.current = ct;
                   saveContinueWatching(ct, dur);
@@ -2152,12 +2276,12 @@ export default function AddonStageDisplay({
             )}
 
             {/* Media Loading Overlay with Backdrop & Logo/Title */}
-            {mediaLoading && !mediaError && (
+            {mediaLoading && !mediaError && activeGame && (
               <div className="absolute inset-0 z-30 flex flex-col items-center justify-center overflow-hidden bg-black select-none pointer-events-auto">
                 {/* Cinematic blurred backdrop */}
                 {(activeGame.banner || activeGame.cover) && (
                   <img
-                    src={activeGame.banner || activeGame.cover}
+                    src={activeGame.banner || activeGame.cover || undefined}
                     alt=""
                     className="absolute inset-0 w-full h-full object-cover filter blur-3xl brightness-[0.22] scale-110 pointer-events-none transition-opacity duration-700"
                   />
@@ -2531,11 +2655,10 @@ export default function AddonStageDisplay({
                 active={audioTracks.length > 1}
                 isOpen={showAudioMenu}
                 widthClass="w-64"
-                onToggle={(e) => {
-                  e?.stopPropagation();
+                onToggle={(() => {
                   setShowAudioMenu((prev) => !prev);
                   setShowSubtitlesMenu(false);
-                }}
+                })}
                 onClose={() => setShowAudioMenu(false)}
                 items={
                   audioTracks.length > 0
@@ -2552,7 +2675,7 @@ export default function AddonStageDisplay({
                         } else if (track.title) {
                           label = /^audio\b/i.test(track.title) ? track.title : t("voice.audioTrackLang", "Audio {{lang}}", { lang: track.title });
                         } else {
-                          label = track.label || t("voice.audioTrackIndex", "Pista de Audio {{index}}", { index: track.id + 1 });
+                          label = track.label || t("voice.audioTrackIndex", "Pista de Audio {{index}}", { index: String(track.id + 1) });
                         }
                         return {
                           id: track.id,
@@ -2561,7 +2684,7 @@ export default function AddonStageDisplay({
                           onClick: () => {
                             applyAudioTrackChange(track.id);
                             if (isCinemaWatchParty && sendWatchPartyAudioTrack) {
-                              sendWatchPartyAudioTrack(track.id);
+                              sendWatchPartyAudioTrack(String(track.id));
                             }
                             setShowAudioMenu(false);
                           },
@@ -2585,11 +2708,10 @@ export default function AddonStageDisplay({
                 active={currentSubtitle !== "off"}
                 isOpen={showSubtitlesMenu}
                 widthClass="w-64"
-                onToggle={(e) => {
-                  e?.stopPropagation();
+                onToggle={(() => {
                   setShowSubtitlesMenu((prev) => !prev);
                   setShowAudioMenu(false);
-                }}
+                })}
                 onClose={() => setShowSubtitlesMenu(false)}
                 items={[
                   {
@@ -2627,7 +2749,7 @@ export default function AddonStageDisplay({
                           disabled: true,
                           isSelected: false,
                           onClick: () => setShowSubtitlesMenu(false),
-                        },
+                        } as never,
                       ]),
                 ]}
               />
@@ -2653,10 +2775,11 @@ export default function AddonStageDisplay({
                   return;
                 }
 
-                let dynamicUrl = null;
+                let dynamicUrl: string | null = null;
                 if (window.electronAPI?.captureStageShareUrl) {
                   try {
-                    dynamicUrl = await window.electronAPI.captureStageShareUrl(currentContext);
+                    const captured = await window.electronAPI.captureStageShareUrl(currentContext);
+                    dynamicUrl = typeof captured === "string" ? captured : null;
                   } catch (e) {
                     console.debug("[AddonStage] captureStageShareUrl error:", e);
                   }
