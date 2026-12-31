@@ -6,7 +6,49 @@ import MaterialIcon from "../icons/MaterialIcon";
 const POPOVER_FALLBACK_WIDTH = 304;
 const POPOVER_FALLBACK_HEIGHT = 180;
 
-const calculateNetworkCoords = (rect, measuredEl = null) => {
+interface NetworkPeerStats {
+  ping?: number;
+  packetLoss?: number;
+  connectionType?: string;
+  protocol?: string;
+  routeKind?: string;
+  rxKbps?: number;
+  txKbps?: number;
+  jitterMs?: number;
+}
+
+interface NetworkVoiceMember {
+  peerId: string;
+  nickname?: string;
+  isSelf?: boolean;
+  connectionType?: string;
+}
+
+interface VoiceManagerLike {
+  getLivePeerStats?: () => Record<string, NetworkPeerStats>;
+  subscribePeerStats?: (cb: (snapshot: Record<string, NetworkPeerStats>) => void) => () => void;
+  pollPeerStatsNow?: () => void;
+  peers?: Map<string, { _pc?: { connectionState?: string } }>;
+}
+
+export interface NetworkPopoverProps {
+  rect?: DOMRect | { left: number; top: number; bottom: number; width: number; height: number } | null;
+  networkTopology?: "mesh" | "sfu" | string;
+  sfuHostId?: string | null;
+  localPeerId?: string | null;
+  voiceMembers?: NetworkVoiceMember[];
+  managerRef?: React.RefObject<VoiceManagerLike | null> | null;
+  alwaysRelay?: boolean;
+  interactive?: boolean;
+  onClose?: (() => void) | null;
+  onReconnectVoice?: (() => void) | null;
+  onOpenAudioSettings?: (() => void) | null;
+}
+
+const calculateNetworkCoords = (
+  rect: NetworkPopoverProps["rect"],
+  measuredEl: HTMLElement | null = null
+): { top: number; left: number } => {
   if (!rect) return { top: 0, left: 0 };
 
   const popoverWidth = measuredEl?.offsetWidth || POPOVER_FALLBACK_WIDTH;
@@ -29,7 +71,7 @@ const calculateNetworkCoords = (rect, measuredEl = null) => {
   return { top, left };
 };
 
-function getRouteBadgeMeta(routeKind, isIndirectViaSfu) {
+function getRouteBadgeMeta(routeKind: string | null | undefined, isIndirectViaSfu: boolean): string {
   if (isIndirectViaSfu) {
     return "bg-onicord-accent/15 text-onicord-accent border-onicord-accent/30";
   }
@@ -57,22 +99,23 @@ export default function NetworkPopover({
   onClose = null,
   onReconnectVoice = null,
   onOpenAudioSettings = null,
-}) {
+}: NetworkPopoverProps) {
   const { t } = useTranslation();
-  const popoverRef = useRef(null);
+  const popoverRef = useRef<HTMLDivElement | null>(null);
   const [coords, setCoords] = useState(() => calculateNetworkCoords(rect));
-  const [peerStats, setPeerStats] = useState(
+  const [peerStats, setPeerStats] = useState<Record<string, NetworkPeerStats>>(
     () => managerRef?.current?.getLivePeerStats?.() || {},
   );
 
   // Close pinned interactive popover on outside click or Escape
   useEffect(() => {
     if (!interactive || !onClose) return undefined;
-    const handlePointerDown = (e) => {
-      if (popoverRef.current && popoverRef.current.contains(e.target)) return;
+    const handlePointerDown = (e: PointerEvent) => {
+      const target = e.target as Node | null;
+      if (popoverRef.current && target && popoverRef.current.contains(target)) return;
       onClose();
     };
-    const handleKeyDown = (e) => {
+    const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") onClose();
     };
     const timer = setTimeout(() => {
@@ -192,7 +235,7 @@ export default function NetworkPopover({
           otherMembers.map((m) => {
             const isIndirectViaSfu = isSfuClient && m.peerId !== sfuHostId;
             const stats = isIndirectViaSfu
-              ? peerStats[sfuHostId] || null
+              ? (sfuHostId ? peerStats[sfuHostId] || null : null)
               : peerStats[m.peerId] || null;
 
             const voiceLabel = isIndirectViaSfu
@@ -207,28 +250,30 @@ export default function NetworkPopover({
             const badgeClass = getRouteBadgeMeta(routeKind, isIndirectViaSfu);
 
             const hasPing = typeof stats?.ping === "number";
-            const peerConnState = managerRef?.current?.peers?.get?.(
-              isIndirectViaSfu ? sfuHostId : m.peerId,
-            )?._pc?.connectionState;
+            const peerPing = stats?.ping ?? 0;
+            const targetPeerId = isIndirectViaSfu ? sfuHostId : m.peerId;
+            const peerConnState = targetPeerId
+              ? managerRef?.current?.peers?.get?.(targetPeerId)?._pc?.connectionState
+              : undefined;
             const isPeerConnected = peerConnState === "connected" || Boolean(stats?.connectionType);
             const peerDotClass = !isPeerConnected
               ? "bg-onicord-warning animate-pulse"
-              : (stats?.packetLoss ?? 0) >= 5 || (hasPing && stats.ping >= 180)
+              : (stats?.packetLoss ?? 0) >= 5 || (hasPing && peerPing >= 180)
                 ? "bg-onicord-danger"
-                : (stats?.packetLoss ?? 0) >= 2 || (hasPing && stats.ping >= 80)
+                : (stats?.packetLoss ?? 0) >= 2 || (hasPing && peerPing >= 80)
                   ? "bg-onicord-warning"
                   : "bg-onicord-success";
 
             const pingColor = !hasPing
               ? "text-onicord-muted"
-              : stats.ping < 60 && (stats.packetLoss ?? 0) < 2
+              : peerPing < 60 && (stats?.packetLoss ?? 0) < 2
                 ? "text-onicord-success"
-                : stats.ping < 140 && (stats.packetLoss ?? 0) < 5
+                : peerPing < 140 && (stats?.packetLoss ?? 0) < 5
                   ? "text-onicord-warning"
                   : "text-onicord-danger";
 
             const pingText = hasPing
-              ? `${stats.ping === 0 ? "<1ms" : `${stats.ping}ms`} • ${stats.packetLoss ?? 0}%`
+              ? `${peerPing === 0 ? "<1ms" : `${peerPing}ms`} • ${stats?.packetLoss ?? 0}%`
               : "—";
 
             const hasThroughput =
@@ -260,8 +305,8 @@ export default function NetworkPopover({
                   </span>
                   {hasThroughput && (
                     <span className="font-mono text-2xs text-onicord-muted shrink-0">
-                      ↓{stats.rxKbps ?? 0} ↑{stats.txKbps ?? 0} kbps
-                      {typeof stats.jitterMs === "number" ? ` · ${stats.jitterMs}ms jit` : ""}
+                      ↓{stats?.rxKbps ?? 0} ↑{stats?.txKbps ?? 0} kbps
+                      {typeof stats?.jitterMs === "number" ? ` · ${stats.jitterMs}ms jit` : ""}
                     </span>
                   )}
                 </div>
@@ -283,7 +328,7 @@ export default function NetworkPopover({
           {networkTopology.toUpperCase()}
         </span>
         {shortPeerId && (
-          <span className="truncate" title={localPeerId}>
+          <span className="truncate" title={localPeerId ?? undefined}>
             <span className="text-onicord-accent font-bold">ID:</span> {shortPeerId}
           </span>
         )}

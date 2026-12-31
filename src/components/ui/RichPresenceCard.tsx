@@ -1,6 +1,24 @@
-import { useState, useEffect, useRef } from "react";
-import { useTranslation } from "react-i18next";
+import React, { useState, useEffect, useRef } from "react";
 import MaterialIcon from "../icons/MaterialIcon";
+
+export interface RichPresenceParty {
+  size?: number;
+  max?: number;
+}
+
+export interface RichPresenceCardProps {
+  gameName?: string | null;
+  details?: string | null;
+  startTime?: number | null;
+  cover?: string | null;
+  smallCover?: string | null;
+  type?: "game" | "app" | "music" | "movie" | "cinema" | string;
+  state?: string | null;
+  party?: RichPresenceParty | null;
+  surfaceMode?: "default" | "light" | "dark" | string;
+  onContextMenu?: ((e: React.MouseEvent<HTMLDivElement>) => void) | null;
+  footerSlot?: React.ReactNode;
+}
 
 export default function RichPresenceCard({
   gameName,
@@ -14,13 +32,12 @@ export default function RichPresenceCard({
   surfaceMode = "default",
   onContextMenu = null,
   footerSlot = null,
-}) {
-  const { t } = useTranslation();
+}: RichPresenceCardProps) {
   const [elapsedTime, setElapsedTime] = useState("00:00");
   const [isOverflowing, setIsOverflowing] = useState(false);
 
-  const containerRef = useRef(null);
-  const textRef = useRef(null);
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const textRef = useRef<HTMLParagraphElement | null>(null);
 
   useEffect(() => {
     if (!startTime) return;

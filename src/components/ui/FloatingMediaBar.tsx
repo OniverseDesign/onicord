@@ -7,7 +7,7 @@ import Tooltip from "./Tooltip";
 /**
  * Formats seconds into MM:SS or HH:MM:SS
  */
-export function formatMediaTime(sec) {
+export function formatMediaTime(sec: number | null | undefined): string {
   if (!sec || isNaN(sec) || sec < 0) return "0:00";
   const s = Math.floor(sec);
   const m = Math.floor(s / 60);
@@ -22,6 +22,14 @@ export function formatMediaTime(sec) {
   return `${m}:${padSec}`;
 }
 
+export interface FloatingMediaBarProps extends React.HTMLAttributes<HTMLDivElement> {
+  visible?: boolean;
+  children?: React.ReactNode;
+  className?: string;
+  wrapperClassName?: string;
+  style?: React.CSSProperties;
+}
+
 /**
  * 1. Base Floating Media Bar Wrapper
  */
@@ -32,7 +40,7 @@ export default function FloatingMediaBar({
   wrapperClassName,
   style,
   ...props
-}) {
+}: FloatingMediaBarProps) {
   return (
     <div
       onClick={(e) => e.stopPropagation()}
@@ -57,12 +65,20 @@ export default function FloatingMediaBar({
 /**
  * Helper to render string material icon or custom JSX icon
  */
-function renderIcon(icon, defaultSize = 18) {
+function renderIcon(icon: React.ReactNode, defaultSize = 18): React.ReactNode {
   if (!icon) return null;
   if (typeof icon === "string") {
     return <MaterialIcon name={icon} size={defaultSize} />;
   }
   return icon;
+}
+
+export interface FloatingIconButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
+  icon?: React.ReactNode;
+  title?: string;
+  active?: boolean;
+  primary?: boolean;
+  danger?: boolean;
 }
 
 /**
@@ -79,7 +95,7 @@ FloatingMediaBar.IconButton = function FloatingIconButton({
   className,
   type = "button",
   ...props
-}) {
+}: FloatingIconButtonProps) {
   let stateClasses = "text-onicord-text hover:text-onicord-text";
 
   if (primary) {
@@ -114,6 +130,14 @@ FloatingMediaBar.IconButton = function FloatingIconButton({
   );
 };
 
+export interface FloatingPillButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
+  icon?: React.ReactNode;
+  label?: React.ReactNode;
+  title?: string;
+  variant?: "default" | "success" | "accent" | string;
+  responsiveText?: boolean;
+}
+
 /**
  * 3. Pill Button (Capsule with icon + optional label)
  */
@@ -128,7 +152,7 @@ FloatingMediaBar.PillButton = function FloatingPillButton({
   className,
   type = "button",
   ...props
-}) {
+}: FloatingPillButtonProps) {
   let variantClasses = "";
   if (variant === "success") {
     variantClasses =
@@ -166,6 +190,11 @@ FloatingMediaBar.PillButton = function FloatingPillButton({
   );
 };
 
+export interface FloatingStopButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
+  icon?: React.ReactNode;
+  title?: string;
+}
+
 /**
  * 4. Stop / Terminate Button (Round danger button)
  */
@@ -176,7 +205,7 @@ FloatingMediaBar.StopButton = function FloatingStopButton({
   className,
   type = "button",
   ...props
-}) {
+}: FloatingStopButtonProps) {
   const { t } = useTranslation();
   const resolvedTitle = title ?? t("common.close", "Cerrar");
   const buttonEl = (
@@ -202,13 +231,30 @@ FloatingMediaBar.StopButton = function FloatingStopButton({
 /**
  * 5. Divider
  */
-FloatingMediaBar.Divider = function FloatingDivider({ className }) {
+FloatingMediaBar.Divider = function FloatingDivider({ className }: { className?: string }) {
   return (
     <div
       className={cn("w-px h-4 bg-onicord-tint/5 shrink-0 mx-1 select-none", className)}
     />
   );
 };
+
+export interface FloatingVolumeProps {
+  volume?: number;
+  max?: number;
+  step?: number;
+  isMuted?: boolean;
+  onVolumeChange?: (volume: number) => void;
+  onToggleMute?: () => void;
+  titleMute?: string;
+  titleUnmute?: string;
+  showDividers?: boolean | "left" | "right";
+  customMuteIcon?: React.ReactNode;
+  customUnmuteIcon?: React.ReactNode;
+  className?: string;
+  sliderClassName?: string;
+  sliderStyle?: React.CSSProperties;
+}
 
 /**
  * 6. Audio Volume Control (Mute Toggle + Range Slider)
@@ -228,7 +274,7 @@ FloatingMediaBar.Volume = function FloatingVolume({
   className,
   sliderClassName,
   sliderStyle,
-}) {
+}: FloatingVolumeProps) {
   const isZero = isMuted || Number(volume) === 0;
 
   return (
@@ -274,19 +320,29 @@ FloatingMediaBar.Volume = function FloatingVolume({
   );
 };
 
+export interface FloatingTimelineProps {
+  currentTime?: number;
+  duration?: number;
+  isSeeking?: boolean;
+  onSeekStart?: () => void;
+  onSeekChange?: (time: number) => void;
+  onSeekEnd?: (time: number) => void;
+  format?: (sec: number) => string;
+  className?: string;
+}
+
 /**
  * 7. Timeline Scrubber (Range slider + formatted timestamp)
  */
 FloatingMediaBar.Timeline = function FloatingTimeline({
   currentTime = 0,
   duration = 0,
-  isSeeking = false,
   onSeekStart,
   onSeekChange,
   onSeekEnd,
   format = formatMediaTime,
   className,
-}) {
+}: FloatingTimelineProps) {
   return (
     <div className={cn("flex items-center gap-2 px-1 min-w-[140px] max-w-[260px]", className)}>
       <input
@@ -298,8 +354,8 @@ FloatingMediaBar.Timeline = function FloatingTimeline({
         onMouseDown={onSeekStart}
         onTouchStart={onSeekStart}
         onChange={(e) => onSeekChange && onSeekChange(Number(e.target.value))}
-        onMouseUp={(e) => onSeekEnd && onSeekEnd(Number(e.target.value))}
-        onTouchEnd={(e) => onSeekEnd && onSeekEnd(Number(e.target.value))}
+        onMouseUp={(e) => onSeekEnd && onSeekEnd(Number((e.target as HTMLInputElement).value))}
+        onTouchEnd={(e) => onSeekEnd && onSeekEnd(Number((e.target as HTMLInputElement).value))}
         className="w-20 @[480px]:w-36 h-1.5 bg-onicord-scrim rounded-full appearance-none cursor-pointer accent-onicord-accent hover:h-2 transition-all"
       />
       <span className="text-xs font-mono text-onicord-subtext tabular-nums shrink-0 select-none">
@@ -308,6 +364,32 @@ FloatingMediaBar.Timeline = function FloatingTimeline({
     </div>
   );
 };
+
+export interface FloatingMenuItem {
+  id?: string | number;
+  key?: string | number;
+  value?: string | number;
+  label?: React.ReactNode;
+  title?: React.ReactNode;
+  isSelected?: boolean;
+  active?: boolean;
+  onClick?: () => void;
+}
+
+export interface FloatingMenuProps {
+  icon?: React.ReactNode;
+  title?: string;
+  menuTitle?: React.ReactNode;
+  showTitle?: boolean;
+  active?: boolean;
+  isOpen?: boolean;
+  onToggle?: () => void;
+  onClose?: () => void;
+  items?: FloatingMenuItem[];
+  children?: React.ReactNode;
+  widthClass?: string;
+  className?: string;
+}
 
 /**
  * 8. Popup Menu Button (Dropdown popout for Quality, Subtitles, Audio, etc.)
@@ -325,14 +407,15 @@ FloatingMediaBar.Menu = function FloatingMenu({
   children,
   widthClass = "w-48",
   className,
-}) {
-  const containerRef = useRef(null);
+}: FloatingMenuProps) {
+  const containerRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     if (!isOpen) return;
-    const handleOutsideClick = (e) => {
-      if (containerRef.current && !containerRef.current.contains(e.target)) {
-        onClose && onClose();
+    const handleOutsideClick = (e: MouseEvent) => {
+      const target = e.target as Node | null;
+      if (containerRef.current && target && !containerRef.current.contains(target)) {
+        onClose?.();
       }
     };
     window.addEventListener("click", handleOutsideClick);
@@ -401,7 +484,7 @@ FloatingMediaBar.Menu = function FloatingMenu({
                   key={item.id || item.key || item.value || index}
                   type="button"
                   onClick={() => {
-                    item.onClick && item.onClick();
+                    item.onClick?.();
                   }}
                   className={cn(
                     "w-full flex items-center justify-between px-2.5 py-1.5 rounded-xl transition-colors cursor-pointer text-left",

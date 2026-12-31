@@ -4,6 +4,38 @@ import { cn } from "../../lib/cn";
 import MaterialIcon from "../icons/MaterialIcon";
 import { soundEngine } from "../../lib/soundEngine";
 
+export interface SelectOption {
+  value: string | number;
+  label: React.ReactNode;
+  description?: React.ReactNode;
+  icon?: React.ReactNode;
+  disabled?: boolean;
+}
+
+export interface SelectChangeEvent {
+  target: { value: string | number; name?: string; id: string };
+  currentTarget: { value: string | number; name?: string; id: string };
+  value: string | number;
+}
+
+export interface SelectProps {
+  id?: string;
+  name?: string;
+  value?: string | number | null;
+  onChange?: (event: SelectChangeEvent, option: SelectOption) => void;
+  options?: Array<SelectOption | string | number>;
+  placeholder?: string;
+  disabled?: boolean;
+  size?: "sm" | "md" | "lg";
+  align?: "left" | "right";
+  icon?: React.ReactNode;
+  className?: string;
+  triggerClassName?: string;
+  menuClassName?: string;
+  optionClassName?: string;
+  children?: React.ReactNode;
+}
+
 /**
  * Custom Dropdown Select styled to match Onicord's visual design system.
  * Replaces native HTML <select> elements with:
@@ -28,16 +60,16 @@ export default function Select({
   menuClassName = "",
   optionClassName = "",
   children,
-}) {
+}: SelectProps) {
   const { t } = useTranslation();
   const effectivePlaceholder = placeholder !== undefined ? placeholder : t("common.select", "Seleccionar...");
   const [isOpen, setIsOpen] = useState(false);
-  const containerRef = useRef(null);
+  const containerRef = useRef<HTMLDivElement | null>(null);
   const generatedId = useId();
   const selectId = id || generatedId;
 
   // Extract options when provided as <option> children
-  const parsedOptions = React.useMemo(() => {
+  const parsedOptions = React.useMemo<SelectOption[]>(() => {
     if (options && options.length > 0) {
       return options.map((opt) => {
         if (typeof opt === "string" || typeof opt === "number") {
@@ -49,11 +81,11 @@ export default function Select({
 
     // Fallback: When consumer passes <option> as children
     if (children) {
-      const extracted = [];
+      const extracted: SelectOption[] = [];
       React.Children.forEach(children, (child) => {
-        if (React.isValidElement(child) && child.props) {
+        if (React.isValidElement<{ value?: string | number; children?: React.ReactNode; disabled?: boolean }>(child) && child.props) {
           extracted.push({
-            value: child.props.value ?? child.props.children,
+            value: (child.props.value ?? child.props.children) as string | number,
             label: child.props.children,
             disabled: child.props.disabled,
           });
@@ -74,13 +106,14 @@ export default function Select({
   useEffect(() => {
     if (!isOpen) return;
 
-    const handleOutsideClick = (e) => {
-      if (containerRef.current && !containerRef.current.contains(e.target)) {
+    const handleOutsideClick = (e: PointerEvent) => {
+      const target = e.target as Node | null;
+      if (containerRef.current && target && !containerRef.current.contains(target)) {
         setIsOpen(false);
       }
     };
 
-    const handleKeyDown = (e) => {
+    const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         setIsOpen(false);
       }
@@ -106,7 +139,7 @@ export default function Select({
     });
   }, [disabled]);
 
-  const handleSelect = (option) => {
+  const handleSelect = (option: SelectOption) => {
     if (option.disabled) return;
     setIsOpen(false);
 

@@ -1,9 +1,78 @@
-import { buildSmartConnectorPath, buildSmartConnectorGeometry } from "./connectorRouting";
+import { buildSmartConnectorGeometry, type ConnectorElement, type BoardObstacleElement } from "./connectorRouting";
 import { getMediaUrl } from "../../lib/media";
-import { resolveWbTextSize } from "./whiteboardConstants";
-import { parseRichTextToStyledLines } from "./whiteboardRichText";
+import { resolveWbTextSize, type WbPoint } from "./whiteboardConstants";
+import { parseRichTextToStyledLines, type RichTextElementLike, type StyledTextRun } from "./whiteboardRichText";
 
-function drawRichTextCanvas(ctx, el, box, fallbackSizeId, defaultAlign, defaultWeight) {
+interface ExportStrokePoint {
+  x: number;
+  y: number;
+  rx?: number;
+  ry?: number;
+}
+
+export interface ExportWhiteboardElement extends RichTextElementLike {
+  id: string;
+  deleted?: boolean;
+  x?: number;
+  y?: number;
+  w?: number;
+  h?: number;
+  x1?: number;
+  y1?: number;
+  x2?: number;
+  y2?: number;
+  fromId?: string;
+  toId?: string;
+  fromSide?: string;
+  toSide?: string;
+  rotation?: number;
+  zIndex?: number;
+  points?: ExportStrokePoint[];
+  thumbnail?: string;
+  fileId?: string;
+  roomCode?: string;
+  stickerId?: string;
+  authorName?: string;
+  cells?: unknown[][];
+  style?: {
+    fontWeight?: number;
+    fontStyle?: string;
+    textDecoration?: string;
+    textAlign?: string;
+    fill?: string;
+    stroke?: string;
+    strokeWidth?: number;
+    strokeStyle?: string;
+    shapeKind?: string;
+    borderRadius?: number;
+    color?: string;
+    isHighlighter?: boolean;
+    connectorKind?: string;
+    [key: string]: unknown;
+  };
+}
+
+interface RichTextBox {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  vAlign?: "top" | "middle";
+  clip?: boolean;
+}
+
+interface MeasuredToken extends StyledTextRun {
+  width?: number;
+}
+
+function drawRichTextCanvas(
+  ctx: CanvasRenderingContext2D,
+  el: ExportWhiteboardElement,
+  box: RichTextBox,
+  fallbackSizeId: string,
+  defaultAlign: string,
+  defaultWeight: number
+): void {
   const styledLines = parseRichTextToStyledLines(el);
   if (!styledLines || styledLines.length === 0) return;
 
@@ -13,7 +82,7 @@ function drawRichTextCanvas(ctx, el, box, fallbackSizeId, defaultAlign, defaultW
   const baseWeight = el.style?.fontWeight ?? defaultWeight;
   const align = el.style?.textAlign || defaultAlign;
 
-  const setFont = (run) => {
+  const setFont = (run: StyledTextRun) => {
     const weight = run.fontWeight ?? (run.bold ? 700 : baseWeight);
     const style = run.italic ? "italic" : "normal";
     const fs = run.fontSize || defaultFontSize;
@@ -21,10 +90,10 @@ function drawRichTextCanvas(ctx, el, box, fallbackSizeId, defaultAlign, defaultW
   };
 
   // Word-wrap each rich paragraph into visual lines of runs
-  const wrappedLines = [];
+  const wrappedLines: MeasuredToken[][] = [];
   for (const para of styledLines) {
     const prefix = para.isBullet ? "• " : "";
-    const tokens = [];
+    const tokens: MeasuredToken[] = [];
     if (prefix) {
       tokens.push({ text: prefix, bold: false, italic: false, strike: false, fontSize: null, lineHeight: null, fontWeight: null });
     }
@@ -39,7 +108,7 @@ function drawRichTextCanvas(ctx, el, box, fallbackSizeId, defaultAlign, defaultW
       continue;
     }
 
-    let currentLine = [];
+    let currentLine: MeasuredToken[] = [];
     let currentWidth = 0;
     for (const tok of tokens) {
       setFont(tok);
@@ -56,7 +125,7 @@ function drawRichTextCanvas(ctx, el, box, fallbackSizeId, defaultAlign, defaultW
     wrappedLines.push(currentLine);
   }
 
-  const getLineHeight = (lineRuns) =>
+  const getLineHeight = (lineRuns: MeasuredToken[]) =>
     lineRuns.reduce((maxLh, r) => Math.max(maxLh, r.lineHeight || defaultLineHeight), defaultLineHeight);
 
   const totalH = wrappedLines.reduce((sum, lr) => sum + getLineHeight(lr), 0);
@@ -94,7 +163,7 @@ function drawRichTextCanvas(ctx, el, box, fallbackSizeId, defaultAlign, defaultW
   }
 }
 
-function drawRoundedPolygon(ctx, pts, radius) {
+function drawRoundedPolygon(ctx: CanvasRenderingContext2D, pts: WbPoint[], radius: number): void {
   if (pts.length < 3) return;
   ctx.beginPath();
   if (!radius || radius <= 0.5) {
@@ -128,8 +197,8 @@ function drawRoundedPolygon(ctx, pts, radius) {
   ctx.closePath();
 }
 
-async function resolveImageBitmap(el) {
-  let url = el.thumbnail || null;
+async function resolveImageBitmap(el: ExportWhiteboardElement): Promise<HTMLImageElement | null> {
+  let url: string | null = el.thumbnail || null;
   try {
     if (el.type === "image" && el.fileId && el.roomCode && window.electronAPI) {
       let localPath = await window.electronAPI.fetchUploadedLocalPath?.(el.roomCode, el.fileId);
@@ -139,22 +208,27 @@ async function resolveImageBitmap(el) {
       if (localPath) url = getMediaUrl(localPath);
     } else if (el.type === "sticker" && el.stickerId && window.electronAPI?.getStickerPath) {
       const cached = await window.electronAPI.getStickerPath(el.stickerId);
-      if (cached) url = getMediaUrl(cached);
+      if (typeof cached === "string" && cached) url = getMediaUrl(cached);
     }
   } catch {
     // fallback
   }
   if (!url) return null;
+  const resolvedUrl = url;
   return new Promise((resolve) => {
     const img = new Image();
     img.crossOrigin = "anonymous";
     img.onload = () => resolve(img);
     img.onerror = () => resolve(null);
-    img.src = url;
+    img.src = resolvedUrl;
   });
 }
 
-function getBounds(elements, getAnchorPos, allElementsMap) {
+function getBounds(
+  elements: ExportWhiteboardElement[],
+  getAnchorPos: (el: ExportWhiteboardElement, side: string) => WbPoint,
+  allElementsMap: Map<string, ExportWhiteboardElement>
+) {
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
   for (const el of elements) {
     if (!el || el.deleted) continue;
@@ -191,12 +265,19 @@ function getBounds(elements, getAnchorPos, allElementsMap) {
   };
 }
 
+export interface ExportElementsToPngParams {
+  elements: ExportWhiteboardElement[];
+  allElementsMap: Map<string, ExportWhiteboardElement>;
+  getAnchorPos: (el: ExportWhiteboardElement, side: string) => WbPoint;
+  filename?: string;
+}
+
 export async function exportElementsToPng({
   elements,
   allElementsMap,
   getAnchorPos,
   filename = "pizarra",
-}) {
+}: ExportElementsToPngParams): Promise<void> {
   if (!elements || elements.length === 0) return;
 
   const bounds = getBounds(elements, getAnchorPos, allElementsMap);
@@ -229,7 +310,7 @@ export async function exportElementsToPng({
   }
 
   // Preload bitmaps for images & stickers
-  const bitmaps = new Map();
+  const bitmaps = new Map<string, HTMLImageElement>();
   await Promise.all(
     elements
       .filter((el) => el.type === "image" || el.type === "sticker")
@@ -445,8 +526,11 @@ export async function exportElementsToPng({
     const toEl = c.toId ? allElementsMap.get(c.toId) : null;
     const p1 = fromEl && !fromEl.deleted && c.fromSide ? getAnchorPos(fromEl, c.fromSide) : { x: c.x1 || 0, y: c.y1 || 0 };
     const p2 = toEl && !toEl.deleted && c.toSide ? getAnchorPos(toEl, c.toSide) : { x: c.x2 || 0, y: c.y2 || 0 };
-    const resolved = { ...c, x1: p1.x, y1: p1.y, x2: p2.x, y2: p2.y };
-    const { d: pathStr, labelPos } = buildSmartConnectorGeometry(resolved, allElementsMap);
+    const resolved: ConnectorElement = { ...c, x1: p1.x, y1: p1.y, x2: p2.x, y2: p2.y };
+    const { d: pathStr, labelPos } = buildSmartConnectorGeometry(
+      resolved,
+      allElementsMap as unknown as Map<string, BoardObstacleElement>
+    );
     const p2d = new Path2D(pathStr);
     ctx.save();
     ctx.strokeStyle = c.style?.stroke || "#A1A1AA";

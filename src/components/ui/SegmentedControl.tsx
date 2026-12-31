@@ -3,7 +3,7 @@ import { cn } from "../../lib/cn";
 import MaterialIcon from "../icons/MaterialIcon";
 import { soundEngine } from "../../lib/soundEngine";
 
-const GRID_COLS_CLASS = {
+const GRID_COLS_CLASS: Record<number, string> = {
   1: "grid-cols-1",
   2: "grid-cols-2",
   3: "grid-cols-3",
@@ -12,10 +12,36 @@ const GRID_COLS_CLASS = {
   6: "grid-cols-6",
 };
 
+export interface SegmentedOption<T = string | number> {
+  id?: T;
+  value?: T;
+  label?: React.ReactNode;
+  icon?: React.ReactNode;
+  iconSize?: number;
+  badge?: React.ReactNode;
+  ariaLabel?: string;
+  title?: string;
+  disabled?: boolean;
+}
+
+export interface SegmentedControlProps<T = string | number> {
+  options?: SegmentedOption<T>[];
+  value?: T;
+  onChange?: (value: T | undefined, option: SegmentedOption<T>) => void;
+  fullWidth?: boolean;
+  size?: "xs" | "sm" | "md" | string;
+  role?: "radiogroup" | "tablist" | string;
+  disabled?: boolean;
+  playSound?: boolean;
+  ariaLabel?: string;
+  className?: string;
+  itemClassName?: string;
+}
+
 /**
  * Reusable segmented control primitive styled with `.onicord-segmented*` tokens.
  */
-export default function SegmentedControl({
+export default function SegmentedControl<T = string | number>({
   options = [],
   value,
   onChange,
@@ -27,7 +53,7 @@ export default function SegmentedControl({
   ariaLabel,
   className = "",
   itemClassName = "",
-}) {
+}: SegmentedControlProps<T>) {
   const isTablist = role === "tablist";
   const itemRole = isTablist ? "tab" : "radio";
 
@@ -36,7 +62,7 @@ export default function SegmentedControl({
       ? { gridTemplateColumns: `repeat(${options.length}, minmax(0, 1fr))` }
       : undefined;
 
-  const getSizeClass = (hasLabel) => {
+  const getSizeClass = (hasLabel: boolean) => {
     if (!hasLabel) {
       if (size === "xs") return "h-6 w-6 p-0";
       if (size === "sm") return "h-[30px] w-8 p-0";
@@ -47,7 +73,7 @@ export default function SegmentedControl({
     return fullWidth ? "py-2 px-2" : "py-2 px-3";
   };
 
-  const getIconSize = (opt, hasLabel) => {
+  const getIconSize = (opt: SegmentedOption<T>, hasLabel: boolean) => {
     if (opt.iconSize !== undefined) return opt.iconSize;
     if (hasLabel || size === "xs") return 14;
     return 16;

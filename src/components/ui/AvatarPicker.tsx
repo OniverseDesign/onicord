@@ -6,7 +6,14 @@ import { cn } from "../../lib/cn";
 
 const MAX_IMAGE_SIZE = 8 * 1024 * 1024;
 
-const SIZE_PRESETS = {
+const SIZE_PRESETS: Record<string, {
+  circle: string;
+  text: string;
+  fallbackIcon: number;
+  cameraIcon: number;
+  removeBtn: string;
+  removeIcon: number;
+}> = {
   sm: {
     circle: "w-8 h-8",
     text: "text-xs font-bold",
@@ -41,7 +48,28 @@ const SIZE_PRESETS = {
   },
 };
 
-const AvatarPicker = React.forwardRef(function AvatarPicker(
+export interface AvatarPickerProps {
+  src?: string | null;
+  onChange?: (dataUrl: string | ArrayBuffer | null) => void;
+  onError?: (error: string | null) => void;
+  onClick?: () => void;
+  onRemove?: () => void;
+  initial?: string;
+  fallbackIcon?: string;
+  size?: "sm" | "md" | "lg" | "xl" | string;
+  readOnly?: boolean;
+  disabled?: boolean;
+  removeOnHoverOnly?: boolean;
+  title?: string;
+  removeTitle?: string;
+  className?: string;
+  circleClassName?: string;
+  emptyClassName?: string;
+  circleStyle?: React.CSSProperties;
+  children?: React.ReactNode;
+}
+
+const AvatarPicker = React.forwardRef<HTMLInputElement, AvatarPickerProps>(function AvatarPicker(
   {
     src = null,
     onChange,
@@ -65,10 +93,10 @@ const AvatarPicker = React.forwardRef(function AvatarPicker(
   ref,
 ) {
   const { t } = useTranslation();
-  const internalInputRef = useRef(null);
+  const internalInputRef = useRef<HTMLInputElement | null>(null);
 
   const setInputRef = useCallback(
-    (node) => {
+    (node: HTMLInputElement | null) => {
       internalInputRef.current = node;
       if (typeof ref === "function") {
         ref(node);
@@ -105,7 +133,7 @@ const AvatarPicker = React.forwardRef(function AvatarPicker(
     }
   };
 
-  const handleCircleKeyDown = (e) => {
+  const handleCircleKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
     if (!isInteractive) return;
     if (e.key === "Enter" || e.key === " ") {
       e.preventDefault();
@@ -113,7 +141,7 @@ const AvatarPicker = React.forwardRef(function AvatarPicker(
     }
   };
 
-  const handleFileChange = (e) => {
+  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = "";
     if (!file || !isInteractive) return;
@@ -143,7 +171,7 @@ const AvatarPicker = React.forwardRef(function AvatarPicker(
     reader.readAsDataURL(file);
   };
 
-  const handleRemoveClick = (e) => {
+  const handleRemoveClick = (e: React.MouseEvent<HTMLButtonElement>) => {
     e.stopPropagation();
     if (!canRemove) return;
     if (onRemove) {

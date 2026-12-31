@@ -2,9 +2,15 @@ import { useState, useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import MaterialIcon from "../icons/MaterialIcon";
 
-export default function PluginBannerNotice({ serverPlugins = [] }) {
+export type ServerPluginRef = string | { id?: string; [key: string]: unknown };
+
+export interface PluginBannerNoticeProps {
+  serverPlugins?: ServerPluginRef[];
+}
+
+export default function PluginBannerNotice({ serverPlugins = [] }: PluginBannerNoticeProps) {
   const { t } = useTranslation();
-  const [missingPlugins, setMissingPlugins] = useState([]);
+  const [missingPlugins, setMissingPlugins] = useState<ServerPluginRef[]>([]);
   const [dismissed, setDismissed] = useState(false);
   const [installing, setInstalling] = useState(false);
 
@@ -12,9 +18,13 @@ export default function PluginBannerNotice({ serverPlugins = [] }) {
     if (!serverPlugins || serverPlugins.length === 0 || dismissed) return;
 
     if (window.electronAPI?.listPlugins) {
-      window.electronAPI.listPlugins().then((localPlugins) => {
-        const localIds = new Set((localPlugins || []).map((p) => p.id));
-        const missing = serverPlugins.filter((sp) => !localIds.has(sp.id || sp));
+      window.electronAPI.listPlugins().then((rawLocal) => {
+        const localPlugins = (Array.isArray(rawLocal) ? rawLocal : []) as Array<{ id?: string }>;
+        const localIds = new Set(localPlugins.map((p) => p.id));
+        const missing = serverPlugins.filter((sp) => {
+          const spId = typeof sp === "string" ? sp : sp?.id;
+          return !localIds.has(spId);
+        });
         setMissingPlugins(missing);
       });
     }
@@ -55,9 +65,13 @@ export default function PluginBannerNotice({ serverPlugins = [] }) {
     // 3. Reload local plugin registry after installation
     try {
       if (window.electronAPI?.listPlugins) {
-        const localPlugins = await window.electronAPI.listPlugins();
-        const localIds = new Set((localPlugins || []).map((p) => p.id));
-        const missing = serverPlugins.filter((sp) => !localIds.has(sp.id || sp));
+        const rawLocal = await window.electronAPI.listPlugins();
+        const localPlugins = (Array.isArray(rawLocal) ? rawLocal : []) as Array<{ id?: string }>;
+        const localIds = new Set(localPlugins.map((p) => p.id));
+        const missing = serverPlugins.filter((sp) => {
+          const spId = typeof sp === "string" ? sp : sp?.id;
+          return !localIds.has(spId);
+        });
         setMissingPlugins(missing);
       }
     } catch (reloadErr) {

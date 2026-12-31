@@ -3,7 +3,7 @@ import { recordAppSession, triggerSupportToast } from "../lib/supportPrompt";
 
 const INITIAL_DELAY_MS = 25000;
 
-export function useSupportPrompt() {
+export function useSupportPrompt(): void {
   const recordedRef = useRef(false);
   const triggeredRef = useRef(false);
 
