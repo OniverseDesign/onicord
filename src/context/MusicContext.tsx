@@ -6,6 +6,10 @@ import React, {
   useEffect,
   useCallback,
   useMemo,
+  type Dispatch,
+  type ReactNode,
+  type RefObject,
+  type SetStateAction,
 } from "react";
 import { useTranslation } from "react-i18next";
 import { useVoiceChannelInfo } from "./VoiceContext";
@@ -15,9 +19,123 @@ import { notificationManager } from "../lib/notificationManager";
 import { soundEngine } from "../lib/soundEngine";
 import { useMusicPlaybackStore } from "../stores/useMusicPlaybackStore";
 
-const MusicContext = createContext(null);
+export interface MusicTrack {
+  id?: string;
+  trackId?: string;
+  title?: string;
+  author?: string;
+  duration?: string;
+  durationSeconds?: number;
+  thumbnail?: string;
+  source?: string;
+  originalUrl?: string;
+  audioUrl?: string;
+  playedAt?: number;
+  playedBy?: {
+    id?: string;
+    nickname?: string;
+    avatar?: string | null;
+  } | null;
+  [key: string]: unknown;
+}
 
-export function MusicProvider({ profile, activeServer, children }) {
+export interface MusicChannelState {
+  channelId?: string;
+  djUserId?: string | null;
+  djPeerId?: string | null;
+  currentTrack: MusicTrack | null;
+  playlist: MusicTrack[];
+  isPlaying: boolean;
+  repeatMode: number;
+  currentTime: number;
+  updatedAt: number;
+  [key: string]: unknown;
+}
+
+export interface ActiveMusicSessionEntry {
+  currentTrack: MusicTrack;
+  isPlaying: boolean;
+  djUserId: string | null;
+  updatedAt: number;
+  rawState: MusicChannelState;
+}
+
+export type HasJoinedMusicState = boolean | "ignored";
+
+interface ProfileLike {
+  id?: string;
+  nickname?: string;
+  avatar?: string | null;
+  audio?: { outputDeviceId?: string; [key: string]: unknown };
+  [key: string]: unknown;
+}
+
+interface ServerLike {
+  id?: string;
+  roomCode?: string;
+  [key: string]: unknown;
+}
+
+interface MusicSessionSnapshot {
+  inVoice?: boolean;
+  currentVoiceChannelId?: string | null;
+  currentVoiceRoomCode?: string | null;
+  isDJ?: boolean;
+  djUserId?: string | null;
+  profileId?: string | null;
+  currentTrack?: MusicTrack | null;
+  canManageMusic?: boolean;
+}
+
+interface MusicErrorPayload {
+  error?: string;
+  errorCode?: string;
+}
+
+interface MusicContextValue {
+  currentTrack: MusicTrack | null;
+  setCurrentTrack: Dispatch<SetStateAction<MusicTrack | null>>;
+  playlist: MusicTrack[];
+  setPlaylist: Dispatch<SetStateAction<MusicTrack[]>>;
+  isPlaying: boolean;
+  setIsPlaying: Dispatch<SetStateAction<boolean>>;
+  volume: number;
+  setVolume: (val: number | string) => void;
+  playHistory: MusicTrack[];
+  setPlayHistory: Dispatch<SetStateAction<MusicTrack[]>>;
+  repeatMode: number;
+  setRepeatMode: Dispatch<SetStateAction<number>>;
+  hasJoinedMusic: HasJoinedMusicState;
+  setHasJoinedMusic: Dispatch<SetStateAction<HasJoinedMusicState>>;
+  joinMusic: () => void;
+  requestAutoJoinChannel: (channelId: string | null | undefined) => void;
+  activeMusicByChannel: Record<string, ActiveMusicSessionEntry>;
+  ignoreMusic: () => void;
+  audioRef: RefObject<HTMLAudioElement | null>;
+  canManageMusic: boolean;
+  isDJ: boolean;
+  playTrackNow: (trackOrUrl: MusicTrack | string) => Promise<void>;
+  enqueueTrack: (trackOrUrl: MusicTrack | string) => Promise<void>;
+  playFromQueue: (index: number, trackOverride?: MusicTrack | null) => void;
+  seekTo: (targetSeconds: number | string) => void;
+  pauseTrack: () => void;
+  resumeTrack: () => void;
+  skipTrack: () => void;
+  stopTrack: () => void;
+  toggleRepeat: () => void;
+  removeFromQueue: (trackId: string) => void;
+  reorderQueue: (fromIndex: number, toIndex: number) => void;
+}
+
+interface MusicProviderProps {
+  profile?: ProfileLike | null;
+  activeServer?: ServerLike | null;
+  children: ReactNode;
+}
+
+const MusicContext = createContext<MusicContextValue | null>(null);
+
+export function MusicProvider({ profile, activeServer, children }: MusicProviderProps) {
   const { t } = useTranslation();
   const globalVoice = useVoiceChannelInfo();
   const {
@@ -29,24 +147,24 @@ export function MusicProvider({ profile, activeServer, children }) {
     members: voiceMembers = [],
   } = globalVoice || {};
 
-  const audioRef = useRef(null);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
 
   // Playback state for active voice channel
-  const [currentTrack, setCurrentTrack] = useState(null);
-  const [playlist, setPlaylist] = useState([]);
-  const [isPlaying, setIsPlaying] = useState(false);
-  const [repeatMode, setRepeatMode] = useState(0); // 0 = off, 1 = repeat queue, 2 = repeat one
-  const [djUserId, setDjUserId] = useState(null);
-  const [djPeerId, setDjPeerId] = useState(null);
+  const [currentTrack, setCurrentTrack] = useState<MusicTrack | null>(null);
+  const [playlist, setPlaylist] = useState<MusicTrack[]>([]);
+  const [isPlaying, setIsPlaying] = useState<boolean>(false);
+  const [repeatMode, setRepeatMode] = useState<number>(0); // 0 = off, 1 = repeat queue, 2 = repeat one
+  const [djUserId, setDjUserId] = useState<string | null>(null);
+  const [djPeerId, setDjPeerId] = useState<string | null>(null);
 
   // Opt-in gate: user must accept before audio plays in their local client
-  const [hasJoinedMusic, setHasJoinedMusic] = useState(false);
+  const [hasJoinedMusic, setHasJoinedMusic] = useState<HasJoinedMusicState>(false);
 
   // Server-wide active music sessions per voice channel (visible even before joining voice)
-  const [activeMusicByChannel, setActiveMusicByChannel] = useState({});
-  const pendingAutoJoinChannelRef = useRef(null);
-  const lastPromptedChannelRef = useRef(null);
-  const activeJoinToastIdRef = useRef(null);
+  const [activeMusicByChannel, setActiveMusicByChannel] = useState<Record<string, ActiveMusicSessionEntry>>({});
+  const pendingAutoJoinChannelRef = useRef<string | null>(null);
+  const lastPromptedChannelRef = useRef<string | null>(null);
+  const activeJoinToastIdRef = useRef<string | null>(null);
 
   const dismissJoinToast = useCallback(() => {
     if (activeJoinToastIdRef.current) {
@@ -65,7 +183,7 @@ export function MusicProvider({ profile, activeServer, children }) {
     }
   });
 
-  const setVolume = useCallback((val) => {
+  const setVolume = useCallback((val: number | string) => {
     const num = Math.max(0, Math.min(1, Number(val)));
     setVolumeState(num);
     try {
@@ -77,16 +195,16 @@ export function MusicProvider({ profile, activeServer, children }) {
   }, []);
 
   // History (persisted on disk per server, max 100 songs)
-  const [playHistory, setPlayHistory] = useState([]);
+  const [playHistory, setPlayHistory] = useState<MusicTrack[]>([]);
   const activeServerId = currentVoiceServer?.id || activeServer?.id || null;
 
   // Track local audio stream source
-  const [localAudioUrl, setLocalAudioUrl] = useState(null);
-  const localAudioUrlRef = useRef(null);
-  const lastResolvedListenerTrackRef = useRef(null);
+  const [localAudioUrl, setLocalAudioUrl] = useState<string | null>(null);
+  const localAudioUrlRef = useRef<string | null>(null);
+  const lastResolvedListenerTrackRef = useRef<string | null>(null);
 
   // Synchronization refs
-  const channelStateRef = useRef({
+  const channelStateRef = useRef<MusicChannelState>({
     currentTrack: null,
     playlist: [],
     isPlaying: false,
@@ -103,10 +221,10 @@ export function MusicProvider({ profile, activeServer, children }) {
 
   const canManageMusic = Boolean(
     isDJ ||
-    checkPermission(currentVoiceServer || activeServer, profile?.id, "manage_music")
+    checkPermission((currentVoiceServer || activeServer) as never, profile?.id ?? "", "manage_music")
   );
 
-  const showMusicErrorToast = useCallback((res) => {
+  const showMusicErrorToast = useCallback((res: MusicErrorPayload | null | undefined) => {
     const code = res?.errorCode;
     let msg = res?.error || t("music.errors.generic", "Could not load this track.");
     if (code === "DRM_PROTECTED") {
@@ -133,7 +251,7 @@ export function MusicProvider({ profile, activeServer, children }) {
     );
   }, [t]);
 
-  const musicSessionRef = useRef({});
+  const musicSessionRef = useRef<MusicSessionSnapshot>({});
   musicSessionRef.current = {
     inVoice,
     currentVoiceChannelId,
@@ -145,9 +263,9 @@ export function MusicProvider({ profile, activeServer, children }) {
     canManageMusic,
   };
 
-  const handleTrackEndedRef = useRef(null);
-  const loadingCountRef = useRef(0);
-  const prefetchedTrackIdRef = useRef(null);
+  const handleTrackEndedRef = useRef<(() => void) | null>(null);
+  const loadingCountRef = useRef<number>(0);
+  const prefetchedTrackIdRef = useRef<string | null>(null);
 
   const beginLoading = useCallback(() => {
     loadingCountRef.current += 1;
@@ -162,7 +280,7 @@ export function MusicProvider({ profile, activeServer, children }) {
   }, []);
 
   // Helper: Expected playback time calculation with clamp
-  const getExpectedPlaybackTime = useCallback((state) => {
+  const getExpectedPlaybackTime = useCallback((state: MusicChannelState | null | undefined) => {
     if (!state || typeof state.currentTime !== "number" || state.currentTime < 0) {
       return 0;
     }
@@ -193,7 +311,8 @@ export function MusicProvider({ profile, activeServer, children }) {
     }
 
     const normalizedActive = String(activeServerId).trim().toUpperCase();
-    const unsubHistory = window.electronAPI?.onMusicHistoryUpdated?.((payload) => {
+    const unsubHistory = window.electronAPI?.onMusicHistoryUpdated?.((rawPayload: unknown) => {
+      const payload = rawPayload as { serverId?: string; history?: MusicTrack[] } | null | undefined;
       if (cancelled || !payload) return;
       const incomingId = String(payload.serverId || "").trim().toUpperCase();
       if (incomingId === normalizedActive && Array.isArray(payload.history)) {
@@ -208,7 +327,7 @@ export function MusicProvider({ profile, activeServer, children }) {
   }, [activeServerId]);
 
   // Record track to play history on playback start and broadcast P2P merge
-  const recordToHistory = useCallback((track) => {
+  const recordToHistory = useCallback((track: MusicTrack | null | undefined) => {
     if (!track || !track.trackId || !activeServerId) return;
 
     const historyItem = {
@@ -236,7 +355,8 @@ export function MusicProvider({ profile, activeServer, children }) {
 
     if (window.electronAPI?.saveHistory) {
       const targetServerId = activeServerId;
-      window.electronAPI.saveHistory(targetServerId, [historyItem]).then((res) => {
+      window.electronAPI.saveHistory(targetServerId, [historyItem]).then((rawRes: unknown) => {
+        const res = rawRes as { success?: boolean; history?: MusicTrack[] } | null | undefined;
         if (res?.success && Array.isArray(res.history)) {
           setPlayHistory(res.history.slice(0, 100));
         }
@@ -245,7 +365,7 @@ export function MusicProvider({ profile, activeServer, children }) {
   }, [activeServerId, profile]);
 
   // 2. Authoritative state broadcast (DJ only)
-  const broadcastCurrentState = useCallback((overrides = {}) => {
+  const broadcastCurrentState = useCallback((overrides: Partial<MusicChannelState> = {}) => {
     if (!currentVoiceChannelId || !window.electronAPI?.broadcastMusicState) return;
 
     const currentPos = typeof overrides.currentTime === "number"
@@ -316,7 +436,7 @@ export function MusicProvider({ profile, activeServer, children }) {
     }
 
     const currentIds = new Set(
-      (voiceMembers || []).map((m) => m.userId || m.id || m.peerId).filter(Boolean)
+      (voiceMembers || []).map((m) => String(m.userId || m.id || m.peerId || "")).filter(Boolean)
     );
 
     let hasNewRemoteMember = false;
@@ -425,8 +545,9 @@ export function MusicProvider({ profile, activeServer, children }) {
 
     if (window.electronAPI?.localizeTrack) {
       beginLoading();
-      window.electronAPI.localizeTrack(currentTrack).then((res) => {
+      window.electronAPI.localizeTrack(currentTrack).then((rawRes: unknown) => {
         if (!active) return;
+        const res = rawRes as { success?: boolean; audioUrl?: string; error?: string; errorCode?: string } | null | undefined;
         if (res?.success && res.audioUrl) {
           setLocalAudioUrl(res.audioUrl);
           localAudioUrlRef.current = res.audioUrl;
@@ -481,7 +602,7 @@ export function MusicProvider({ profile, activeServer, children }) {
     if (prefetchedTrackIdRef.current === nextTrack.trackId) return;
 
     const timer = setTimeout(() => {
-      prefetchedTrackIdRef.current = nextTrack.trackId;
+      prefetchedTrackIdRef.current = nextTrack.trackId ?? null;
       window.electronAPI?.prefetchTrack?.(nextTrack).catch(() => {
         if (prefetchedTrackIdRef.current === nextTrack.trackId) {
           prefetchedTrackIdRef.current = null;
@@ -605,7 +726,7 @@ export function MusicProvider({ profile, activeServer, children }) {
   handleTrackEndedRef.current = handleTrackEnded;
 
   // 9. Public actions and commands
-  const playTrackNow = useCallback(async (trackOrUrl) => {
+  const playTrackNow = useCallback(async (trackOrUrl: MusicTrack | string) => {
     if (!inVoice || !currentVoiceChannelId) {
       console.warn("[MusicSession] Debe unirse a un canal de voz para reproducir música.");
       notificationManager.showToast(
@@ -621,11 +742,16 @@ export function MusicProvider({ profile, activeServer, children }) {
       return;
     }
 
-    let track = trackOrUrl;
+    let track: MusicTrack | null = typeof trackOrUrl === "string" ? null : trackOrUrl;
     if (typeof trackOrUrl === "string") {
       beginLoading();
       try {
-        const res = await window.electronAPI?.extractMusicTrack(trackOrUrl, { abortExisting: true });
+        const res = (await window.electronAPI?.extractMusicTrack(trackOrUrl, { abortExisting: true })) as {
+          success?: boolean;
+          track?: MusicTrack;
+          error?: string;
+          errorCode?: string;
+        } | null | undefined;
         if (!res?.success || !res?.track) {
           console.error("Error al extraer pista:", res?.error);
           if (res?.errorCode !== "CANCELLED") {
@@ -633,10 +759,10 @@ export function MusicProvider({ profile, activeServer, children }) {
           }
           return;
         }
-        track = res.track;
+        track = res.track as MusicTrack;
       } catch (err) {
         console.error("Error al extraer track:", err);
-        showMusicErrorToast({ error: err?.message });
+        showMusicErrorToast({ error: (err as Error)?.message });
         return;
       } finally {
         endLoading();
@@ -674,7 +800,7 @@ export function MusicProvider({ profile, activeServer, children }) {
     triggerServerFlameInteraction(profile, currentVoiceRoomCode || currentVoiceServer || activeServer);
   }, [inVoice, currentVoiceChannelId, currentVoiceRoomCode, currentVoiceServer, activeServer, canManageMusic, djUserId, profile, broadcastCurrentState, recordToHistory, showMusicErrorToast, t]);
 
-  const enqueueTrack = useCallback(async (trackOrUrl) => {
+  const enqueueTrack = useCallback(async (trackOrUrl: MusicTrack | string) => {
     if (!inVoice || !currentVoiceChannelId) {
       notificationManager.showToast(
         t("music.errors.title", "Music Player"),
@@ -689,21 +815,26 @@ export function MusicProvider({ profile, activeServer, children }) {
       return;
     }
 
-    let track = trackOrUrl;
+    let track: MusicTrack | null = typeof trackOrUrl === "string" ? null : trackOrUrl;
     if (typeof trackOrUrl === "string") {
       beginLoading();
       try {
-        const res = await window.electronAPI?.extractMusicTrack(trackOrUrl, { abortExisting: false });
+        const res = (await window.electronAPI?.extractMusicTrack(trackOrUrl, { abortExisting: false })) as {
+          success?: boolean;
+          track?: MusicTrack;
+          error?: string;
+          errorCode?: string;
+        } | null | undefined;
         if (!res?.success || !res?.track) {
           if (res?.errorCode !== "CANCELLED") {
             showMusicErrorToast(res);
           }
           return;
         }
-        track = res.track;
+        track = res.track as MusicTrack;
       } catch (err) {
         console.error("Error al encolar track:", err);
-        showMusicErrorToast({ error: err?.message });
+        showMusicErrorToast({ error: (err as Error)?.message });
         return;
       } finally {
         endLoading();
@@ -831,7 +962,7 @@ export function MusicProvider({ profile, activeServer, children }) {
     }
   }, [canManageMusic, repeatMode, isDJ, currentVoiceChannelId, currentVoiceRoomCode, broadcastCurrentState]);
 
-  const removeFromQueue = useCallback((trackId) => {
+  const removeFromQueue = useCallback((trackId: string) => {
     if (!canManageMusic) return;
     if (isDJ) {
       setPlaylist((prev) => {
@@ -848,7 +979,7 @@ export function MusicProvider({ profile, activeServer, children }) {
     }
   }, [canManageMusic, isDJ, currentVoiceChannelId, currentVoiceRoomCode, broadcastCurrentState]);
 
-  const reorderQueue = useCallback((fromIndex, toIndex) => {
+  const reorderQueue = useCallback((fromIndex: number, toIndex: number) => {
     if (!canManageMusic) return;
     if (isDJ) {
       setPlaylist((prev) => {
@@ -867,7 +998,7 @@ export function MusicProvider({ profile, activeServer, children }) {
     }
   }, [canManageMusic, isDJ, currentVoiceChannelId, currentVoiceRoomCode, broadcastCurrentState]);
 
-  const playFromQueue = useCallback((index, trackOverride = null) => {
+  const playFromQueue = useCallback((index: number, trackOverride: MusicTrack | null = null) => {
     if (!inVoice || !currentVoiceChannelId || !canManageMusic) return;
     const baseQueue = Array.isArray(channelStateRef.current?.playlist)
       ? channelStateRef.current.playlist
@@ -924,7 +1055,7 @@ export function MusicProvider({ profile, activeServer, children }) {
     broadcastCurrentState,
   ]);
 
-  const seekTo = useCallback((targetSeconds) => {
+  const seekTo = useCallback((targetSeconds: number | string) => {
     if (!canManageMusic || !currentTrack) return;
     const audioNode = audioRef.current;
     const maxDur =
@@ -955,23 +1086,26 @@ export function MusicProvider({ profile, activeServer, children }) {
     lastResolvedListenerTrackRef.current = null;
     if (!window.electronAPI) return;
 
-    const unsubState = window.electronAPI.onMusicChannelState?.((data) => {
+    const unsubState = window.electronAPI.onMusicChannelState?.((rawData: unknown) => {
+      const data = rawData as { channelId?: string; peerId?: string; state?: MusicChannelState } | null | undefined;
       if (!data || !data.channelId) return;
 
       const incoming = data.state;
       if (!incoming) return;
 
+      const channelId = data.channelId;
+
       // Track active music across all voice channels in the room
       setActiveMusicByChannel((prev) => {
         if (!incoming.currentTrack) {
-          if (!prev[data.channelId]) return prev;
+          if (!prev[channelId]) return prev;
           const next = { ...prev };
-          delete next[data.channelId];
+          delete next[channelId];
           return next;
         }
         return {
           ...prev,
-          [data.channelId]: {
+          [channelId]: {
             currentTrack: incoming.currentTrack,
             isPlaying: Boolean(incoming.isPlaying),
             djUserId: incoming.djUserId || null,
@@ -1017,7 +1151,21 @@ export function MusicProvider({ profile, activeServer, children }) {
       }
     });
 
-    const unsubCmd = window.electronAPI.onMusicChannelCommand?.((data) => {
+    const unsubCmd = window.electronAPI.onMusicChannelCommand?.((rawData: unknown) => {
+      const data = rawData as {
+        channelId?: string;
+        command?: {
+          type?: string;
+          track?: MusicTrack;
+          tracks?: MusicTrack[];
+          trackId?: string;
+          index?: number;
+          currentTime?: number;
+          repeatMode?: number;
+          fromIndex?: number;
+          toIndex?: number;
+        };
+      } | null | undefined;
       if (!data || data.channelId !== currentVoiceChannelId) return;
       if (!isDJ) return; // Only DJ executes session control commands
 
@@ -1040,21 +1188,24 @@ export function MusicProvider({ profile, activeServer, children }) {
             });
           }
           break;
-        case "ENQUEUE":
-          if (cmd.track) {
+        case "ENQUEUE": {
+          const enqueueTrackItem = cmd.track;
+          if (enqueueTrackItem) {
             setPlaylist((prev) => {
-              if (prev.some((t) => t.trackId === cmd.track.trackId)) return prev;
-              const updated = [...prev, cmd.track];
+              if (prev.some((t) => t.trackId === enqueueTrackItem.trackId)) return prev;
+              const updated = [...prev, enqueueTrackItem];
               broadcastCurrentState({ playlist: updated });
               return updated;
             });
           }
           break;
-        case "ENQUEUE_BATCH":
-          if (Array.isArray(cmd.tracks) && cmd.tracks.length > 0) {
+        }
+        case "ENQUEUE_BATCH": {
+          const batchTracks = cmd.tracks;
+          if (Array.isArray(batchTracks) && batchTracks.length > 0) {
             setPlaylist((prev) => {
               const seen = new Set(prev.map((t) => t.trackId));
-              const additions = cmd.tracks.filter((t) => t?.trackId && !seen.has(t.trackId));
+              const additions = batchTracks.filter((t) => t?.trackId && !seen.has(t.trackId));
               if (additions.length === 0) return prev;
               const updated = [...prev, ...additions];
               broadcastCurrentState({ playlist: updated });
@@ -1062,6 +1213,7 @@ export function MusicProvider({ profile, activeServer, children }) {
             });
           }
           break;
+        }
         case "PLAY_FROM_QUEUE": {
           const baseQueue = Array.isArray(channelStateRef.current?.playlist)
             ? channelStateRef.current.playlist
@@ -1142,17 +1294,20 @@ export function MusicProvider({ profile, activeServer, children }) {
             });
           }
           break;
-        case "REORDER_QUEUE":
-          if (typeof cmd.fromIndex === "number" && typeof cmd.toIndex === "number") {
+        case "REORDER_QUEUE": {
+          const fromIdx = cmd.fromIndex;
+          const toIdx = cmd.toIndex;
+          if (typeof fromIdx === "number" && typeof toIdx === "number") {
             setPlaylist((prev) => {
               const copy = [...prev];
-              const [moved] = copy.splice(cmd.fromIndex, 1);
-              copy.splice(cmd.toIndex, 0, moved);
+              const [moved] = copy.splice(fromIdx, 1);
+              copy.splice(toIdx, 0, moved);
               broadcastCurrentState({ playlist: copy });
               return copy;
             });
           }
           break;
+        }
         default:
           break;
       }
@@ -1168,11 +1323,12 @@ export function MusicProvider({ profile, activeServer, children }) {
   useEffect(() => {
     if (!window.electronAPI) return;
 
-    const unsubQueue = window.electronAPI.onMusicQueue?.((track) => {
+    const unsubQueue = window.electronAPI.onMusicQueue?.((rawTrack: unknown) => {
+      const track = rawTrack as MusicTrack | null | undefined;
       const session = musicSessionRef.current;
       if (!session.inVoice || !session.currentVoiceChannelId || !track?.trackId) return;
 
-      const latestState = channelStateRef.current || {};
+      const latestState = channelStateRef.current;
       const activeTrack = session.currentTrack || latestState.currentTrack;
       if (activeTrack?.trackId === track.trackId) return;
 
@@ -1202,13 +1358,14 @@ export function MusicProvider({ profile, activeServer, children }) {
       }
     });
 
-    const unsubBatch = window.electronAPI.onMusicQueueBatch?.((tracks) => {
+    const unsubBatch = window.electronAPI.onMusicQueueBatch?.((rawTracks: unknown) => {
+      const tracks = rawTracks as MusicTrack[] | null | undefined;
       const session = musicSessionRef.current;
       if (!session.inVoice || !session.currentVoiceChannelId || !Array.isArray(tracks) || tracks.length === 0) {
         return;
       }
 
-      const latestState = channelStateRef.current || {};
+      const latestState = channelStateRef.current;
       const activeTrack = session.currentTrack || latestState.currentTrack;
       const effectiveDjId = session.djUserId || latestState.djUserId;
       const actingAsDj = Boolean(
@@ -1220,7 +1377,7 @@ export function MusicProvider({ profile, activeServer, children }) {
       const seen = new Set(currentQueue.map((t) => t.trackId));
       if (activeTrack?.trackId) seen.add(activeTrack.trackId);
 
-      const additions = [];
+      const additions: MusicTrack[] = [];
       for (const t of tracks) {
         if (t?.trackId && !seen.has(t.trackId)) {
           seen.add(t.trackId);
@@ -1247,10 +1404,11 @@ export function MusicProvider({ profile, activeServer, children }) {
       }
     });
 
-    const unsubNotice = window.electronAPI.onMusicPlaylistNotice?.((info) => {
+    const unsubNotice = window.electronAPI.onMusicPlaylistNotice?.((rawInfo: unknown) => {
+      const info = rawInfo as { skippedCount?: number; drmCount?: number } | null | undefined;
       if (!info || !info.skippedCount) return;
       const msg =
-        info.drmCount > 0
+        (info.drmCount ?? 0) > 0
           ? t("music.errors.playlistSkippedDrm", {
               count: info.skippedCount,
               defaultValue:
@@ -1293,9 +1451,9 @@ export function MusicProvider({ profile, activeServer, children }) {
     if (!djStillHere && voiceMembers?.length > 0) {
       // Deterministically elect new DJ based on sorted user IDs
       const selfPeerId = profile?.id;
-      const otherUserIds = voiceMembers.map((m) => m.userId || m.id).filter(Boolean).sort();
+      const otherUserIds = voiceMembers.map((m) => String(m.userId || m.id || "")).filter(Boolean).sort();
 
-      if (otherUserIds[0] === selfPeerId) {
+      if (selfPeerId && otherUserIds[0] === selfPeerId) {
         console.log("👑 [MusicSession] Líder anterior desconectado. Asumiendo rol de DJ del canal.");
         setDjUserId(selfPeerId);
         broadcastCurrentState({ djUserId: selfPeerId });
@@ -1305,8 +1463,8 @@ export function MusicProvider({ profile, activeServer, children }) {
 
   // 12. UI CustomEvents backward-compatibility (`onicord:broadcast-music`, etc.)
   useEffect(() => {
-    const handleBroadcastMusic = (e) => {
-      const action = e.detail;
+    const handleBroadcastMusic = (e: Event) => {
+      const action = (e as CustomEvent<string>).detail;
       if (typeof action !== "string") return;
 
       if (action === "PAUSE") pauseTrack();
@@ -1411,7 +1569,7 @@ export function MusicProvider({ profile, activeServer, children }) {
     t,
   ]);
 
-  const requestAutoJoinChannel = useCallback((channelId) => {
+  const requestAutoJoinChannel = useCallback((channelId: string | null | undefined) => {
     pendingAutoJoinChannelRef.current = channelId || null;
   }, []);
 
@@ -1499,14 +1657,14 @@ export function MusicProvider({ profile, activeServer, children }) {
           handleTrackEnded();
         }}
         onError={(e) => {
-          console.warn("[MusicSession Audio Error]:", e.target?.error?.message || e);
+          console.warn("[MusicSession Audio Error]:", (e.currentTarget as HTMLAudioElement)?.error?.message || e);
         }}
       />
     </MusicContext.Provider>
   );
 }
 
-export function useMusicSession() {
+export function useMusicSession(): MusicContextValue {
   const context = useContext(MusicContext);
   if (!context) {
     throw new Error("useMusicSession must be used within a MusicProvider");

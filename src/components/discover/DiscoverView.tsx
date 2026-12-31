@@ -8,28 +8,77 @@ import ConfirmDialogModal from "../modals/ConfirmDialogModal";
 import { soundEngine } from "../../lib/soundEngine";
 import { notificationManager } from "../../lib/notificationManager";
 
+interface DiscoverConfigMeta {
+  enabled?: boolean;
+  description?: string;
+  category?: string;
+  tags?: string[];
+  accessMode?: string;
+  [key: string]: unknown;
+}
+
+interface DiscoverServerItem {
+  roomCode: string;
+  id?: string;
+  name?: string;
+  icon?: string | null;
+  banner?: string | null;
+  description?: string;
+  category?: string;
+  tags?: string[];
+  memberCount?: number;
+  accessMode?: string;
+  lastSeen?: number;
+  ownerPublicKey?: string;
+  isPublicDiscover?: boolean;
+  discoverConfig?: DiscoverConfigMeta;
+  savedMembers?: Record<string, unknown>;
+  [key: string]: unknown;
+}
+
+interface KnockingModalState {
+  server: DiscoverServerItem;
+  onSentCallback?: () => void;
+}
+
+interface ProfileLike {
+  id?: string;
+  nickname?: string;
+  username?: string;
+  avatar?: string | null;
+  [key: string]: unknown;
+}
+
+interface DiscoverViewProps {
+  profile?: ProfileLike | null;
+  servers?: DiscoverServerItem[];
+  onSelectServer?: (target: unknown) => void | Promise<void>;
+  onRefreshServers?: () => void | Promise<void>;
+  onNavigate?: (...args: unknown[]) => void;
+}
+
 export default function DiscoverView({
   profile,
   servers = [],
   onSelectServer,
   onRefreshServers,
-  onNavigate,
-}) {
+  onNavigate: _onNavigate,
+}: DiscoverViewProps) {
   const { t } = useTranslation();
-  const [searchQuery, setSearchQuery] = useState("");
-  const [selectedTag, setSelectedTag] = useState(null);
-  const [discoveredServers, setDiscoveredServers] = useState([]);
-  const [loading, setLoading] = useState(false);
-  const [busyServerCode, setBusyServerCode] = useState(null);
+  const [searchQuery, setSearchQuery] = useState<string>("");
+  const [selectedTag, setSelectedTag] = useState<string | null>(null);
+  const [discoveredServers, setDiscoveredServers] = useState<DiscoverServerItem[]>([]);
+  const [loading, setLoading] = useState<boolean>(false);
+  const [busyServerCode, setBusyServerCode] = useState<string | null>(null);
 
   // Knocking modal / prompt state
-  const [knockingServer, setKnockingServer] = useState(null);
-  const [knockMessage, setKnockMessage] = useState("");
-  const [knockSuccess, setKnockSuccess] = useState(false);
+  const [knockingServer, setKnockingServer] = useState<KnockingModalState | null>(null);
+  const [knockMessage, setKnockMessage] = useState<string>("");
+  const [knockSuccess, setKnockSuccess] = useState<boolean>(false);
 
   // Orphan server recovery state
-  const [localPublicKey, setLocalPublicKey] = useState(null);
-  const [unannounceTarget, setUnannounceTarget] = useState(null);
+  const [localPublicKey, setLocalPublicKey] = useState<string | null>(null);
+  const [unannounceTarget, setUnannounceTarget] = useState<DiscoverServerItem | null>(null);
 
   // 1. Fetch initial discovered servers & subscribe to updates
   useEffect(() => {
@@ -39,7 +88,8 @@ export default function DiscoverView({
     if (api?.getLocalSecurityIdentity) {
       api
         .getLocalSecurityIdentity()
-        .then((res) => {
+        .then((rawRes) => {
+          const res = rawRes as { publicKeyHex?: string } | null | undefined;
           if (isMounted && res?.publicKeyHex) {
             setLocalPublicKey(String(res.publicKeyHex).trim().toLowerCase());
           }
@@ -51,15 +101,15 @@ export default function DiscoverView({
       setLoading(true);
       try {
         if (api?.getDiscoveredServers) {
-          const list = await api.getDiscoveredServers();
+          const list = (await api.getDiscoveredServers()) as DiscoverServerItem[] | null;
           if (isMounted && Array.isArray(list)) {
             setDiscoveredServers(list);
           }
         } else {
           // Fallback / local scan for servers having discover addon active
           if (api?.listServers) {
-            const myServers = await api.listServers();
-            const publicOnes = (myServers || [])
+            const myServers = (await api.listServers()) as unknown as DiscoverServerItem[] | null;
+            const publicOnes: DiscoverServerItem[] = (myServers || [])
               .filter((s) => s.discoverConfig?.enabled || s.isPublicDiscover)
               .map((s) => ({
                 roomCode: s.roomCode,
@@ -84,13 +134,14 @@ export default function DiscoverView({
 
     loadServers();
 
-    const unsub = api?.on?.("plugins:discover-servers-updated", (updatedList) => {
+    const unsub = api?.on?.("plugins:discover-servers-updated", (updatedList: unknown) => {
       if (Array.isArray(updatedList)) {
-        setDiscoveredServers(updatedList);
+        setDiscoveredServers(updatedList as DiscoverServerItem[]);
       }
     });
 
-    const unsubKnockStatus = api?.on?.("discover:knock-status-changed", (data) => {
+    const unsubKnockStatus = api?.on?.("discover:knock-status-changed", (rawData: unknown) => {
+      const data = rawData as { status?: string } | null | undefined;
       if (data?.status === "approved") {
         onRefreshServers?.();
         window.dispatchEvent(new CustomEvent("onicord:refresh-servers"));
@@ -106,7 +157,7 @@ export default function DiscoverView({
 
   // 1. Build a lookup of current user's local servers
   const localServerMap = useMemo(() => {
-    const map = new Map();
+    const map = new Map<string, DiscoverServerItem>();
     (servers || []).forEach((s) => {
       const code = String(s.roomCode || s.id || "").trim().toUpperCase();
       if (code) map.set(code, s);
@@ -116,8 +167,8 @@ export default function DiscoverView({
 
   // 2. Unify, enrich, and filter out any locally disabled servers in real-time
   const unifiedDiscoveredServers = useMemo(() => {
-    const result = [];
-    const seenCodes = new Set();
+    const result: DiscoverServerItem[] = [];
+    const seenCodes = new Set<string>();
 
     (discoveredServers || []).forEach((srv) => {
       if (!srv?.roomCode) return;
@@ -173,11 +224,11 @@ export default function DiscoverView({
   const tagsList = useMemo(() => {
     if (!Array.isArray(unifiedDiscoveredServers) || unifiedDiscoveredServers.length === 0) return [];
 
-    const map = new Map();
+    const map = new Map<string, number>();
     unifiedDiscoveredServers.forEach((srv) => {
       if (!srv) return;
       if (Array.isArray(srv.tags)) {
-        const found = new Set();
+        const found = new Set<string>();
         srv.tags.forEach((rawTag) => {
           const clean = String(rawTag).replace(/^#/, "").trim().toLowerCase();
           if (clean) found.add(clean);
@@ -222,7 +273,7 @@ export default function DiscoverView({
   }, [unifiedDiscoveredServers, selectedTag, searchQuery]);
 
   // Handle user joining a public server
-  const handleJoinServer = async (server) => {
+  const handleJoinServer = async (server: DiscoverServerItem) => {
     if (!server?.roomCode || !profile) return;
     setBusyServerCode(server.roomCode);
     soundEngine.playNav("select");
@@ -234,7 +285,7 @@ export default function DiscoverView({
       const joined = await api.joinServer(
         server.roomCode,
         server.name || `Servidor ${server.roomCode}`,
-        profile
+        profile as unknown as Parameters<typeof api.joinServer>[2]
       );
 
       await onRefreshServers?.();
@@ -258,7 +309,7 @@ export default function DiscoverView({
       console.error("[DiscoverView] Error al unirse al servidor:", err);
       notificationManager.showToast(
         t("discover.joinErrorTitle", "Error al unirse"),
-        err.message || t("discover.joinErrorDesc", "No se pudo conectar con el servidor."),
+        (err as Error)?.message || t("discover.joinErrorDesc", "No se pudo conectar con el servidor."),
         "warning"
       );
     } finally {
@@ -267,7 +318,7 @@ export default function DiscoverView({
   };
 
   // Open the knocking request dialog
-  const handleOpenKnock = (server, onSentCallback) => {
+  const handleOpenKnock = (server: DiscoverServerItem, onSentCallback?: () => void) => {
     setKnockingServer({ server, onSentCallback });
     setKnockMessage("");
     setKnockSuccess(false);
@@ -318,7 +369,7 @@ export default function DiscoverView({
       console.error("[DiscoverView] Error enviando knock request:", err);
       notificationManager.showToast(
         t("discover.knockErrorTitle", "Error al solicitar"),
-        err.message || t("discover.knockErrorDesc", "No se pudo emitir la solicitud."),
+        (err as Error)?.message || t("discover.knockErrorDesc", "No se pudo emitir la solicitud."),
         "warning"
       );
     } finally {
@@ -327,7 +378,7 @@ export default function DiscoverView({
   };
 
   // Switch to server if already a member
-  const handleVisitServer = (server) => {
+  const handleVisitServer = (server: DiscoverServerItem) => {
     const existing = servers.find(
       (s) =>
         s.roomCode?.toUpperCase() === server.roomCode?.toUpperCase() ||
@@ -351,7 +402,10 @@ export default function DiscoverView({
     soundEngine.playNav("toggle-off");
 
     try {
-      const res = await window.electronAPI?.unannounceDiscoverServer?.(target.roomCode);
+      const res = (await window.electronAPI?.unannounceDiscoverServer?.(target.roomCode)) as {
+        success?: boolean;
+        error?: string;
+      } | null | undefined;
       if (res?.success) {
         notificationManager.showToast(
           t("discover.unannounceSuccessTitle", "Discover desactivado"),
@@ -368,7 +422,7 @@ export default function DiscoverView({
     } catch (err) {
       notificationManager.showToast(
         t("discover.unannounceErrorTitle", "No se pudo desactivar"),
-        err.message || t("discover.unannounceErrorDesc", "No se pudo retirar el servidor de Discover."),
+        (err as Error)?.message || t("discover.unannounceErrorDesc", "No se pudo retirar el servidor de Discover."),
         "warning"
       );
     } finally {
@@ -529,14 +583,14 @@ export default function DiscoverView({
                   return (
                     <DiscoverServerCard
                       key={server.roomCode}
-                      server={server}
+                      server={server as unknown as Parameters<typeof DiscoverServerCard>[0]["server"]}
                       isMember={isMember}
                       isOwnerOrphan={isOwnerOrphan}
                       busy={busyServerCode === server.roomCode}
-                      onJoin={handleJoinServer}
-                      onRequestAccess={handleOpenKnock}
-                      onVisit={handleVisitServer}
-                      onUnannounce={setUnannounceTarget}
+                      onJoin={handleJoinServer as unknown as Parameters<typeof DiscoverServerCard>[0]["onJoin"]}
+                      onRequestAccess={handleOpenKnock as unknown as Parameters<typeof DiscoverServerCard>[0]["onRequestAccess"]}
+                      onVisit={handleVisitServer as unknown as Parameters<typeof DiscoverServerCard>[0]["onVisit"]}
+                      onUnannounce={setUnannounceTarget as unknown as Parameters<typeof DiscoverServerCard>[0]["onUnannounce"]}
                     />
                   );
                 })}
