@@ -1,5 +1,5 @@
 /**
- * VoiceAudioEngine.js
+ * VoiceAudioEngine.ts
  * Web Audio API processing: VAD (Voice Activity Detection), GainNodes, and HTMLAudioElements.
  */
 
@@ -9,8 +9,88 @@ import {
   preloadMicProcessorWorklet,
 } from "./micProcessorPipeline";
 
+type SinkableAudioContext = AudioContext & {
+  setSinkId?: (sinkId: string) => Promise<void>;
+};
+
+type SinkableHTMLAudioElement = HTMLAudioElement & {
+  setSinkId?: (sinkId: string) => Promise<void>;
+  playsInline?: boolean;
+};
+
+interface AudioSettingsLike {
+  outputVolume?: number;
+  dynamicsCompression?: boolean;
+  autoDucking?: boolean;
+  autoDuckingAmount?: number;
+  autoVad?: boolean;
+  vadThreshold?: number;
+  [key: string]: unknown;
+}
+
+interface MicPipelineLike {
+  stream: MediaStream;
+  usesWorklet: boolean;
+  cleanup: () => void;
+  updateSettings: (settings: AudioSettingsLike) => void;
+  setMuted: (muted: boolean) => void;
+}
+
+interface PeerAudioEntry {
+  source: MediaStreamAudioSourceNode | null;
+  sources: MediaStreamAudioSourceNode[];
+  gain: GainNode;
+  analyser: AnalyserNode;
+  audio?: SinkableHTMLAudioElement;
+  dummyAudio?: HTMLAudioElement;
+  keepAliveAudio: HTMLAudioElement;
+  stream: MediaStream;
+  isSpeaking: boolean;
+  startTimeoutId: ReturnType<typeof setTimeout> | null;
+  rafId: number | null;
+  getRafId: () => number | null;
+  cancelRaf: () => void;
+}
+
+interface AttachRemoteAudioParams {
+  peerId: string;
+  stream: MediaStream | { stream?: MediaStream } | null | undefined;
+  retryCount?: number;
+  volumeValue?: number;
+  deafened?: boolean;
+  peersMap?: Map<string, unknown> | null;
+}
+
+interface VoiceAudioEngineOptions {
+  outputDeviceId?: string;
+  audioSettings?: AudioSettingsLike;
+}
+
+declare global {
+  interface Window {
+    webkitAudioContext?: typeof AudioContext;
+  }
+}
+
 export class VoiceAudioEngine {
-  constructor({ outputDeviceId = "", audioSettings = {} } = {}) {
+  outputDeviceId: string;
+  audioSettings: AudioSettingsLike;
+  audioContext: SinkableAudioContext | null;
+  peerAudio: Map<string, PeerAudioEntry>;
+  localVoiceSource: MediaStreamAudioSourceNode | null;
+  localVoiceAnimationFrame: number | null;
+  localMicPipeline: MicPipelineLike | null;
+  localPeerId: string | null;
+  masterBus: GainNode | null;
+  masterGain: GainNode | null;
+  masterCompressor: DynamicsCompressorNode | null;
+  masterOutputNode: GainNode | null;
+  _aecWorkletPromise: Promise<boolean> | null;
+  _silentOsc: OscillatorNode | null;
+  _silentGain: GainNode | null;
+  activeSpeakers: Set<string>;
+
+  constructor({ outputDeviceId = "", audioSettings = {} }: VoiceAudioEngineOptions = {}) {
     this.outputDeviceId = this._normalizeDeviceId(outputDeviceId);
     this.audioSettings = audioSettings;
     this.audioContext = null;
@@ -26,19 +106,21 @@ export class VoiceAudioEngine {
     this.masterCompressor = null;
     this.masterOutputNode = null;
     this._aecWorkletPromise = null;
+    this._silentOsc = null;
+    this._silentGain = null;
 
     // Auto-Ducking state
     this.activeSpeakers = new Set();
   }
 
-  _normalizeDeviceId(id) {
+  _normalizeDeviceId(id: string | null | undefined): string {
     if (!id || id === "default") return "";
     return id;
   }
 
-  ensureContext() {
+  ensureContext(): SinkableAudioContext {
     if (!this.audioContext) {
-      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      const AudioCtx = window.AudioContext || window.webkitAudioContext!;
       try {
         this.audioContext = new AudioCtx({ sampleRate: 48000 });
       } catch {
@@ -50,13 +132,15 @@ export class VoiceAudioEngine {
       this.audioContext
         .resume()
         .then(() => console.log("[Voice AudioContext] Successfully awakened from P2P Core!"))
-        .catch((err) => console.warn("[Voice AudioContext] Error al despertar:", err.message));
+        .catch((err: unknown) =>
+          console.warn("[Voice AudioContext] Error al despertar:", err instanceof Error ? err.message : String(err))
+        );
     }
     this.ensureMasterBus(this.audioContext);
     return this.audioContext;
   }
 
-  ensureMasterBus(ctx) {
+  ensureMasterBus(ctx: SinkableAudioContext | null): GainNode | null {
     if (!this.masterBus && ctx) {
       this.masterGain = ctx.createGain();
       const masterVol = (this.audioSettings?.outputVolume ?? 100) / 100;
@@ -82,15 +166,15 @@ export class VoiceAudioEngine {
     return this.masterBus;
   }
 
-  _preloadAecWorklet(ctx) {
+  _preloadAecWorklet(ctx: SinkableAudioContext | null): Promise<boolean> {
     if (!ctx?.audioWorklet) return Promise.resolve(false);
     if (!this._aecWorkletPromise) {
       const workletUrl = new URL("./worklets/loopback-aec-worklet.js", window.location.href).href;
       this._aecWorkletPromise = ctx.audioWorklet
         .addModule(workletUrl)
         .then(() => true)
-        .catch((err) => {
-          console.warn("[VoiceAudioEngine] AEC Worklet preload skipped:", err.message);
+        .catch((err: unknown) => {
+          console.warn("[VoiceAudioEngine] AEC Worklet preload skipped:", err instanceof Error ? err.message : String(err));
           this._aecWorkletPromise = null;
           return false;
         });
@@ -98,7 +182,9 @@ export class VoiceAudioEngine {
     return this._aecWorkletPromise;
   }
 
-  async createCleanScreenAudioTrack(rawAudioTrack) {
+  async createCleanScreenAudioTrack(
+    rawAudioTrack: MediaStreamTrack | null | undefined
+  ): Promise<{ track: MediaStreamTrack; cleanup: () => void } | null> {
     if (!rawAudioTrack) return null;
     try {
       const ctx = this.ensureContext();
@@ -113,7 +199,7 @@ export class VoiceAudioEngine {
       const captureStream = new MediaStream([rawAudioTrack]);
 
       // Chromium stream keep-alive: ensures desktop loopback frames stay actively pumped to AudioWorklet
-      const keepAliveAudio = document.createElement("audio");
+      const keepAliveAudio = document.createElement("audio") as SinkableHTMLAudioElement;
       keepAliveAudio.autoplay = true;
       keepAliveAudio.playsInline = true;
       keepAliveAudio.muted = true;
@@ -159,8 +245,8 @@ export class VoiceAudioEngine {
       };
 
       return { track: cleanTrack, cleanup };
-    } catch (err) {
-      console.warn("[VoiceAudioEngine] Fallback to raw screen audio:", err.message);
+    } catch (err: unknown) {
+      console.warn("[VoiceAudioEngine] Fallback to raw screen audio:", err instanceof Error ? err.message : String(err));
       return { track: rawAudioTrack, cleanup: () => {} };
     }
   }
@@ -181,7 +267,7 @@ export class VoiceAudioEngine {
     }
   }
 
-  applyAudioSettings(newSettings) {
+  applyAudioSettings(newSettings: AudioSettingsLike): void {
     this.audioSettings = { ...this.audioSettings, ...newSettings };
     if (this.audioContext && this.masterGain) {
       const masterVol = (this.audioSettings?.outputVolume ?? 100) / 100;
@@ -215,8 +301,8 @@ export class VoiceAudioEngine {
       try {
         await this.audioContext.resume();
         console.log("[Voice] Explicitly resumed AudioContext via UI action");
-      } catch (err) {
-        console.warn("[Voice] Failed to resume AudioContext:", err.message);
+      } catch (err: unknown) {
+        console.warn("[Voice] Failed to resume AudioContext:", err instanceof Error ? err.message : String(err));
       }
     }
   }
@@ -254,14 +340,14 @@ export class VoiceAudioEngine {
     this._handleSpeakingStateChange();
   }
 
-  updateLocalMicSettings(audioSettings) {
+  updateLocalMicSettings(audioSettings: AudioSettingsLike): void {
     this.audioSettings = { ...this.audioSettings, ...audioSettings };
     if (this.localMicPipeline) {
       this.localMicPipeline.updateSettings(this.audioSettings);
     }
   }
 
-  setLocalMicMuted(muted) {
+  setLocalMicMuted(muted: boolean): void {
     if (this.localMicPipeline) {
       this.localMicPipeline.setMuted(muted);
     }
@@ -283,7 +369,12 @@ export class VoiceAudioEngine {
     }
   }
 
-  async setupProcessedMicrophone(rawStream, localPeerId, audioSettings = this.audioSettings, initialMuted = false) {
+  async setupProcessedMicrophone(
+    rawStream: MediaStream,
+    localPeerId: string | null | undefined,
+    audioSettings: AudioSettingsLike = this.audioSettings,
+    initialMuted = false
+  ): Promise<MicPipelineLike> {
     this.cleanupLocalVoice();
     this.localPeerId = localPeerId || this.localPeerId;
     if (audioSettings) {
@@ -293,9 +384,9 @@ export class VoiceAudioEngine {
     const ctx = this.ensureContext();
     let lastSpeaking = false;
 
-    const pipeline = await createMicProcessingPipeline(ctx, rawStream, this.audioSettings, {
+    const pipeline = (await createMicProcessingPipeline(ctx, rawStream, this.audioSettings, {
       muted: initialMuted,
-      onMetrics: ({ isSpeaking, levelPercent }) => {
+      onMetrics: ({ isSpeaking, levelPercent }: { isSpeaking?: boolean; levelPercent?: number }) => {
         const speakingNow = Boolean(isSpeaking);
         if (lastSpeaking !== speakingNow) {
           lastSpeaking = speakingNow;
@@ -317,7 +408,7 @@ export class VoiceAudioEngine {
           );
         }
       },
-    });
+    })) as MicPipelineLike;
 
     this.localMicPipeline = pipeline;
     if (!pipeline.usesWorklet) {
@@ -327,7 +418,7 @@ export class VoiceAudioEngine {
     return pipeline;
   }
 
-  setupLocalVoiceAnalysis(stream, localPeerId) {
+  setupLocalVoiceAnalysis(stream: MediaStream, localPeerId: string | null | undefined): void {
     try {
       this.cleanupLocalVoice();
 
@@ -401,16 +492,16 @@ export class VoiceAudioEngine {
       };
 
       checkLocalSpeaking();
-    } catch (e) {
-      console.error("[voice] Error en el análisis de voz local:", e.message);
+    } catch (e: unknown) {
+      console.error("[voice] Error en el análisis de voz local:", e instanceof Error ? e.message : String(e));
     }
   }
 
-  setOutputDevice(deviceId) {
+  setOutputDevice(deviceId: string | null | undefined): void {
     this.outputDeviceId = this._normalizeDeviceId(deviceId);
     if (this.audioContext && typeof this.audioContext.setSinkId === "function") {
-      this.audioContext.setSinkId(this.outputDeviceId).catch((err) => {
-        console.warn("[voice] setOutputDevice on AudioContext error:", err.message);
+      this.audioContext.setSinkId(this.outputDeviceId).catch((err: unknown) => {
+        console.warn("[voice] setOutputDevice on AudioContext error:", err instanceof Error ? err.message : String(err));
       });
     }
     for (const entry of this.peerAudio.values()) {
@@ -418,25 +509,25 @@ export class VoiceAudioEngine {
     }
   }
 
-  async applySink(audioEl) {
+  async applySink(audioEl: SinkableHTMLAudioElement | null | undefined): Promise<void> {
     const sinkId = this._normalizeDeviceId(this.outputDeviceId);
     if (this.audioContext && typeof this.audioContext.setSinkId === "function") {
       try {
         await this.audioContext.setSinkId(sinkId);
-      } catch (err) {
-        console.warn("[voice] audioContext.setSinkId error:", err.message);
+      } catch (err: unknown) {
+        console.warn("[voice] audioContext.setSinkId error:", err instanceof Error ? err.message : String(err));
       }
     }
     if (audioEl?.setSinkId) {
       try {
         await audioEl.setSinkId(sinkId);
-      } catch (err) {
-        console.warn("[voice] setSinkId error:", err.message);
+      } catch (err: unknown) {
+        console.warn("[voice] setSinkId error:", err instanceof Error ? err.message : String(err));
       }
     }
   }
 
-  disposePeerAudio(peerId) {
+  disposePeerAudio(peerId: string): void {
     const entry = this.peerAudio.get(peerId);
     if (!entry) return;
 
@@ -489,12 +580,15 @@ export class VoiceAudioEngine {
     volumeValue = 100,
     deafened = false,
     peersMap,
-  }) {
-    if (stream && stream.stream) stream = stream.stream;
+  }: AttachRemoteAudioParams): void {
+    const resolvedStream =
+      stream && typeof stream === "object" && "stream" in stream && stream.stream
+        ? stream.stream
+        : stream;
 
     if (
-      !(stream instanceof MediaStream) ||
-      stream.getAudioTracks().length === 0
+      !(resolvedStream instanceof MediaStream) ||
+      resolvedStream.getAudioTracks().length === 0
     ) {
       // Do not dispose existing audio if the incoming stream is video-only
       if (retryCount < 5) {
@@ -503,7 +597,7 @@ export class VoiceAudioEngine {
           () =>
             this.attachRemoteAudio({
               peerId,
-              stream,
+              stream: resolvedStream,
               retryCount: retryCount + 1,
               volumeValue,
               deafened,
@@ -519,8 +613,8 @@ export class VoiceAudioEngine {
     this.disposePeerAudio(peerId);
 
     const ctx = this.ensureContext();
-    const audioTracks = stream.getAudioTracks();
-    const sources = [];
+    const audioTracks = resolvedStream.getAudioTracks();
+    const sources: MediaStreamAudioSourceNode[] = [];
 
     const gain = ctx.createGain();
     const masterVolume = (this.audioSettings?.outputVolume ?? 100) / 100;
@@ -553,7 +647,7 @@ export class VoiceAudioEngine {
     const source = sources[0] || null;
 
     let silenceCounter = 0;
-    let rafId = null;
+    let rafId: number | null = null;
 
     const checkSpeaking = () => {
       if (!this.peerAudio.has(peerId)) return;
@@ -595,18 +689,18 @@ export class VoiceAudioEngine {
       rafId = requestAnimationFrame(checkSpeaking);
     };
 
-    let startTimeoutId = setTimeout(() => {
+    let startTimeoutId: ReturnType<typeof setTimeout> | null = setTimeout(() => {
       startTimeoutId = null;
       rafId = requestAnimationFrame(checkSpeaking);
     }, 100);
 
     // Direct hardware audio output via Master Bus with transparent anti-clipping limiter
     const masterBus = this.ensureMasterBus(ctx);
-    gain.connect(masterBus);
+    if (masterBus) gain.connect(masterBus);
     const targetSink = this._normalizeDeviceId(this.outputDeviceId);
     if (typeof ctx.setSinkId === "function") {
-      ctx.setSinkId(targetSink).catch((err) => {
-        console.warn("[voice] ctx.setSinkId error:", err.message);
+      ctx.setSinkId(targetSink).catch((err: unknown) => {
+        console.warn("[voice] ctx.setSinkId error:", err instanceof Error ? err.message : String(err));
       });
     }
 
@@ -615,12 +709,12 @@ export class VoiceAudioEngine {
     }
 
     // Chromium stream keep-alive: attaching remote stream to a muted HTMLAudioElement ensures Web Audio API receives active audio frames
-    const keepAliveAudio = document.createElement("audio");
+    const keepAliveAudio = document.createElement("audio") as SinkableHTMLAudioElement;
     keepAliveAudio.autoplay = true;
     keepAliveAudio.playsInline = true;
     keepAliveAudio.muted = true;
     keepAliveAudio.style.display = "none";
-    keepAliveAudio.srcObject = stream;
+    keepAliveAudio.srcObject = resolvedStream;
     document.body.appendChild(keepAliveAudio);
     keepAliveAudio.play().catch(() => {});
 
@@ -630,7 +724,7 @@ export class VoiceAudioEngine {
       gain,
       analyser,
       keepAliveAudio,
-      stream,
+      stream: resolvedStream,
       isSpeaking: false,
       startTimeoutId,
       rafId: null,
@@ -648,7 +742,7 @@ export class VoiceAudioEngine {
     });
   }
 
-  createSilentAudioTrack() {
+  createSilentAudioTrack(): MediaStreamTrack | null {
     try {
       if (this._silentOsc) {
         try { this._silentOsc.stop(); } catch {}

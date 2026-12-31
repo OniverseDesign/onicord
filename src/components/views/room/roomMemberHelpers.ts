@@ -1,8 +1,63 @@
-function baseUserId(id) {
+export interface MemberRole {
+  id: string | number;
+  [key: string]: unknown;
+}
+
+export interface MemberRecord {
+  id?: string;
+  userId?: string;
+  peerId?: string | null;
+  nickname?: string | null;
+  globalNickname?: string | null;
+  avatar?: string | null;
+  banner?: string | null;
+  customLink?: string | null;
+  profileColor?: string | null;
+  customStatus?: string | null;
+  status?: string;
+  online?: boolean;
+  isSelf?: boolean;
+  flame?: unknown;
+  activity?: { name?: string; [key: string]: unknown } | null;
+  showRichPresence?: boolean;
+  role?: MemberRole | null;
+  serverProfiles?: Record<string, Partial<MemberRecord>>;
+  [key: string]: unknown;
+}
+
+export interface SanitizedMember extends MemberRecord {
+  id: string;
+  online: boolean;
+  role: MemberRole | null;
+  activity: { name?: string; [key: string]: unknown } | null;
+}
+
+export interface BuildSanitizedMembersListParams {
+  profile: MemberRecord | null | undefined;
+  localEffective?: Partial<MemberRecord> | null;
+  peers?: MemberRecord[] | null;
+  server?: {
+    id?: string;
+    roomCode?: string;
+    bannedUsers?: string[];
+    savedMembers?: Record<string, MemberRecord> | MemberRecord[];
+    roles?: MemberRole[];
+  } | null;
+  activeGame?: { name?: string; [key: string]: unknown } | null;
+  getHighestRoleForUser: (userId: string | undefined) => MemberRole | null;
+  youLabel: string;
+}
+
+function baseUserId(id: string | undefined): string | undefined {
   return typeof id === "string" ? id.replace(/::mobile$/i, "") : id;
 }
 
-function resolvePeerField(savedVal, overrideVal, baseVal, requireNonEmpty = false) {
+function resolvePeerField<T>(
+  savedVal: T | undefined,
+  overrideVal: T | undefined,
+  baseVal: T,
+  requireNonEmpty = false
+): T {
   if (savedVal !== undefined) return savedVal;
   if (overrideVal !== undefined && (!requireNonEmpty || (overrideVal !== null && overrideVal !== ""))) {
     return overrideVal;
@@ -18,13 +73,14 @@ export function buildSanitizedMembersList({
   activeGame,
   getHighestRoleForUser,
   youLabel,
-}) {
-  const seen = new Set();
-  const bannedSet = new Set(Array.isArray(server?.bannedUsers) ? server.bannedUsers : []);
+}: BuildSanitizedMembersListParams): SanitizedMember[] {
+  const seen = new Set<string>();
+  const bannedSet = new Set<string>(Array.isArray(server?.bannedUsers) ? server.bannedUsers : []);
 
   const localStatus = profile?.status || "online";
-  const localUser = {
-    id: profile?.id || "self",
+  const localId = profile?.id || "self";
+  const localUser: SanitizedMember = {
+    id: localId,
     peerId: null,
     nickname: localEffective?.nickname ?? profile?.nickname ?? youLabel,
     avatar: localEffective?.avatar ?? profile?.avatar,
@@ -41,10 +97,13 @@ export function buildSanitizedMembersList({
     role: getHighestRoleForUser(profile?.id),
   };
   seen.add(localUser.id);
-  seen.add(baseUserId(localUser.id));
+  const localBaseId = baseUserId(localUser.id);
+  if (localBaseId) seen.add(localBaseId);
 
-  const list = [localUser];
+  const list: SanitizedMember[] = [localUser];
   const serverScopeKey = server?.roomCode ? String(server.roomCode).trim().toUpperCase() : null;
+  const savedMembersMap =
+    server?.savedMembers && !Array.isArray(server.savedMembers) ? server.savedMembers : null;
 
   for (const p of peers || []) {
     const actualId = p.userId || p.id || p.peerId;
@@ -54,15 +113,15 @@ export function buildSanitizedMembersList({
     const canonicalUserId = baseUserId(p.userId);
     if (
       bannedSet.has(actualId) ||
-      bannedSet.has(canonicalId) ||
-      (p.userId && (bannedSet.has(p.userId) || bannedSet.has(canonicalUserId)))
+      (canonicalId && bannedSet.has(canonicalId)) ||
+      (p.userId && (bannedSet.has(p.userId) || (canonicalUserId && bannedSet.has(canonicalUserId))))
     ) {
       continue;
     }
     if (
       seen.has(actualId) ||
-      seen.has(canonicalId) ||
-      (p.userId && (seen.has(p.userId) || seen.has(canonicalUserId))) ||
+      (canonicalId && seen.has(canonicalId)) ||
+      (p.userId && (seen.has(p.userId) || (canonicalUserId && seen.has(canonicalUserId)))) ||
       (p.id && seen.has(p.id)) ||
       (p.peerId && seen.has(p.peerId))
     ) {
@@ -70,19 +129,23 @@ export function buildSanitizedMembersList({
     }
 
     seen.add(actualId);
-    seen.add(canonicalId);
+    if (canonicalId) seen.add(canonicalId);
     if (p.userId) seen.add(p.userId);
     if (canonicalUserId) seen.add(canonicalUserId);
     if (p.id) seen.add(p.id);
     if (p.peerId) seen.add(p.peerId);
 
     const savedInfo =
-      (p.userId && server?.savedMembers?.[p.userId]) ||
-      server?.savedMembers?.[actualId] ||
-      (p.peerId && server?.savedMembers?.[p.peerId]);
+      (p.userId && savedMembersMap?.[p.userId]) ||
+      savedMembersMap?.[actualId] ||
+      (p.peerId && savedMembersMap?.[p.peerId]) ||
+      undefined;
     const peerServerOverride =
       serverScopeKey && p.serverProfiles
-        ? p.serverProfiles[serverScopeKey] || p.serverProfiles[server?.roomCode] || p.serverProfiles[server?.id]
+        ? p.serverProfiles[serverScopeKey] ||
+          (server?.roomCode ? p.serverProfiles[server.roomCode] : undefined) ||
+          (server?.id ? p.serverProfiles[server.id] : undefined) ||
+          null
         : null;
 
     const effNickname = savedInfo?.nickname || peerServerOverride?.nickname || p.nickname;
@@ -115,10 +178,10 @@ export function buildSanitizedMembersList({
     for (const m of savedList) {
       const actualId = m?.id || m?.userId;
       const canonicalId = baseUserId(actualId);
-      if (!actualId || seen.has(actualId) || seen.has(canonicalId)) continue;
-      if (bannedSet.has(actualId) || bannedSet.has(canonicalId) || (m.userId && bannedSet.has(m.userId))) continue;
+      if (!actualId || seen.has(actualId) || (canonicalId && seen.has(canonicalId))) continue;
+      if (bannedSet.has(actualId) || (canonicalId && bannedSet.has(canonicalId)) || (m.userId && bannedSet.has(m.userId))) continue;
       seen.add(actualId);
-      seen.add(canonicalId);
+      if (canonicalId) seen.add(canonicalId);
       list.push({
         ...m,
         id: actualId,
@@ -129,7 +192,7 @@ export function buildSanitizedMembersList({
     }
   }
 
-  const roleIndexMap = new Map();
+  const roleIndexMap = new Map<string, number>();
   (server?.roles || []).forEach((r, idx) => {
     if (r?.id !== undefined) roleIndexMap.set(String(r.id), idx);
   });
@@ -138,8 +201,8 @@ export function buildSanitizedMembersList({
     if (a.role && !b.role) return -1;
     if (!a.role && b.role) return 1;
     if (a.role && b.role) {
-      const idxA = roleIndexMap.has(String(a.role.id)) ? roleIndexMap.get(String(a.role.id)) : -1;
-      const idxB = roleIndexMap.has(String(b.role.id)) ? roleIndexMap.get(String(b.role.id)) : -1;
+      const idxA = roleIndexMap.has(String(a.role.id)) ? roleIndexMap.get(String(a.role.id))! : -1;
+      const idxB = roleIndexMap.has(String(b.role.id)) ? roleIndexMap.get(String(b.role.id))! : -1;
       return idxA - idxB;
     }
     return 0;

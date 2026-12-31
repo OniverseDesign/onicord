@@ -1,7 +1,26 @@
-import { clampGeo, DEFAULT_CONSTRAINTS, GRID_COLS } from "./bentoTypes";
-import { cloneLayout, compactVertical, findOpenSlot, pushDownCascading } from "./collisionSolver";
+import { clampGeo, DEFAULT_CONSTRAINTS, GRID_COLS, type BentoConstraints, type BentoGeo } from "./bentoTypes";
+import {
+  cloneLayout,
+  compactVertical,
+  findOpenSlot,
+  pushDownCascading,
+  type BentoConstraintsMap,
+  type BentoLayout,
+} from "./collisionSolver";
 
-export const DEFAULT_V2_LAYOUT = {
+export interface BentoWidgetConfigLike extends Partial<BentoConstraints> {
+  id: string;
+  defaultHidden?: boolean;
+  defaultGeo?: Partial<BentoGeo>;
+}
+
+export interface BentoV2State {
+  layout: BentoLayout;
+  styles: Record<string, string>;
+  hiddenIds: string[];
+}
+
+export const DEFAULT_V2_LAYOUT: BentoLayout = {
   hora: { x: 1, y: 1, w: 3, h: 3 },
   weather: { x: 4, y: 1, w: 3, h: 2 },
   hardware: { x: 4, y: 3, w: 3, h: 1 },
@@ -17,19 +36,19 @@ export const V2_STYLES_STORAGE_KEY = "onicord_dashboard_v2_styles";
 export const V2_HIDDEN_STORAGE_KEY = "onicord_dashboard_v2_hidden";
 export const V2_GRID_META_KEY = "onicord_dashboard_v2_grid_cols";
 
-function safeParseJson(key, fallback) {
+function safeParseJson<T>(key: string, fallback: T): T {
   try {
     const raw = localStorage.getItem(key);
     if (!raw) return fallback;
-    const parsed = JSON.parse(raw);
-    return parsed ?? fallback;
+    const parsed: unknown = JSON.parse(raw);
+    return (parsed as T) ?? fallback;
   } catch {
     return fallback;
   }
 }
 
-export function buildConstraintsMap(configs = []) {
-  const map = {};
+export function buildConstraintsMap(configs: BentoWidgetConfigLike[] = []): BentoConstraintsMap {
+  const map: BentoConstraintsMap = {};
   configs.forEach((cfg) => {
     map[cfg.id] = {
       minW: cfg.minW ?? DEFAULT_CONSTRAINTS.minW,
@@ -41,25 +60,27 @@ export function buildConstraintsMap(configs = []) {
   return map;
 }
 
-export function loadV2State(configs = []) {
-  const savedLayout = safeParseJson(V2_LAYOUT_STORAGE_KEY, null);
-  const savedStyles = safeParseJson(V2_STYLES_STORAGE_KEY, {});
-  const savedHidden = safeParseJson(V2_HIDDEN_STORAGE_KEY, []);
+export function loadV2State(configs: BentoWidgetConfigLike[] = []): BentoV2State {
+  const savedLayout = safeParseJson<BentoLayout | null>(V2_LAYOUT_STORAGE_KEY, null);
+  const savedStyles = safeParseJson<Record<string, unknown>>(V2_STYLES_STORAGE_KEY, {});
+  const savedHidden = safeParseJson<unknown[]>(V2_HIDDEN_STORAGE_KEY, []);
 
-  const hiddenSet = new Set(Array.isArray(savedHidden) ? savedHidden : []);
+  const hiddenSet = new Set<string>(
+    Array.isArray(savedHidden) ? savedHidden.filter((id): id is string => typeof id === "string") : []
+  );
   const constraintsMap = buildConstraintsMap(configs);
 
-  let layout = {};
+  let layout: BentoLayout = {};
   const hasSavedLayout = Boolean(savedLayout && typeof savedLayout === "object");
-  let savedCols = null;
+  let savedCols: string | null = null;
   try {
     savedCols = localStorage.getItem(V2_GRID_META_KEY);
   } catch {}
   const needsScaleMigration = hasSavedLayout && savedCols === "24";
 
-  let sourceLayout = hasSavedLayout ? savedLayout : DEFAULT_V2_LAYOUT;
-  if (needsScaleMigration) {
-    const migrated = {};
+  let sourceLayout: BentoLayout = hasSavedLayout && savedLayout ? savedLayout : DEFAULT_V2_LAYOUT;
+  if (needsScaleMigration && savedLayout) {
+    const migrated: BentoLayout = {};
     Object.keys(savedLayout).forEach((key) => {
       const g = savedLayout[key];
       if (!g || typeof g !== "object") return;
@@ -101,11 +122,11 @@ export function loadV2State(configs = []) {
     saveV2Layout(layout);
   }
 
-  const styles = {};
+  const styles: Record<string, string> = {};
   if (savedStyles && typeof savedStyles === "object") {
     Object.keys(savedStyles).forEach((k) => {
       if (typeof savedStyles[k] === "string") {
-        styles[k] = savedStyles[k];
+        styles[k] = savedStyles[k] as string;
       }
     });
   }
@@ -117,26 +138,26 @@ export function loadV2State(configs = []) {
   };
 }
 
-export function saveV2Layout(layout) {
+export function saveV2Layout(layout: BentoLayout): void {
   try {
     localStorage.setItem(V2_LAYOUT_STORAGE_KEY, JSON.stringify(cloneLayout(layout)));
     localStorage.setItem(V2_GRID_META_KEY, String(GRID_COLS));
   } catch {}
 }
 
-export function saveV2Styles(styles) {
+export function saveV2Styles(styles?: Record<string, string> | null): void {
   try {
     localStorage.setItem(V2_STYLES_STORAGE_KEY, JSON.stringify(styles || {}));
   } catch {}
 }
 
-export function saveV2Hidden(hiddenIds) {
+export function saveV2Hidden(hiddenIds?: string[] | null): void {
   try {
     localStorage.setItem(V2_HIDDEN_STORAGE_KEY, JSON.stringify(Array.isArray(hiddenIds) ? hiddenIds : []));
   } catch {}
 }
 
-export function resetV2All() {
+export function resetV2All(): void {
   try {
     localStorage.removeItem(V2_LAYOUT_STORAGE_KEY);
     localStorage.removeItem(V2_STYLES_STORAGE_KEY);

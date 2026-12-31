@@ -301,6 +301,37 @@ export interface ElectronAPIOverrides {
   fetchMediaLocalPath: (fileId: string, roomCode?: string | null) => Promise<string | null>;
   loadProfile: () => Promise<(UserProfile & { serverProfiles?: Record<string, Record<string, unknown>> }) | null>;
   getScreenSources: () => Promise<Array<{ id: string; name?: string; [key: string]: unknown }> | null>;
+  sendOSNotification: (title: string, body: string) => void;
+  testOSNotification: (title: string, body: string) => Promise<{ success?: boolean; reason?: string } | unknown>;
+  getQuickSuggestionsSnapshot: (
+    roomCode: string | null | undefined,
+    channelId: string
+  ) => Promise<{
+    pinned: Array<{ normKey: string; text: string; pinOrder?: number }>;
+    dismissed: string[];
+    phrases: Array<{
+      normKey: string;
+      text: string;
+      totalCount: number;
+      baseScore: number;
+      afterQuestionCount: number;
+      lastUsedAt: number;
+      isLocal?: boolean;
+    }>;
+    words: Array<{
+      normWord: string;
+      text: string;
+      totalCount: number;
+      baseScore: number;
+      lastUsedAt: number;
+    }>;
+  } | null>;
+  setQuickSuggestionPref: (payload: {
+    normKey: string;
+    status: "pinned" | "dismissed" | "clear" | string;
+    displayText?: string;
+  }) => Promise<unknown>;
+  on: (event: string, callback: (...args: unknown[]) => void) => () => void;
   onInviteDetailsUpdated: (
     callback: (details: {
       roomCode: string;

@@ -2,7 +2,32 @@
 
 import i18n from "../i18n/config";
 
-export function parsePollInput(rawInput) {
+export interface ParsedPollOption {
+  id: string;
+  text: string;
+  voters: unknown[];
+}
+
+export interface ParsedPoll {
+  question: string;
+  options: ParsedPollOption[];
+}
+
+export interface CommandContext {
+  setMessages: (messages: unknown[]) => void;
+  injectSystemMessage: (text: string) => void;
+  currentPing?: number;
+  updateProfile: (nickname: string) => void;
+  sendP2PMessage: (text: string) => void;
+}
+
+export interface CommandDefinition {
+  name: string;
+  description: string;
+  execute: (args: string[], ctx: CommandContext) => void;
+}
+
+export function parsePollInput(rawInput?: string | null): ParsedPoll | null {
   if (!rawInput || typeof rawInput !== "string") return null;
 
   let text = rawInput.trim();
@@ -27,8 +52,8 @@ export function parsePollInput(rawInput) {
     .map((s) => s.trim())
     .filter(Boolean);
 
-  const options = [];
-  for (let part of rawParts) {
+  const options: string[] = [];
+  for (const part of rawParts) {
     let optText = part;
     if (optText.startsWith("-")) optText = optText.substring(1).trim();
     if (optText.startsWith('"') && optText.endsWith('"') && optText.length > 1) {
@@ -49,7 +74,7 @@ export function parsePollInput(rawInput) {
   };
 }
 
-export const ONICORD_COMMANDS = {
+export const ONICORD_COMMANDS: Record<string, CommandDefinition> = {
   "/clear": {
     name: "clear",
     description: "Clears messages from the current local view.",

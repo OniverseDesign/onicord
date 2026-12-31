@@ -39,19 +39,94 @@ const FAREWELL_REGEX =
 const SHORT_QUESTION_REPLY_REGEX =
   /^(?:s[ií]+|no+|nop|sip|dale+|ok+|okay|claro+|obvio|seguro|ya voy|voy|ahora veo|luego veo|despu[eé]s|puede ser|tal vez|ni idea|no s[eé]|yes+|yeah+|yep|nope|nah|sure|maybe|idk|on my way|omw|sim+|n[aã]o+|beleza|blz|bora|já vou|ja vou|sei l[aá])\b/i;
 
+export interface SuggestionPhrase {
+  normKey: string;
+  text: string;
+  totalCount: number;
+  baseScore: number;
+  afterQuestionCount: number;
+  lastUsedAt: number;
+  isLocal?: boolean;
+}
+
+export interface SuggestionWord {
+  normWord: string;
+  text: string;
+  totalCount: number;
+  baseScore: number;
+  lastUsedAt: number;
+}
+
+export interface SuggestionPin {
+  normKey: string;
+  text: string;
+  pinOrder?: number;
+}
+
+export interface QuickSuggestionsSnapshot {
+  pinned: SuggestionPin[];
+  dismissed: string[];
+  phrases: SuggestionPhrase[];
+  words: SuggestionWord[];
+}
+
+export interface QuickSuggestionItem {
+  id: string;
+  kind: "phrase" | "word";
+  displayText: string;
+  insertText: string;
+  normKey: string;
+  isPinned: boolean;
+  isLocal: boolean;
+  effectiveScore?: number;
+}
+
+interface SuggestionMessageLike {
+  authorId?: string;
+  fileName?: string;
+  filePath?: string;
+  text?: unknown;
+  timestamp?: number;
+  isSystemMessage?: boolean;
+}
+
+interface SuggestionPeerLike {
+  nickname?: string;
+}
+
+interface SuggestionProfileLike {
+  id?: string;
+  nickname?: string;
+  general?: {
+    enableQuickSuggestions?: boolean;
+  };
+}
+
+export interface UseQuickSuggestionsParams {
+  roomCode?: string | null;
+  channelId?: string | null;
+  messages?: SuggestionMessageLike[];
+  profile?: SuggestionProfileLike | null;
+  peers?: SuggestionPeerLike[] | Record<string, SuggestionPeerLike>;
+  isInputFocused?: boolean;
+  input?: string;
+}
+
+type MessageIntent = "question" | "thanks" | "greeting" | "farewell" | null;
+
 /**
  * Strips inline markdown delimiters while keeping custom emoji tokens intact.
  */
-export function stripMarkdownFormatting(text) {
+export function stripMarkdownFormatting(text: string | null | undefined): string {
   if (!text || typeof text !== "string") return "";
-  const tokens = [];
+  const tokens: string[] = [];
   let stripped = text.replace(CUSTOM_EMOJI_TOKEN_REGEX_GI, (match) => {
     const placeholder = `\uE000${tokens.length}\uE001`;
     tokens.push(match);
     return placeholder;
   });
 
-  let prev;
+  let prev: string;
   do {
     prev = stripped;
     stripped = stripped
@@ -72,7 +147,7 @@ export function stripMarkdownFormatting(text) {
  * Replaces raw custom emoji tokens with `:shortcode:` and strips markdown
  * for readable tooltips, length checks, and search matching.
  */
-export function getReadableSuggestionText(text) {
+export function getReadableSuggestionText(text: string | null | undefined): string {
   if (!text || typeof text !== "string") return "";
   return stripMarkdownFormatting(text).replace(
     CUSTOM_EMOJI_TOKEN_REGEX_GI,
@@ -80,7 +155,7 @@ export function getReadableSuggestionText(text) {
   );
 }
 
-function normalizePlainSegment(segment) {
+function normalizePlainSegment(segment: string | null | undefined): string {
   if (!segment || typeof segment !== "string") return "";
   return segment
     .toLowerCase()
@@ -89,16 +164,17 @@ function normalizePlainSegment(segment) {
     .replace(/(\p{L})\1+/gu, "$1");
 }
 
-function normalizeSuggestionKey(text) {
+function normalizeSuggestionKey(text: string): string {
   const unformatted = stripMarkdownFormatting(text);
   let result = "";
   let lastIndex = 0;
 
   for (const match of unformatted.matchAll(CUSTOM_EMOJI_TOKEN_REGEX_GI)) {
-    const plain = unformatted.slice(lastIndex, match.index);
+    const idx = match.index ?? 0;
+    const plain = unformatted.slice(lastIndex, idx);
     result += normalizePlainSegment(plain);
     result += match[0].toLowerCase();
-    lastIndex = match.index + match[0].length;
+    lastIndex = idx + match[0].length;
   }
 
   if (lastIndex < unformatted.length) {
@@ -108,7 +184,10 @@ function normalizeSuggestionKey(text) {
   return result.trim().replace(/\s+/g, " ");
 }
 
-function extractEligibleTextFromMessage(message, userId) {
+function extractEligibleTextFromMessage(
+  message: SuggestionMessageLike | null | undefined,
+  userId: string | undefined
+): string | null {
   if (!message) return null;
   const isMe = message.authorId === userId || message.authorId === "self";
   if (!isMe) return null;
@@ -136,11 +215,11 @@ function extractEligibleTextFromMessage(message, userId) {
   return text;
 }
 
-function extractWordsForFallback(text) {
-  const results = [];
+function extractWordsForFallback(text: string): Array<{ normWord: string; word: string }> {
+  const results: Array<{ normWord: string; word: string }> = [];
   let lastIndex = 0;
 
-  const pushPlain = (plain) => {
+  const pushPlain = (plain: string) => {
     const clean = stripMarkdownFormatting(plain);
     for (let part of clean.split(/\s+/)) {
       if (!part) continue;
@@ -153,15 +232,16 @@ function extractWordsForFallback(text) {
   };
 
   for (const match of text.matchAll(CUSTOM_EMOJI_TOKEN_REGEX_GI)) {
-    if (match.index > lastIndex) pushPlain(text.slice(lastIndex, match.index));
+    const idx = match.index ?? 0;
+    if (idx > lastIndex) pushPlain(text.slice(lastIndex, idx));
     results.push({ normWord: match[0].toLowerCase(), word: match[0] });
-    lastIndex = match.index + match[0].length;
+    lastIndex = idx + match[0].length;
   }
   if (lastIndex < text.length) pushPlain(text.slice(lastIndex));
   return results;
 }
 
-function detectMessageIntent(rawText) {
+function detectMessageIntent(rawText: string | null | undefined): MessageIntent {
   if (!rawText || typeof rawText !== "string") return null;
   const clean = getReadableSuggestionText(rawText).trim();
   if (!clean) return null;
@@ -175,7 +255,7 @@ function detectMessageIntent(rawText) {
   return null;
 }
 
-function computeIntentMultiplier(candidate, lastIntent) {
+function computeIntentMultiplier(candidate: SuggestionPhrase, lastIntent: MessageIntent): number {
   if (!lastIntent) return 1;
   const readable = getReadableSuggestionText(candidate.text).trim();
 
@@ -204,7 +284,7 @@ function computeIntentMultiplier(candidate, lastIntent) {
   return 1;
 }
 
-function hasInvalidMention(text, validMentionHandles) {
+function hasInvalidMention(text: string | null | undefined, validMentionHandles: Set<string>): boolean {
   if (!text || !text.includes("@")) return false;
   const unformatted = stripMarkdownFormatting(text);
   const mentionRegex = /(?:^|[\s(])@([\p{L}\p{N}_.-]+)/gu;
@@ -217,9 +297,12 @@ function hasInvalidMention(text, validMentionHandles) {
   return false;
 }
 
-function buildFallbackFromMessages(messages, userId) {
-  const userEntries = [];
-  let prevOther = null;
+function buildFallbackFromMessages(
+  messages: SuggestionMessageLike[],
+  userId: string | undefined
+): QuickSuggestionsSnapshot {
+  const userEntries: Array<{ text: string; ts: number; wasAfterQuestion: boolean }> = [];
+  let prevOther: { isQuestion: boolean; ts: number } | null = null;
 
   for (const msg of messages || []) {
     if (!msg) continue;
@@ -240,8 +323,18 @@ function buildFallbackFromMessages(messages, userId) {
   }
 
   const recent = userEntries.slice(-200);
-  const groups = new Map();
-  const wordMap = new Map();
+  const groups = new Map<
+    string,
+    {
+      normKey: string;
+      totalCount: number;
+      afterQuestionCount: number;
+      lastUsedAt: number;
+      baseScore: number;
+      variants: Map<string, { c: number; t: number }>;
+    }
+  >();
+  const wordMap = new Map<string, SuggestionWord>();
   const now = Date.now();
 
   recent.forEach(({ text, ts, wasAfterQuestion }, idx) => {
@@ -333,12 +426,16 @@ export function useQuickSuggestions({
   peers = [],
   isInputFocused = false,
   input = "",
-}) {
+}: UseQuickSuggestionsParams) {
   const enableSuggestions = profile?.general?.enableQuickSuggestions ?? true;
   const userId = profile?.id;
   const hasElectronSuggestions = Boolean(window.electronAPI?.getQuickSuggestionsSnapshot);
 
-  const [snapshotState, setSnapshotState] = useState({
+  const [snapshotState, setSnapshotState] = useState<{
+    key: string | null;
+    data: QuickSuggestionsSnapshot | null;
+    fetchedAt: number;
+  }>({
     key: null,
     data: null,
     fetchedAt: 0,
@@ -352,7 +449,7 @@ export function useQuickSuggestions({
     if (!enableSuggestions || !hasElectronSuggestions) return;
     const reqKey = `${roomCode || "global"}:${channelId || "general"}`;
     try {
-      const data = await window.electronAPI.getQuickSuggestionsSnapshot(
+      const data = await window.electronAPI!.getQuickSuggestionsSnapshot(
         roomCode,
         channelId || "general"
       );
@@ -362,8 +459,11 @@ export function useQuickSuggestions({
         data,
         fetchedAt: Date.now(),
       });
-    } catch (err) {
-      console.warn("[useQuickSuggestions] Failed loading snapshot:", err?.message || err);
+    } catch (err: unknown) {
+      console.warn(
+        "[useQuickSuggestions] Failed loading snapshot:",
+        err instanceof Error ? err.message : String(err)
+      );
     }
   }, [enableSuggestions, hasElectronSuggestions, roomCode, channelId]);
 
@@ -380,7 +480,7 @@ export function useQuickSuggestions({
   }, [enableSuggestions, loadSnapshot]);
 
   const validMentionHandles = useMemo(() => {
-    const handles = new Set();
+    const handles = new Set<string>();
     if (profile?.nickname) handles.add(String(profile.nickname).toLowerCase());
     if (Array.isArray(peers)) {
       for (const p of peers) {
@@ -394,9 +494,14 @@ export function useQuickSuggestions({
     return handles;
   }, [profile?.nickname, peers]);
 
-  const mergedCorpus = useMemo(() => {
+  const mergedCorpus = useMemo<{
+    pinned: SuggestionPin[];
+    dismissedSet: Set<string>;
+    phrases: SuggestionPhrase[];
+    words: SuggestionWord[];
+  }>(() => {
     if (!enableSuggestions) {
-      return { pinned: [], dismissedSet: new Set(), phrases: [], words: [] };
+      return { pinned: [], dismissedSet: new Set<string>(), phrases: [], words: [] };
     }
 
     const currentSnapshot =
@@ -412,11 +517,11 @@ export function useQuickSuggestions({
       };
     }
 
-    const phraseMap = new Map();
+    const phraseMap = new Map<string, SuggestionPhrase>();
     for (const p of currentSnapshot.phrases || []) {
       phraseMap.set(p.normKey, { ...p });
     }
-    const wordMap = new Map();
+    const wordMap = new Map<string, SuggestionWord>();
     for (const w of currentSnapshot.words || []) {
       wordMap.set(w.normWord, { ...w });
     }
@@ -424,7 +529,7 @@ export function useQuickSuggestions({
     // Optimistically incorporate newly sent messages in the active session
     const recentSlice = Array.isArray(messages) ? messages.slice(-30) : [];
     const fetchedAt = snapshotState.fetchedAt || 0;
-    let prevOther = null;
+    let prevOther: { isQuestion: boolean; ts: number } | null = null;
 
     for (const msg of recentSlice) {
       if (!msg) continue;
@@ -494,7 +599,7 @@ export function useQuickSuggestions({
   }, [enableSuggestions, snapshotState, activeScopeKey, messages, userId]);
 
   // Detect recent incoming message intent from another user
-  const lastOtherIntent = useMemo(() => {
+  const lastOtherIntent = useMemo<MessageIntent>(() => {
     if (!Array.isArray(messages) || messages.length === 0) return null;
     const now = Date.now();
     for (let i = messages.length - 1; i >= Math.max(0, messages.length - 12); i -= 1) {
@@ -510,11 +615,11 @@ export function useQuickSuggestions({
     return null;
   }, [messages, userId]);
 
-  const visibleSuggestions = useMemo(() => {
+  const visibleSuggestions = useMemo<QuickSuggestionItem[]>(() => {
     if (!enableSuggestions || !isInputFocused) return [];
 
     const { pinned, dismissedSet, phrases, words } = mergedCorpus;
-    const pinnedMap = new Map();
+    const pinnedMap = new Map<string, SuggestionPin>();
     for (const p of pinned) {
       if (!dismissedSet.has(p.normKey)) {
         pinnedMap.set(p.normKey, p);
@@ -529,8 +634,8 @@ export function useQuickSuggestions({
 
     // Empty input: show pinned first, then repeated phrases (threshold >= 2 with soft fallback)
     if (!trimmedInput) {
-      const results = [];
-      const usedKeys = new Set();
+      const results: QuickSuggestionItem[] = [];
+      const usedKeys = new Set<string>();
 
       for (const p of pinnedMap.values()) {
         if (hasInvalidMention(p.text, validMentionHandles)) continue;
@@ -567,7 +672,7 @@ export function useQuickSuggestions({
           insertText: p.text,
           normKey: p.normKey,
           isPinned: false,
-          isLocal: p.isLocal,
+          isLocal: Boolean(p.isLocal),
         });
         if (results.length >= MAX_SUGGESTIONS) return results;
       }
@@ -583,7 +688,7 @@ export function useQuickSuggestions({
             insertText: p.text,
             normKey: p.normKey,
             isPinned: false,
-            isLocal: p.isLocal,
+            isLocal: Boolean(p.isLocal),
           });
           if (results.length >= MAX_SUGGESTIONS) break;
         }
@@ -594,8 +699,10 @@ export function useQuickSuggestions({
 
     // Partial input: combine phrase matches + last-word autocomplete
     const normQuery = normalizePlainSegment(trimmedInput);
-    const phraseCandidates = [];
-    const seenPhraseKeys = new Set();
+    const phraseCandidates: Array<
+      SuggestionPhrase & { isPinned: boolean; effectiveScore: number }
+    > = [];
+    const seenPhraseKeys = new Set<string>();
 
     for (const p of pinnedMap.values()) {
       if (hasInvalidMention(p.text, validMentionHandles)) continue;
@@ -604,6 +711,8 @@ export function useQuickSuggestions({
         normKey: p.normKey,
         text: p.text,
         totalCount: 999,
+        baseScore: 1e6,
+        afterQuestionCount: 0,
         effectiveScore: 1e6,
         lastUsedAt: Date.now(),
         isPinned: true,
@@ -620,9 +729,9 @@ export function useQuickSuggestions({
       });
     }
 
-    const pinnedMatches = [];
-    const startsWithMatches = [];
-    const includesMatches = [];
+    const pinnedMatches: QuickSuggestionItem[] = [];
+    const startsWithMatches: QuickSuggestionItem[] = [];
+    const includesMatches: QuickSuggestionItem[] = [];
 
     for (const c of phraseCandidates) {
       const lowerText = c.text.trim().toLowerCase();
@@ -645,7 +754,7 @@ export function useQuickSuggestions({
 
       if (!isStartsWith && !isIncludes) continue;
 
-      const item = {
+      const item: QuickSuggestionItem = {
         id: `${c.isPinned ? "pin" : "phrase"}:${c.normKey}`,
         kind: "phrase",
         displayText: c.text,
@@ -661,8 +770,8 @@ export function useQuickSuggestions({
       else includesMatches.push(item);
     }
 
-    startsWithMatches.sort((a, b) => b.effectiveScore - a.effectiveScore);
-    includesMatches.sort((a, b) => b.effectiveScore - a.effectiveScore);
+    startsWithMatches.sort((a, b) => (b.effectiveScore ?? 0) - (a.effectiveScore ?? 0));
+    includesMatches.sort((a, b) => (b.effectiveScore ?? 0) - (a.effectiveScore ?? 0));
 
     const combined = [...pinnedMatches, ...startsWithMatches, ...includesMatches].slice(
       0,
@@ -717,7 +826,7 @@ export function useQuickSuggestions({
   }, [enableSuggestions, isInputFocused, mergedCorpus, validMentionHandles, input, lastOtherIntent]);
 
   const pinSuggestion = useCallback(
-    async (item) => {
+    async (item: QuickSuggestionItem | null | undefined) => {
       if (!item || !item.normKey) return;
       const displayText = item.displayText || item.insertText;
       setSnapshotState((prev) => {
@@ -741,7 +850,7 @@ export function useQuickSuggestions({
     []
   );
 
-  const unpinSuggestion = useCallback(async (normKey) => {
+  const unpinSuggestion = useCallback(async (normKey: string | null | undefined) => {
     if (!normKey) return;
     setSnapshotState((prev) => {
       if (!prev.data) return prev;
@@ -759,7 +868,7 @@ export function useQuickSuggestions({
     });
   }, []);
 
-  const dismissSuggestion = useCallback(async (normKey) => {
+  const dismissSuggestion = useCallback(async (normKey: string | null | undefined) => {
     if (!normKey) return;
     setSnapshotState((prev) => {
       if (!prev.data) return prev;

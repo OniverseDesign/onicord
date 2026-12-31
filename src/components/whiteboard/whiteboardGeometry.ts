@@ -11,7 +11,17 @@ import {
   CornerDownRight,
 } from "lucide-react";
 
-export const renderShapeIcon = (kind, size = 16) => {
+export type AnchorSide = "top" | "right" | "bottom" | "left";
+
+export interface PositionedElement {
+  x?: number;
+  y?: number;
+  w?: number;
+  h?: number;
+  rotation?: number;
+}
+
+export const renderShapeIcon = (kind: string, size = 16): React.ReactElement => {
   switch (kind) {
     case "circle":
       return React.createElement(Circle, { size });
@@ -29,7 +39,7 @@ export const renderShapeIcon = (kind, size = 16) => {
   }
 };
 
-export const renderConnectorIcon = (kind, size = 16) => {
+export const renderConnectorIcon = (kind: string, size = 16): React.ReactElement => {
   switch (kind) {
     case "line":
       return React.createElement(Minus, { size });
@@ -41,9 +51,9 @@ export const renderConnectorIcon = (kind, size = 16) => {
   }
 };
 
-export const ANCHOR_SIDES = ["top", "right", "bottom", "left"];
+export const ANCHOR_SIDES: AnchorSide[] = ["top", "right", "bottom", "left"];
 
-export function getAnchorPos(el, side) {
+export function getAnchorPos(el: PositionedElement | null | undefined, side: AnchorSide | string): { x: number; y: number } {
   if (!el) return { x: 0, y: 0 };
   const x = el.x || 0;
   const y = el.y || 0;

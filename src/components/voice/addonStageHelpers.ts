@@ -1,15 +1,15 @@
 const SUBTITLE_PRIO_TAIL = ["fre", "fra", "fr", "ita", "it", "ger", "deu", "de", "jap", "ja", "kor", "ko"];
 
-const SUBTITLE_PRIO_BY_LANG = Object.freeze({
+const SUBTITLE_PRIO_BY_LANG: Readonly<Record<string, readonly string[]>> = Object.freeze({
   es: ["spa", "es", "es-419", "lat", "latino", "eng", "en", "pob", "pt-br", "por", "pt"],
   en: ["eng", "en", "spa", "es", "es-419", "lat", "pob", "pt-br", "por", "pt"],
   pt: ["pob", "pt-br", "por", "pt", "eng", "en", "spa", "es", "es-419", "lat"],
 });
 
-const SUBTITLE_PRIO_MAPS = Object.freeze(
+const SUBTITLE_PRIO_MAPS: Readonly<Record<string, Map<string, number>>> = Object.freeze(
   Object.fromEntries(
     Object.entries(SUBTITLE_PRIO_BY_LANG).map(([lang, list]) => {
-      const rankMap = new Map();
+      const rankMap = new Map<string, number>();
       [...list, ...SUBTITLE_PRIO_TAIL].forEach((code, idx) => {
         if (!rankMap.has(code)) rankMap.set(code, idx);
       });
@@ -18,7 +18,38 @@ const SUBTITLE_PRIO_MAPS = Object.freeze(
   )
 );
 
-export function isDirectMediaPayload(data) {
+export interface DirectMediaPayload {
+  type?: string;
+  streamUrl?: string;
+  url?: string;
+  mediaType?: string;
+  title?: string;
+  cover?: string | null;
+  logo?: string | null;
+  banner?: string | null;
+  subtitles?: SubtitleItem[];
+  isChannel?: boolean;
+  syncMode?: string;
+  isSyncHost?: boolean;
+  activity?: { cover?: string | null; [key: string]: unknown } | null;
+  [key: string]: unknown;
+}
+
+export interface SubtitleItem {
+  id?: string | number;
+  lang?: string;
+  label?: string;
+  subtitleFileName?: string;
+  [key: string]: unknown;
+}
+
+export interface OrganizedSubtitle extends SubtitleItem {
+  id: string;
+  lang: string;
+  label: string;
+}
+
+export function isDirectMediaPayload(data: DirectMediaPayload | null | undefined): data is DirectMediaPayload {
   return Boolean(
     data &&
       data.type !== "game" &&
@@ -28,7 +59,7 @@ export function isDirectMediaPayload(data) {
   );
 }
 
-export function buildDirectMediaGame(data) {
+export function buildDirectMediaGame(data: DirectMediaPayload | null | undefined): DirectMediaPayload | null {
   if (!isDirectMediaPayload(data)) return null;
   const resolvedUrl = data.streamUrl || data.url;
   return {
@@ -48,9 +79,9 @@ export function buildDirectMediaGame(data) {
   };
 }
 
-export function extractTrackersFromUrlOrList(...sources) {
-  const set = new Set();
-  const addTracker = (val) => {
+export function extractTrackersFromUrlOrList(...sources: Array<string | string[] | null | undefined>): string[] {
+  const set = new Set<string>();
+  const addTracker = (val: unknown) => {
     if (typeof val !== "string") return;
     const cleaned = val.replace(/^tracker:/i, "").trim();
     if (
@@ -70,7 +101,9 @@ export function extractTrackersFromUrlOrList(...sources) {
         try {
           const parsed = new URL(src);
           parsed.searchParams.getAll("tr").forEach(addTracker);
-        } catch (_) {}
+        } catch {
+          // ignore invalid URL
+        }
       } else {
         addTracker(src);
       }
@@ -81,30 +114,39 @@ export function extractTrackersFromUrlOrList(...sources) {
   return Array.from(set);
 }
 
-export function organizeSubtitlesList(rawSubs, { currentLang = "es", formatLanguageName, t }) {
+export interface OrganizeSubtitlesOptions {
+  currentLang?: string;
+  formatLanguageName: (code: string) => string;
+  t: (key: string) => string;
+}
+
+export function organizeSubtitlesList(
+  rawSubs: SubtitleItem[] | null | undefined,
+  { currentLang = "es", formatLanguageName, t }: OrganizeSubtitlesOptions
+): OrganizedSubtitle[] {
   if (!Array.isArray(rawSubs) || rawSubs.length === 0) return [];
 
-  const grouped = new Map();
+  const grouped = new Map<string, SubtitleItem[]>();
   for (const s of rawSubs) {
     const code = (s.lang || "des").toLowerCase().trim();
     if (!grouped.has(code)) grouped.set(code, []);
-    grouped.get(code).push(s);
+    grouped.get(code)!.push(s);
   }
 
   const rankMap = SUBTITLE_PRIO_MAPS[currentLang] || SUBTITLE_PRIO_MAPS.es;
   const sortedCodes = Array.from(grouped.keys()).sort((a, b) => {
-    const idxA = rankMap.has(a) ? rankMap.get(a) : -1;
-    const idxB = rankMap.has(b) ? rankMap.get(b) : -1;
+    const idxA = rankMap.has(a) ? rankMap.get(a)! : -1;
+    const idxB = rankMap.has(b) ? rankMap.get(b)! : -1;
     if (idxA !== -1 && idxB !== -1) return idxA - idxB;
     if (idxA !== -1) return -1;
     if (idxB !== -1) return 1;
     return formatLanguageName(a).localeCompare(formatLanguageName(b));
   });
 
-  const organized = [];
+  const organized: OrganizedSubtitle[] = [];
   for (const code of sortedCodes) {
     const langName = formatLanguageName(code);
-    const list = grouped.get(code).slice(0, 3);
+    const list = (grouped.get(code) || []).slice(0, 3);
     list.forEach((sub, i) => {
       let tag = "";
       const fn = (sub.subtitleFileName || sub.label || "").toLowerCase();

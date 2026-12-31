@@ -1,8 +1,53 @@
 import { soundEngine } from "./soundEngine";
 import i18n from "../i18n/config";
 
-function formatNotificationContext(channelName, channelId, serverName) {
-  const parts = [];
+export interface NotificationSettings {
+  enableNotifications: boolean;
+  enableSoundEffects: boolean;
+  sfxLevel?: number;
+}
+
+export interface NotificationActionPayload {
+  type?: string;
+  action?: Record<string, unknown> | null;
+  avatar?: string | null;
+  senderName?: string | null;
+  roomCode?: string;
+  channelId?: string;
+  serverId?: string;
+  section?: string;
+  [key: string]: unknown;
+}
+
+export interface ShowToastOptions {
+  silent?: boolean;
+  icon?: string | null;
+  buttons?: unknown[] | null;
+  persistent?: boolean;
+  onDismiss?: (() => void) | null;
+}
+
+export interface NotificationTriggerData {
+  isMuted?: boolean;
+  isDeafened?: boolean;
+  isCurrentChannel?: boolean;
+  nickname?: string;
+  text?: string;
+  roomCode?: string;
+  channelId?: string;
+  channelName?: string;
+  serverId?: string;
+  serverName?: string;
+  avatar?: string | null;
+  [key: string]: unknown;
+}
+
+function formatNotificationContext(
+  channelName?: string | null,
+  channelId?: string | null,
+  serverName?: string | null
+): string {
+  const parts: string[] = [];
 
   const rawChannel = channelName || channelId || "";
   if (rawChannel) {
@@ -24,7 +69,7 @@ function formatNotificationContext(channelName, channelId, serverName) {
   return parts.join(" • ");
 }
 
-function sanitizeNotificationSender(nickname) {
+function sanitizeNotificationSender(nickname?: string | null): string {
   let sender = nickname || "Usuario";
   if (sender.toLowerCase() === "alguien") {
     sender = "Usuario";
@@ -36,6 +81,11 @@ function sanitizeNotificationSender(nickname) {
 }
 
 class NotificationManager {
+  settings: NotificationSettings;
+  userStatus: string;
+  _lastJoinTime: number;
+  _lastToastTime: Record<string, number>;
+
   constructor() {
     this.settings = {
       enableNotifications: true,
@@ -46,11 +96,11 @@ class NotificationManager {
     this._lastToastTime = {};
   }
 
-  setUserStatus(status) {
+  setUserStatus(status?: string | null): void {
     this.userStatus = status || "online";
   }
 
-  isDoNotDisturb() {
+  isDoNotDisturb(): boolean {
     if (this.userStatus === "dnd") return true;
     try {
       return typeof localStorage !== "undefined" && localStorage.getItem("onicord_explicit_status") === "dnd";
@@ -59,7 +109,7 @@ class NotificationManager {
     }
   }
 
-  setSettings(general) {
+  setSettings(general?: Partial<NotificationSettings> | null): void {
     this.settings = {
       enableNotifications: general?.enableNotifications ?? true,
       enableSoundEffects: general?.enableSoundEffects ?? true,
@@ -71,13 +121,13 @@ class NotificationManager {
     }
   }
 
-  playSound(soundName) {
+  playSound(soundName: string): void {
     if (soundEngine.getLevel() <= 0) return;
     if (window.__ONICORD_STREAMER_MODE__ && (soundName === "message" || soundName === "notification")) {
       return;
     }
 
-    const cueMap = {
+    const cueMap: Record<string, string> = {
       join: "connect",
       leave: "disconnect",
       mute: "toggle-off",
@@ -94,7 +144,16 @@ class NotificationManager {
     soundEngine.playCue(cue);
   }
 
-  showToast(title, message, type = "info", duration = 7500, action = null, avatar = null, senderName = null, options = null) {
+  showToast(
+    title: string,
+    message: string,
+    type = "info",
+    duration = 7500,
+    action: NotificationActionPayload | null = null,
+    avatar: string | null = null,
+    senderName: string | null = null,
+    options: ShowToastOptions | null = null
+  ): void {
     if (this.settings && this.settings.enableNotifications === false) return;
     if (this.isDoNotDisturb() && (type === "message" || action?.type === "message")) {
       return;
@@ -109,9 +168,9 @@ class NotificationManager {
     const safeId =
       Math.random().toString(36).substring(2, 10) + Date.now().toString(36);
 
-    let finalAction = action;
-    let finalAvatar = avatar;
-    let finalSenderName = senderName;
+    let finalAction: NotificationActionPayload | Record<string, unknown> | null = action;
+    let finalAvatar: string | null = avatar;
+    let finalSenderName: string | null = senderName;
 
     if (action && typeof action === "object" && (action.avatar || action.senderName) && !action.type) {
       finalAction = action.action || null;
@@ -139,12 +198,12 @@ class NotificationManager {
     );
   }
 
-  dismissToast(id) {
+  dismissToast(id?: string | null): void {
     if (!id) return;
     window.dispatchEvent(new CustomEvent("onicord:toast-dismiss", { detail: { id } }));
   }
 
-  notifySystem(title, body) {
+  notifySystem(title: string, body: string): Promise<unknown> {
     if (window.electronAPI?.testOSNotification) {
       return window.electronAPI.testOSNotification(title, body);
     }
@@ -155,7 +214,7 @@ class NotificationManager {
     return Promise.resolve({ success: false, reason: "NOT_SUPPORTED" });
   }
 
-  async notifyUpdateAvailable(version) {
+  async notifyUpdateAvailable(version: string): Promise<void> {
     const title = i18n.t("notifications.updateAvailableTitle", "Actualización disponible");
     const message = i18n.t("notifications.updateAvailableMsg", {
       version,
@@ -176,7 +235,7 @@ class NotificationManager {
     }
   }
 
-  async notifyUpdateDownloaded(version) {
+  async notifyUpdateDownloaded(version: string): Promise<void> {
     const title = i18n.t("notifications.updateDownloadedTitle", "Actualización lista");
     const message = i18n.t("notifications.updateDownloadedMsg", {
       version,
@@ -197,7 +256,7 @@ class NotificationManager {
     }
   }
 
-  trigger(actionType, data = {}) {
+  trigger(actionType: string, data: NotificationTriggerData = {}): void {
     switch (actionType) {
       case "LOCAL_JOIN_VOICE":
         this._lastJoinTime = Date.now();
