@@ -1,25 +1,38 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { cn } from "../../../lib/cn";
 
+export interface SplineDataPoint {
+  value: number;
+  label?: string;
+  [key: string]: unknown;
+}
+
+export interface SplineSparklineProps {
+  data?: SplineDataPoint[];
+  formatValue?: (value: number, item: SplineDataPoint) => string;
+  showArea?: boolean;
+  className?: string;
+}
+
 export default function SplineSparkline({
   data = [],
   formatValue = (v) => String(v),
   showArea = true,
   className = "",
-}) {
+}: SplineSparklineProps) {
   const uid = useId();
   const gradId = `${uid}-grad`;
   const fadeId = `${uid}-fade`;
   const maskId = `${uid}-mask`;
-  const containerRef = useRef(null);
+  const containerRef = useRef<HTMLDivElement | null>(null);
   const [size, setSize] = useState({ width: 260, height: 100 });
-  const [hoverIdx, setHoverIdx] = useState(null);
+  const [hoverIdx, setHoverIdx] = useState<number | null>(null);
 
   useEffect(() => {
     const el = containerRef.current;
     if (!el) return;
 
-    const update = (rect) => {
+    const update = (rect: { width: number; height: number }) => {
       const nextW = Math.round(rect.width);
       const nextH = Math.round(rect.height);
       if (nextW > 16 && nextH > 16) {

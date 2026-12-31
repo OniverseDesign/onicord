@@ -1,6 +1,23 @@
 import { useState } from "react";
 import { cn } from "../../../lib/cn";
 
+export interface TrackBarItem {
+  id?: string | number;
+  value: number;
+  label?: string;
+  [key: string]: unknown;
+}
+
+export interface TrackBarChartProps {
+  data?: TrackBarItem[];
+  highlightPeak?: boolean;
+  highlightLast?: boolean;
+  formatValue?: (value: number, item: TrackBarItem) => string;
+  showLabels?: boolean;
+  minBarPct?: number;
+  className?: string;
+}
+
 export default function TrackBarChart({
   data = [],
   highlightPeak = true,
@@ -9,8 +26,8 @@ export default function TrackBarChart({
   showLabels = true,
   minBarPct = 10,
   className = "",
-}) {
-  const [hoveredIdx, setHoveredIdx] = useState(null);
+}: TrackBarChartProps) {
+  const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
 
   if (!data || data.length === 0) {
     return null;

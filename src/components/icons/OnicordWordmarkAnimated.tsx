@@ -1,6 +1,14 @@
 import React from "react";
 
-export default function OnicordWordmarkAnimated({ className = "", style = {} }) {
+export interface OnicordWordmarkAnimatedProps {
+  className?: string;
+  style?: React.CSSProperties;
+}
+
+export default function OnicordWordmarkAnimated({
+  className = "",
+  style = {},
+}: OnicordWordmarkAnimatedProps) {
   return (
     <div className={`onicord-wordmark-wrapper ${className}`} style={style}>
       <svg

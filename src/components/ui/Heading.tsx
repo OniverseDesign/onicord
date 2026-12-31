@@ -1,7 +1,11 @@
 import React from "react";
 import { cn } from "../../lib/cn";
 
-const DEFAULT_LEVEL_SIZES = {
+export type HeadingLevel = 1 | 2 | 3 | 4 | 5 | 6;
+export type HeadingSize = "3xl" | "2xl" | "xl" | "lg" | "base" | "sm" | "xs";
+export type HeadingColor = "default" | "subtext" | "muted" | "accent" | "danger" | "success" | "white";
+
+const DEFAULT_LEVEL_SIZES: Record<number, HeadingSize> = {
   1: "xl",
   2: "lg",
   3: "base",
@@ -10,7 +14,7 @@ const DEFAULT_LEVEL_SIZES = {
   6: "xs",
 };
 
-const SIZE_CLASSES = {
+const SIZE_CLASSES: Record<HeadingSize, string> = {
   "3xl": "text-3xl font-extrabold tracking-tight",
   "2xl": "text-2xl font-bold tracking-tight",
   xl: "text-xl font-bold tracking-wide",
@@ -20,7 +24,7 @@ const SIZE_CLASSES = {
   xs: "text-xs font-bold uppercase tracking-wider",
 };
 
-const COLOR_CLASSES = {
+const COLOR_CLASSES: Record<HeadingColor, string> = {
   default: "text-onicord-text",
   subtext: "text-onicord-subtext",
   muted: "text-onicord-muted",
@@ -29,6 +33,14 @@ const COLOR_CLASSES = {
   success: "text-onicord-success",
   white: "text-onicord-on-scrim",
 };
+
+export interface HeadingProps extends React.HTMLAttributes<HTMLHeadingElement> {
+  level?: HeadingLevel | number;
+  size?: HeadingSize;
+  color?: HeadingColor;
+  truncate?: boolean;
+  children?: React.ReactNode;
+}
 
 /**
  * Componente de encabezado semántico y accesible para Onicord.
@@ -42,11 +54,11 @@ export default function Heading({
   className = "",
   children,
   ...props
-}) {
+}: HeadingProps) {
   const safeLevel = Math.min(Math.max(Number(level) || 2, 1), 6);
-  const Tag = `h${safeLevel}`;
+  const Tag = `h${safeLevel}` as React.ElementType;
 
-  const resolvedSize = size || DEFAULT_LEVEL_SIZES[safeLevel] || "base";
+  const resolvedSize: HeadingSize = size || DEFAULT_LEVEL_SIZES[safeLevel] || "base";
   const sizeClass = SIZE_CLASSES[resolvedSize] || SIZE_CLASSES.base;
   const colorClass = COLOR_CLASSES[color] || COLOR_CLASSES.default;
 

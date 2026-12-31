@@ -1,6 +1,6 @@
 import React, { memo } from 'react'
 
-const presetSizes = {
+const presetSizes: Record<string, number> = {
   xs: 14,
   sm: 16,
   base: 18,
@@ -8,6 +8,16 @@ const presetSizes = {
   xl: 24,
   '2xl': 30,
   '3xl': 36,
+}
+
+export interface MaterialIconProps extends Omit<React.HTMLAttributes<HTMLSpanElement>, 'children'> {
+  name?: string;
+  icon?: string;
+  size?: number | keyof typeof presetSizes | string;
+  fill?: boolean;
+  weight?: number;
+  grade?: number;
+  children?: React.ReactNode;
 }
 
 const MaterialIcon = memo(function MaterialIcon({
@@ -22,7 +32,7 @@ const MaterialIcon = memo(function MaterialIcon({
   style = {},
   children,
   ...props
-}) {
+}: MaterialIconProps) {
   const resolvedSize =
     typeof size === 'string'
       ? presetSizes[size] || 24

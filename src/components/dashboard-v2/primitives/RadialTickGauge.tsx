@@ -1,5 +1,14 @@
-import { useId } from "react";
+import React, { useId } from "react";
 import { cn } from "../../../lib/cn";
+
+export interface RadialTickGaugeProps {
+  value?: number;
+  max?: number;
+  ticks?: number;
+  arcDeg?: number;
+  className?: string;
+  centerContent?: React.ReactNode;
+}
 
 export default function RadialTickGauge({
   value = 0,
@@ -8,7 +17,7 @@ export default function RadialTickGauge({
   arcDeg = 200,
   className = "",
   centerContent = null,
-}) {
+}: RadialTickGaugeProps) {
   const uid = useId();
   const clampedPct = Math.max(0, Math.min(1, max > 0 ? value / max : 0));
   const activeCount = Math.round(clampedPct * ticks);

@@ -1,7 +1,11 @@
 import React from "react";
 import { useTranslation } from "react-i18next";
 
-export default function ChatDropZone({ isDragging }) {
+export interface ChatDropZoneProps {
+  isDragging?: boolean;
+}
+
+export default function ChatDropZone({ isDragging }: ChatDropZoneProps) {
   const { t } = useTranslation();
 
   if (!isDragging) return null;

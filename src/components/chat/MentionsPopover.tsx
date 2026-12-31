@@ -16,8 +16,62 @@ import {
   extractTextFromInput,
 } from "../../lib/inputFormatter";
 
+export interface MentionsPopoverHandle {
+  isOpen: boolean;
+  handleKeyDown: (e: React.KeyboardEvent | KeyboardEvent) => boolean;
+}
+
+interface MentionUserEntry {
+  id: string;
+  nickname?: string;
+  isMe: boolean;
+  [key: string]: unknown;
+}
+
+interface MentionSuggestion {
+  type: "user" | "role";
+  id: string | number;
+  name?: string | null;
+  isMe?: boolean;
+  color?: string;
+  subtitle: string;
+}
+
+interface MentionPeerLike {
+  id?: string;
+  userId?: string;
+  nickname?: string | null;
+}
+
+interface MentionRoleLike {
+  id: string | number;
+  name?: string | null;
+  color?: string;
+}
+
+export interface MentionsPopoverProps {
+  showMentionsPopup?: boolean;
+  input?: string;
+  setInput: (value: string) => void;
+  peers?: MentionPeerLike[] | Record<string, MentionPeerLike> | null;
+  profile?: {
+    id?: string;
+    nickname?: string;
+    [key: string]: unknown;
+  } | null;
+  server?: {
+    id?: string;
+    roomCode?: string;
+    savedMembers?: Record<string, MentionPeerLike> | MentionPeerLike[];
+  } | null;
+  roles?: MentionRoleLike[];
+  setShowMentionsPopup: (show: boolean) => void;
+  tyrannyInputRef?: React.RefObject<HTMLElement | null>;
+  t?: (key: string, defaultValue?: string) => string;
+}
+
 const MentionsPopover = memo(
-  forwardRef(function MentionsPopover(
+  forwardRef<MentionsPopoverHandle, MentionsPopoverProps>(function MentionsPopover(
     {
       showMentionsPopup,
       input,
@@ -34,7 +88,7 @@ const MentionsPopover = memo(
   ) {
     const [selectedIndex, setSelectedIndex] = useState(0);
     const hasNavigatedRef = useRef(false);
-    const itemRefs = useRef([]);
+    const itemRefs = useRef<Array<HTMLDivElement | null>>([]);
 
     useEffect(() => {
       setSelectedIndex(0);
@@ -47,7 +101,7 @@ const MentionsPopover = memo(
       profile?.nickname;
 
     const usersMap = useMemo(() => {
-      const map = new Map();
+      const map = new Map<string, MentionUserEntry>();
       if (profile && profile.id) {
         map.set(profile.id, {
           id: profile.id,
@@ -56,14 +110,20 @@ const MentionsPopover = memo(
         });
       }
 
-      const peerList = Array.isArray(peers) ? peers : Object.values(peers || {});
+      const savedMembersMap =
+        server?.savedMembers && !Array.isArray(server.savedMembers)
+          ? server.savedMembers
+          : null;
+      const peerList: MentionPeerLike[] = Array.isArray(peers)
+        ? peers
+        : Object.values(peers || {});
       for (const p of peerList) {
         const uId = p.id || p.userId;
         if (!uId) continue;
-        const saved = server?.savedMembers?.[uId];
+        const saved = savedMembersMap?.[uId];
         map.set(uId, {
           id: uId,
-          nickname: saved?.nickname || p.nickname,
+          nickname: (saved?.nickname || p.nickname) ?? undefined,
           isMe: false,
         });
       }
@@ -77,7 +137,7 @@ const MentionsPopover = memo(
           if (!map.has(sm.id)) {
             map.set(sm.id, {
               id: sm.id,
-              nickname: sm.nickname,
+              nickname: sm.nickname ?? undefined,
               isMe: sm.id === profile?.id,
             });
           }
@@ -95,7 +155,7 @@ const MentionsPopover = memo(
       ? ultimaPalabra.substring(1).toLowerCase()
       : "";
 
-    const filteredUsers = useMemo(() => {
+    const filteredUsers = useMemo<MentionSuggestion[]>(() => {
       return allUsers
         .filter((u) => u.nickname?.toLowerCase().startsWith(busqueda))
         .map((u) => ({
@@ -109,7 +169,7 @@ const MentionsPopover = memo(
         }));
     }, [allUsers, busqueda, t]);
 
-    const filteredRoles = useMemo(() => {
+    const filteredRoles = useMemo<MentionSuggestion[]>(() => {
       return (roles || [])
         .filter((r) => r.name?.toLowerCase().startsWith(busqueda))
         .map((r) => ({
@@ -121,7 +181,7 @@ const MentionsPopover = memo(
         }));
     }, [roles, busqueda, t]);
 
-    const suggestions = useMemo(
+    const suggestions = useMemo<MentionSuggestion[]>(
       () => [...filteredRoles, ...filteredUsers],
       [filteredRoles, filteredUsers]
     );
@@ -141,7 +201,7 @@ const MentionsPopover = memo(
     }, [validIndex]);
 
     const selectMention = useCallback(
-      (item) => {
+      (item: MentionSuggestion | undefined) => {
         if (!item) return;
 
         const el = tyrannyInputRef?.current;
@@ -273,7 +333,9 @@ const MentionsPopover = memo(
             return (
               <div
                 key={`${item.type}-${item.id}`}
-                ref={(el) => (itemRefs.current[index] = el)}
+                ref={(el) => {
+                  itemRefs.current[index] = el;
+                }}
                 onClick={() => selectMention(item)}
                 onMouseEnter={() => setSelectedIndex(index)}
                 className={`flex items-center justify-between px-2.5 py-1.5 rounded cursor-pointer transition-colors text-xs group ${

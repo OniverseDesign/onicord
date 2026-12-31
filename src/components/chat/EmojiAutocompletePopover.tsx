@@ -21,8 +21,45 @@ import {
 } from "../../lib/emojiData";
 import { getMediaUrl } from "../../lib/media";
 
+export interface EmojiQueryState {
+  query: string;
+  startIndex: number;
+  endIndex: number;
+}
+
+export interface EmojiAutocompleteHandle {
+  isOpen: boolean;
+  handleKeyDown: (e: React.KeyboardEvent | KeyboardEvent) => boolean;
+}
+
+interface EmojiPeerLike {
+  id?: string;
+  nickname?: string;
+}
+
+interface EmojiSuggestionItem {
+  emoji: string;
+  shortcode: string;
+  isCustom?: boolean;
+  token?: string;
+  localPath?: string | null;
+  categoryId?: string;
+  categoryName?: string;
+}
+
+export interface EmojiAutocompletePopoverProps {
+  emojiQuery?: EmojiQueryState | null;
+  input?: string;
+  setInput: (value: string) => void;
+  setEmojiQuery: (value: EmojiQueryState | null) => void;
+  tyrannyInputRef?: React.RefObject<HTMLElement | null>;
+  profile?: { id?: string; nickname?: string } | null;
+  peers?: Record<string, EmojiPeerLike> | EmojiPeerLike[] | null;
+  t?: (key: string, defaultValue?: string) => string;
+}
+
 const EmojiAutocompletePopover = memo(
-  forwardRef(function EmojiAutocompletePopover(
+  forwardRef<EmojiAutocompleteHandle, EmojiAutocompletePopoverProps>(function EmojiAutocompletePopover(
     {
       emojiQuery,
       input,
@@ -37,7 +74,7 @@ const EmojiAutocompletePopover = memo(
   ) {
     const [selectedIndex, setSelectedIndex] = useState(0);
     const [customVersion, setCustomVersion] = useState(0);
-    const itemRefs = useRef([]);
+    const itemRefs = useRef<Array<HTMLDivElement | null>>([]);
 
     useEffect(() => {
       return subscribeCustomEmojis(() => setCustomVersion((v) => v + 1));
@@ -47,12 +84,12 @@ const EmojiAutocompletePopover = memo(
       setSelectedIndex(0);
     }, [emojiQuery?.query]);
 
-    const suggestions = useMemo(() => {
+    const suggestions = useMemo<EmojiSuggestionItem[]>(() => {
       if (!emojiQuery?.query) return [];
       return searchEmojis(emojiQuery.query, {
         recentEmojis: getRecentEmojis(),
         limit: 10,
-      });
+      }) as EmojiSuggestionItem[];
     }, [emojiQuery?.query, customVersion]);
 
     const validIndex =
@@ -81,7 +118,7 @@ const EmojiAutocompletePopover = memo(
     );
 
     const selectEmoji = useCallback(
-      (item) => {
+      (item: EmojiSuggestionItem | undefined) => {
         if (!item || !emojiQuery) return;
 
         const el = tyrannyInputRef?.current;
@@ -97,7 +134,7 @@ const EmojiAutocompletePopover = memo(
 
         const prefix = currentText.slice(0, start);
         const after = currentText.slice(end);
-        const value = item.isCustom ? item.token : item.emoji;
+        const value = item.isCustom ? (item.token ?? item.emoji) : item.emoji;
         const inserted = after.startsWith(" ") ? value : `${value} `;
         const newText = prefix + inserted + after;
         const newCursorPos = prefix.length + inserted.length;
@@ -194,7 +231,9 @@ const EmojiAutocompletePopover = memo(
             return (
               <div
                 key={item.emoji}
-                ref={(el) => (itemRefs.current[index] = el)}
+                ref={(el) => {
+                  itemRefs.current[index] = el;
+                }}
                 onClick={() => selectEmoji(item)}
                 onMouseEnter={() => setSelectedIndex(index)}
                 className={`flex items-center justify-between px-2.5 py-1.5 rounded cursor-pointer transition-colors text-xs group ${

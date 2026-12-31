@@ -332,6 +332,12 @@ export interface ElectronAPIOverrides {
     displayText?: string;
   }) => Promise<unknown>;
   on: (event: string, callback: (...args: unknown[]) => void) => () => void;
+  execPluginCommand: (
+    text: unknown,
+    author?: unknown,
+    roomCode?: unknown,
+    channelId?: unknown
+  ) => Promise<unknown>;
   onInviteDetailsUpdated: (
     callback: (details: {
       roomCode: string;

@@ -1,11 +1,21 @@
-import { memo, useState } from "react";
+import React, { memo, useState } from "react";
 import { useMusicPlaybackStore } from "../../stores/useMusicPlaybackStore";
 
-function formatSeconds(sec) {
+function formatSeconds(sec: number): string {
   if (!Number.isFinite(sec) || sec < 0) return "0:00";
   const m = Math.floor(sec / 60);
   const s = Math.floor(sec % 60);
   return `${m}:${s.toString().padStart(2, "0")}`;
+}
+
+export interface MusicProgressBarProps {
+  durationLabel?: string;
+  timeTextClassName?: string;
+  trackClassName?: string;
+  fillClassName?: string;
+  wrapperClassName?: string;
+  onSeek?: ((seconds: number) => void) | null;
+  canSeek?: boolean;
 }
 
 /**
@@ -20,39 +30,39 @@ const MusicProgressBar = memo(function MusicProgressBar({
   wrapperClassName = "w-full",
   onSeek = null,
   canSeek = false,
-}) {
+}: MusicProgressBarProps) {
   const currentTimeFormatted = useMusicPlaybackStore((s) => s.currentTimeFormatted);
   const progressPercent = useMusicPlaybackStore((s) => s.progressPercent);
   const durationSec = useMusicPlaybackStore((s) => s.durationSec);
   const isLoadingTrack = useMusicPlaybackStore((s) => s.isLoadingTrack);
 
-  const [dragRatio, setDragRatio] = useState(null);
+  const [dragRatio, setDragRatio] = useState<number | null>(null);
   const interactive = Boolean(canSeek && typeof onSeek === "function" && durationSec > 0);
 
-  const computeRatio = (e) => {
+  const computeRatio = (e: React.PointerEvent<HTMLDivElement>): number => {
     const rect = e.currentTarget.getBoundingClientRect();
     if (!rect.width) return 0;
     return Math.min(1, Math.max(0, (e.clientX - rect.left) / rect.width));
   };
 
-  const handlePointerDown = (e) => {
+  const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!interactive) return;
     e.stopPropagation();
     e.currentTarget.setPointerCapture?.(e.pointerId);
     setDragRatio(computeRatio(e));
   };
 
-  const handlePointerMove = (e) => {
+  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!interactive || dragRatio === null) return;
     setDragRatio(computeRatio(e));
   };
 
-  const handlePointerUp = (e) => {
+  const handlePointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!interactive || dragRatio === null) return;
     const finalRatio = computeRatio(e);
     setDragRatio(null);
     e.currentTarget.releasePointerCapture?.(e.pointerId);
-    onSeek(finalRatio * durationSec);
+    onSeek?.(finalRatio * durationSec);
   };
 
   const handlePointerCancel = () => {

@@ -1,10 +1,31 @@
 import React, { memo, useRef, useLayoutEffect, useState } from "react";
 import { createPortal } from "react-dom";
 
-const FloatingFormattingBar = memo(({ selection, applyFormatting, t }) => {
-  const barRef = useRef(null);
+export interface SelectionBounds {
+  left: number;
+  right: number;
+  width: number;
+}
+
+export interface FloatingFormattingSelection {
+  x?: number;
+  left?: number;
+  y?: number;
+  top?: number;
+  placement?: "top" | "bottom" | string;
+  containerBounds?: SelectionBounds | null;
+}
+
+export interface FloatingFormattingBarProps {
+  selection?: FloatingFormattingSelection | null;
+  applyFormatting: (prefix: string, suffix: string) => void;
+  t: (key: string, defaultValue?: string) => string;
+}
+
+const FloatingFormattingBar = memo(({ selection, applyFormatting, t }: FloatingFormattingBarProps) => {
+  const barRef = useRef<HTMLDivElement | null>(null);
   const targetX = selection?.x ?? selection?.left;
-  const [adjustedX, setAdjustedX] = useState(targetX);
+  const [adjustedX, setAdjustedX] = useState<number | undefined>(targetX);
 
   useLayoutEffect(() => {
     if (!barRef.current || !selection) return;

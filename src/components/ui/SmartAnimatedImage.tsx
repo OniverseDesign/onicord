@@ -1,12 +1,12 @@
 import React, { useState, useRef, useEffect, useCallback } from "react";
 
-const getContinuousAnimationsSetting = () => {
+const getContinuousAnimationsSetting = (): boolean => {
   try {
     const raw = localStorage.getItem("onicord_general_settings");
     if (raw) {
-      const parsed = JSON.parse(raw);
+      const parsed = JSON.parse(raw) as { enableContinuousAnimations?: boolean };
       if (parsed.enableContinuousAnimations !== undefined) {
-        return parsed.enableContinuousAnimations;
+        return Boolean(parsed.enableContinuousAnimations);
       }
     }
   } catch (e) {
@@ -15,20 +15,22 @@ const getContinuousAnimationsSetting = () => {
   return true; // default
 };
 
-const settingsSubscribers = new Set();
+type SettingsListener = (enabled: boolean) => void;
+const settingsSubscribers = new Set<SettingsListener>();
 let globalListenersAttached = false;
 
-function handleGlobalSettingsUpdate(e) {
+function handleGlobalSettingsUpdate(e: Event) {
+  const custom = e as CustomEvent<{ enableContinuousAnimations?: boolean }>;
   const nextVal =
-    e?.detail?.enableContinuousAnimations !== undefined
-      ? Boolean(e.detail.enableContinuousAnimations)
+    custom?.detail?.enableContinuousAnimations !== undefined
+      ? Boolean(custom.detail.enableContinuousAnimations)
       : getContinuousAnimationsSetting();
   for (const listener of settingsSubscribers) {
     listener(nextVal);
   }
 }
 
-function subscribeContinuousAnimations(listener) {
+function subscribeContinuousAnimations(listener: SettingsListener): () => void {
   settingsSubscribers.add(listener);
   if (!globalListenersAttached && typeof window !== "undefined") {
     globalListenersAttached = true;
@@ -47,6 +49,17 @@ function subscribeContinuousAnimations(listener) {
   };
 }
 
+export interface SmartAnimatedImageProps {
+  src?: string;
+  alt?: string;
+  className?: string;
+  style?: React.CSSProperties;
+  timestamp?: number | null;
+  isAvatar?: boolean;
+  animateOnHoverOnly?: boolean;
+  externalHovered?: boolean;
+}
+
 export default function SmartAnimatedImage({
   src,
   alt = "",
@@ -56,7 +69,7 @@ export default function SmartAnimatedImage({
   isAvatar = false,
   animateOnHoverOnly = false,
   externalHovered = false,
-}) {
+}: SmartAnimatedImageProps) {
   const [enableContinuousAnimations, setEnableContinuousAnimations] = useState(getContinuousAnimationsSetting);
   const [isHovered, setIsHovered] = useState(false);
   const [isPlayingMinTime, setIsPlayingMinTime] = useState(false);
@@ -65,8 +78,8 @@ export default function SmartAnimatedImage({
     return Date.now() - timestamp < 4000;
   });
   const [showCanvas, setShowCanvas] = useState(false);
-  const canvasRef = useRef(null);
-  const imgRef = useRef(null);
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const imgRef = useRef<HTMLImageElement | null>(null);
 
   // Listen to storage changes or custom settings event via shared module-level listener
   useEffect(() => {
@@ -89,7 +102,7 @@ export default function SmartAnimatedImage({
     }
   }, [isJustArrived, timestamp]);
 
-  const timerRef = useRef(null);
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const effectiveHovered = isHovered || externalHovered;
   const useStaticCanvas = !enableContinuousAnimations || animateOnHoverOnly;
 
@@ -127,6 +140,7 @@ export default function SmartAnimatedImage({
         canvas.height = h;
         
         const ctx = canvas.getContext("2d");
+        if (!ctx) return false;
         try {
           ctx.clearRect(0, 0, w, h);
           ctx.drawImage(img, 0, 0, w, h);

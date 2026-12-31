@@ -1,8 +1,28 @@
-import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
+import React, { useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 
-const calculateFlameCoords = (rect) => {
+export interface FlamePopoverRect {
+  left: number;
+  top: number;
+  bottom: number;
+  width: number;
+}
+
+export interface FlameTier {
+  name: string;
+  color: string;
+}
+
+export interface FlamePopoverProps {
+  rect?: FlamePopoverRect | null;
+  tier: FlameTier;
+  currentDays: number;
+  isServer?: boolean;
+  onClose?: () => void;
+}
+
+const calculateFlameCoords = (rect: FlamePopoverRect | null | undefined): { top: number; left: number } => {
   if (!rect) return { top: 0, left: 0 };
 
   const popoverWidth = 260;
@@ -29,9 +49,9 @@ const calculateFlameCoords = (rect) => {
   return { top, left };
 };
 
-export default function FlamePopover({ rect, tier, currentDays, isServer, onClose }) {
+export default function FlamePopover({ rect, tier, currentDays, isServer }: FlamePopoverProps) {
   const { t } = useTranslation();
-  const popoverRef = useRef(null);
+  const popoverRef = useRef<HTMLDivElement | null>(null);
   const [coords, setCoords] = useState(() => calculateFlameCoords(rect));
 
   useLayoutEffect(() => {

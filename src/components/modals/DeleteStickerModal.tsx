@@ -3,7 +3,23 @@ import { createPortal } from "react-dom";
 import { cn } from "../../lib/cn";
 import { useInternalClose } from "../../hooks/useAnimatedMount";
 
-export default function DeleteStickerModal({ sticker, onClose, onConfirm }) {
+export interface DeleteStickerItem {
+  id: string;
+  name?: string;
+  base64?: string;
+}
+
+export interface DeleteStickerModalProps {
+  sticker?: DeleteStickerItem | null;
+  onClose: () => void;
+  onConfirm: () => void;
+}
+
+export default function DeleteStickerModal({
+  sticker,
+  onClose,
+  onConfirm,
+}: DeleteStickerModalProps) {
   const { isClosing, triggerClose } = useInternalClose(onClose, 140);
   if (!sticker) return null;
 
