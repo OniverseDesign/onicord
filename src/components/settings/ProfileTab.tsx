@@ -1,4 +1,10 @@
-import React, { useRef, useMemo, useState, useEffect } from "react";
+import React, {
+  useRef,
+  useMemo,
+  useState,
+  useEffect,
+  type ChangeEvent,
+} from "react";
 import { useTranslation } from "react-i18next";
 import UserProfilePopout from "../ui/UserProfilePopout";
 import Select from "../ui/Select";
@@ -10,6 +16,52 @@ import { ModalInput } from "../ui/ModalShell";
 import { copyTextToClipboard } from "../../lib/clipboard";
 
 const MAX_AVATAR_SIZE = 8 * 1024 * 1024;
+
+interface ServerProfileOverride {
+  nickname?: string;
+  avatar?: string | null;
+  banner?: string | null;
+  customLink?: string;
+  profileColor?: string;
+  customStatus?: string;
+  [key: string]: unknown;
+}
+
+interface ProfileTabServer {
+  id?: string;
+  roomCode?: string;
+  [key: string]: unknown;
+}
+
+interface LocalSecurityIdentity {
+  fingerprint?: string;
+  [key: string]: unknown;
+}
+
+export interface ProfileTabProps {
+  nickname: string;
+  setNickname: (val: string) => void;
+  avatar: string | null;
+  setAvatar: (val: string | null) => void;
+  banner: string | null;
+  setBanner: (val: string | null) => void;
+  customLink: string;
+  setCustomLink: (val: string) => void;
+  profileColor: string;
+  setProfileColor: (val: string) => void;
+  showRichPresence: boolean;
+  setShowRichPresence: (val: boolean) => void;
+  customStatus: string;
+  setCustomStatus: (val: string) => void;
+  setError: (err: string | null) => void;
+  servers?: ProfileTabServer[];
+  currentServer?: ProfileTabServer | null;
+  serverProfiles?: Record<string, ServerProfileOverride>;
+  selectedScope?: string;
+  onScopeChange?: (scope: string) => void;
+  onUpdateServerProfile?: (scopeKey: string, patch: Partial<ServerProfileOverride>) => void;
+  onResetServerProfile?: (scopeKey: string | null) => void;
+}
 
 export default function ProfileTab({
   nickname,
@@ -34,11 +86,11 @@ export default function ProfileTab({
   onScopeChange,
   onUpdateServerProfile,
   onResetServerProfile,
-}) {
+}: ProfileTabProps) {
   const { t } = useTranslation();
-  const fileRef = useRef(null);
-  const bannerFileRef = useRef(null);
-  const [localIdentity, setLocalIdentity] = useState(null);
+  const fileRef = useRef<HTMLInputElement | null>(null);
+  const bannerFileRef = useRef<HTMLInputElement | null>(null);
+  const [localIdentity, setLocalIdentity] = useState<LocalSecurityIdentity | null>(null);
   const [copiedFingerprint, setCopiedFingerprint] = useState(false);
 
   useEffect(() => {
@@ -46,7 +98,7 @@ export default function ProfileTab({
     window.electronAPI
       ?.getLocalSecurityIdentity?.()
       .then((res) => {
-        if (active && res) setLocalIdentity(res);
+        if (active && res) setLocalIdentity(res as LocalSecurityIdentity);
       })
       .catch(() => {});
     return () => {
@@ -95,8 +147,8 @@ export default function ProfileTab({
     ? (currentServerOverride.customStatus ?? "")
     : customStatus;
 
-  const handleScopeSelectChange = (e) => {
-    const val = e.target.value;
+  const handleScopeSelectChange = (e: { target: { value?: string | number } }) => {
+    const val = String(e.target.value ?? "");
     if (val === "global") {
       onScopeChange?.("global");
     } else {
@@ -121,7 +173,7 @@ export default function ProfileTab({
     [t, currentServerKey],
   );
 
-  const handleNickChange = (val) => {
+  const handleNickChange = (val: string) => {
     if (isServerScope && activeScopeKey) {
       onUpdateServerProfile?.(activeScopeKey, { nickname: val });
     } else {
@@ -129,7 +181,7 @@ export default function ProfileTab({
     }
   };
 
-  const handleStatusChange = (val) => {
+  const handleStatusChange = (val: string) => {
     if (isServerScope && activeScopeKey) {
       onUpdateServerProfile?.(activeScopeKey, { customStatus: val });
     } else {
@@ -137,7 +189,7 @@ export default function ProfileTab({
     }
   };
 
-  const handleLinkChange = (val) => {
+  const handleLinkChange = (val: string) => {
     if (isServerScope && activeScopeKey) {
       onUpdateServerProfile?.(activeScopeKey, { customLink: val });
     } else {
@@ -145,7 +197,7 @@ export default function ProfileTab({
     }
   };
 
-  const handleColorChange = (val) => {
+  const handleColorChange = (val: string) => {
     if (isServerScope && activeScopeKey) {
       onUpdateServerProfile?.(activeScopeKey, { profileColor: val });
     } else {
@@ -153,7 +205,7 @@ export default function ProfileTab({
     }
   };
 
-  const handleAvatarChange = (e) => {
+  const handleAvatarChange = (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
     if (!file.type.startsWith("image/")) {
@@ -170,7 +222,7 @@ export default function ProfileTab({
     }
     const reader = new FileReader();
     reader.onload = () => {
-      const dataUrl = reader.result;
+      const dataUrl = typeof reader.result === "string" ? reader.result : null;
       if (isServerScope && activeScopeKey) {
         onUpdateServerProfile?.(activeScopeKey, { avatar: dataUrl });
       } else {
@@ -190,7 +242,7 @@ export default function ProfileTab({
     }
   };
 
-  const handleBannerChange = (e) => {
+  const handleBannerChange = (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
     const ALLOWED = [
@@ -223,7 +275,7 @@ export default function ProfileTab({
     }
     const reader = new FileReader();
     reader.onload = () => {
-      const dataUrl = reader.result;
+      const dataUrl = typeof reader.result === "string" ? reader.result : null;
       if (isServerScope && activeScopeKey) {
         onUpdateServerProfile?.(activeScopeKey, { banner: dataUrl });
       } else {
@@ -443,7 +495,7 @@ export default function ProfileTab({
                   <button
                     type="button"
                     onClick={() => {
-                      copyTextToClipboard(localIdentity.fingerprint);
+                      copyTextToClipboard(localIdentity.fingerprint!);
                       setCopiedFingerprint(true);
                       setTimeout(() => setCopiedFingerprint(false), 2000);
                     }}
@@ -520,7 +572,6 @@ export default function ProfileTab({
             />
 
             <UserProfilePopout
-              className="!shadow-none"
               isInlinePreview={true}
               member={{
                 id: "preview-user",
@@ -530,7 +581,7 @@ export default function ProfileTab({
                   currentNick.trim() &&
                   currentNick.trim() !== nickname
                     ? nickname
-                    : null,
+                    : undefined,
                 avatar: previewAvatar,
                 banner: previewBanner,
                 customStatus: previewCustomStatus,

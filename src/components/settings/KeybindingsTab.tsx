@@ -1,15 +1,32 @@
-import React, { useState, useEffect } from "react";
+import React, {
+  useState,
+  useEffect,
+  type Dispatch,
+  type SetStateAction,
+} from "react";
 import { useTranslation } from "react-i18next";
 import MaterialIcon from "../icons/MaterialIcon";
 import Select from "../ui/Select";
 import { DEFAULT_KEYBINDINGS, isMac } from "../../lib/defaultKeybindings";
 
+export interface KeybindingEntry {
+  id: string;
+  action: string;
+  shortcut: string;
+  [key: string]: unknown;
+}
+
+export interface KeybindingsTabProps {
+  keybindings?: KeybindingEntry[];
+  setKeybindings: Dispatch<SetStateAction<KeybindingEntry[]>>;
+}
+
 export default function KeybindingsTab({
   keybindings = [],
   setKeybindings,
-}) {
+}: KeybindingsTabProps) {
   const { t } = useTranslation();
-  const [recordingId, setRecordingId] = useState(null);
+  const [recordingId, setRecordingId] = useState<string | null>(null);
 
   const ACTIONS = [
     { value: "toggle_mute", label: t("keybindings.actions.toggleMute", "Alternar Silencio") },
@@ -38,11 +55,11 @@ export default function KeybindingsTab({
   useEffect(() => {
     if (!recordingId) return;
 
-    const handleKeyDown = (e) => {
+    const handleKeyDown = (e: KeyboardEvent) => {
       e.preventDefault();
       e.stopPropagation();
 
-      const parts = [];
+      const parts: string[] = [];
       if (e.ctrlKey) parts.push("Ctrl");
       if (e.shiftKey) parts.push("Shift");
       if (e.altKey) parts.push(isMac ? "Option" : "Alt");
@@ -76,7 +93,7 @@ export default function KeybindingsTab({
       }
     };
 
-    const handleKeyUp = (e) => {
+    const handleKeyUp = (e: KeyboardEvent) => {
       const modifierKeys = ["Control", "Shift", "Alt", "Meta"];
       if (modifierKeys.includes(e.key)) {
         setKeybindings((prev) => {
@@ -93,12 +110,12 @@ export default function KeybindingsTab({
       }
     };
 
-    const handleMouseDown = (e) => {
+    const handleMouseDown = (e: MouseEvent) => {
       if (e.button === 1 || e.button >= 3) {
         e.preventDefault();
         e.stopPropagation();
 
-        const parts = [];
+        const parts: string[] = [];
         if (e.ctrlKey) parts.push("Ctrl");
         if (e.shiftKey) parts.push("Shift");
         if (e.altKey) parts.push(isMac ? "Option" : "Alt");
@@ -141,13 +158,13 @@ export default function KeybindingsTab({
     setRecordingId(newId);
   };
 
-  const handleActionChange = (id, action) => {
+  const handleActionChange = (id: string, action: string) => {
     setKeybindings((prev) =>
       prev.map((kb) => (kb.id === id ? { ...kb, action } : kb)),
     );
   };
 
-  const handleDelete = (id) => {
+  const handleDelete = (id: string) => {
     setKeybindings((prev) => prev.filter((kb) => kb.id !== id));
   };
 
@@ -205,7 +222,7 @@ export default function KeybindingsTab({
                 <div className="flex-1 min-w-0">
                   <Select
                     value={kb.action}
-                    onChange={(e) => handleActionChange(kb.id, e.target.value)}
+                    onChange={(e) => handleActionChange(kb.id, String(e.target.value))}
                     options={ACTIONS}
                     className="w-full"
                   />

@@ -1,4 +1,10 @@
-import { useState, useEffect, useRef, useMemo } from "react";
+import {
+  useState,
+  useEffect,
+  useRef,
+  useMemo,
+  type ChangeEvent,
+} from "react";
 import { useTranslation } from "react-i18next";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { ModalInput, ModalButton } from "../ui/ModalShell";
@@ -13,7 +19,47 @@ const MAX_GIF_BYTES = 2 * 1024 * 1024;
 const EMOJI_CATALOG_URL =
   "https://raw.githubusercontent.com/OniverseDesign/onicord-emojis/main/index.json";
 
-function sanitizeEmojiShortcode(raw, fallback = "emoji") {
+interface EmojiRecord {
+  id: string;
+  shortcode?: string;
+  ext?: string;
+  animated?: boolean;
+  localPath?: string | null;
+  [key: string]: unknown;
+}
+
+interface PendingEmojiUpload {
+  tempId: string;
+  fileName: string;
+  previewUrl: string;
+  dataUrl: string;
+  ext: string;
+  animated: boolean;
+  shortcode: string;
+}
+
+interface OptimizedEmojiResult {
+  tooLarge?: boolean;
+  dataUrl?: string;
+  previewUrl?: string;
+  ext?: string;
+  animated?: boolean;
+}
+
+interface CatalogEmojiPack {
+  id: string;
+  name: string;
+  version?: string;
+  author?: string;
+  description?: string;
+  icon?: string;
+  emojisCount?: number;
+  count?: number;
+  downloadUrl?: string;
+  [key: string]: unknown;
+}
+
+function sanitizeEmojiShortcode(raw: unknown, fallback = "emoji") {
   let cleaned = String(raw || "")
     .trim()
     .toLowerCase()
@@ -30,7 +76,7 @@ function sanitizeEmojiShortcode(raw, fallback = "emoji") {
   return cleaned;
 }
 
-function extractShortcodeFromFilename(fileName, fallback = "emoji") {
+function extractShortcodeFromFilename(fileName: string, fallback = "emoji") {
   const base = String(fileName || "").split(/[\\/]/).pop() || "";
   const noExt = base.includes(".") ? base.slice(0, base.lastIndexOf(".")) : base;
   const stripped = noExt.replace(
@@ -40,9 +86,9 @@ function extractShortcodeFromFilename(fileName, fallback = "emoji") {
   return sanitizeEmojiShortcode(stripped, fallback);
 }
 
-function isNewerVersion(catalogVer, installedVer) {
+function isNewerVersion(catalogVer: unknown, installedVer: unknown) {
   if (!catalogVer || !installedVer) return false;
-  const clean = (v) =>
+  const clean = (v: unknown) =>
     String(v)
       .replace(/^v/i, "")
       .trim()
@@ -59,7 +105,7 @@ function isNewerVersion(catalogVer, installedVer) {
   return false;
 }
 
-function readFileAsDataUrl(file) {
+function readFileAsDataUrl(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(String(reader.result || ""));
@@ -68,7 +114,9 @@ function readFileAsDataUrl(file) {
   });
 }
 
-function optimizeStaticDataUrl(rawUrl) {
+function optimizeStaticDataUrl(
+  rawUrl: string
+): Promise<{ dataUrl: string; previewUrl: string; ext: string; animated: boolean }> {
   return new Promise((resolve, reject) => {
     const img = new Image();
     img.onload = () => {
@@ -80,6 +128,10 @@ function optimizeStaticDataUrl(rawUrl) {
         canvas.width = w;
         canvas.height = h;
         const ctx = canvas.getContext("2d");
+        if (!ctx) {
+          reject(new Error("Canvas context unavailable"));
+          return;
+        }
         ctx.clearRect(0, 0, w, h);
         ctx.drawImage(img, 0, 0, w, h);
 
@@ -104,7 +156,7 @@ function optimizeStaticDataUrl(rawUrl) {
   });
 }
 
-async function optimizeEmojiImage(file) {
+async function optimizeEmojiImage(file: File): Promise<OptimizedEmojiResult> {
   const isGif =
     file.type === "image/gif" || file.name.toLowerCase().endsWith(".gif");
 
@@ -127,24 +179,24 @@ async function optimizeEmojiImage(file) {
 
 export default function EmojiManagerTab() {
   const { t } = useTranslation();
-  const [myEmojis, setMyEmojis] = useState([]);
-  const [packs, setPacks] = useState({});
+  const [myEmojis, setMyEmojis] = useState<EmojiRecord[]>([]);
+  const [packs, setPacks] = useState<Record<string, string[]>>({});
   const [newPackName, setNewPackName] = useState("");
   const [isUploading, setIsUploading] = useState(false);
-  const [pendingUploads, setPendingUploads] = useState([]);
+  const [pendingUploads, setPendingUploads] = useState<PendingEmojiUpload[]>([]);
   const [stagingPackName, setStagingPackName] = useState("");
-  const [packToDestroy, setPackToDestroy] = useState(null);
-  const [emojiToDelete, setEmojiToDelete] = useState(null);
+  const [packToDestroy, setPackToDestroy] = useState<string | null>(null);
+  const [emojiToDelete, setEmojiToDelete] = useState<EmojiRecord | null>(null);
 
-  const [catalogPacks, setCatalogPacks] = useState([]);
+  const [catalogPacks, setCatalogPacks] = useState<CatalogEmojiPack[]>([]);
   const [loadingCatalog, setLoadingCatalog] = useState(false);
-  const [downloadingPackId, setDownloadingPackId] = useState(null);
-  const [failedIcons, setFailedIcons] = useState({});
+  const [downloadingPackId, setDownloadingPackId] = useState<string | null>(null);
+  const [failedIcons, setFailedIcons] = useState<Record<string, boolean>>({});
   const [currentUserNickname, setCurrentUserNickname] = useState("");
 
-  const [selectedEmojiIds, setSelectedEmojiIds] = useState([]);
-  const [editingPackOriginalName, setEditingPackOriginalName] = useState(null);
-  const [editingEmojiId, setEditingEmojiId] = useState(null);
+  const [selectedEmojiIds, setSelectedEmojiIds] = useState<string[]>([]);
+  const [editingPackOriginalName, setEditingPackOriginalName] = useState<string | null>(null);
+  const [editingEmojiId, setEditingEmojiId] = useState<string | null>(null);
   const [editingShortcodeValue, setEditingShortcodeValue] = useState("");
 
   const [alertModal, setAlertModal] = useState({
@@ -153,10 +205,10 @@ export default function EmojiManagerTab() {
     msg: "",
   });
 
-  const libraryContainerRef = useRef(null);
+  const libraryContainerRef = useRef<HTMLDivElement | null>(null);
   const COLUMNS = 5;
   const emojiRows = useMemo(() => {
-    const rows = [];
+    const rows: EmojiRecord[][] = [];
     for (let i = 0; i < myEmojis.length; i += COLUMNS) {
       rows.push(myEmojis.slice(i, i + COLUMNS));
     }
@@ -173,7 +225,7 @@ export default function EmojiManagerTab() {
   const loadData = () => {
     if (!window.electronAPI?.listLocalEmojis) return;
     window.electronAPI.listLocalEmojis().then((list) => {
-      setMyEmojis(list || []);
+      setMyEmojis((list || []) as unknown as EmojiRecord[]);
       try {
         const savedPacks = JSON.parse(
           localStorage.getItem(EMOJI_PACKS_KEY) || "{}"
@@ -213,30 +265,35 @@ export default function EmojiManagerTab() {
       });
   }, []);
 
-  const handleAddFiles = async (e) => {
+  const handleAddFiles = async (e: ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files;
     if (!files || files.length === 0) return;
     setIsUploading(true);
 
-    const stagedBatch = [];
-    const usedCodes = new Set(
+    const stagedBatch: PendingEmojiUpload[] = [];
+    const usedCodes = new Set<string>(
       [
         ...myEmojis.map((item) => item.shortcode),
         ...pendingUploads.map((item) => item.shortcode),
-      ].filter(Boolean)
+      ].filter((c): c is string => Boolean(c))
     );
     let skippedLargeGif = 0;
 
     for (const file of Array.from(files)) {
-      const ext = file.name.split(".").pop().toLowerCase();
+      const ext = file.name.split(".").pop()?.toLowerCase() || "";
 
       if (ext === "onipkg") {
         try {
           const arrayBuffer = await file.arrayBuffer();
-          const response = await window.electronAPI.importEmojiPackRaw(
+          const response = (await window.electronAPI?.importEmojiPackRaw?.(
             new Uint8Array(arrayBuffer)
-          );
-          if (response && response.success) {
+          )) as {
+            success?: boolean;
+            name?: string;
+            ids?: string[];
+            count?: number;
+          } | null | undefined;
+          if (response && response.success && response.name) {
             const nextPacks = { ...packs, [response.name]: response.ids || [] };
             localStorage.setItem(EMOJI_PACKS_KEY, JSON.stringify(nextPacks));
             setPacks(nextPacks);
@@ -262,10 +319,20 @@ export default function EmojiManagerTab() {
       } else if (ext === "zip") {
         try {
           const arrayBuffer = await file.arrayBuffer();
-          const res = await window.electronAPI?.extractEmojiZip?.({
+          const res = (await window.electronAPI?.extractEmojiZip?.({
             data: new Uint8Array(arrayBuffer),
             fileName: file.name,
-          });
+          })) as {
+            success?: boolean;
+            skippedTooLarge?: number;
+            suggestedPackName?: string;
+            items?: Array<{
+              fileName: string;
+              dataUrl: string;
+              animated?: boolean;
+              shortcode?: string;
+            }>;
+          } | null | undefined;
           if (!res?.success || !Array.isArray(res.items) || res.items.length === 0) {
             setAlertModal({
               isOpen: true,
@@ -318,7 +385,8 @@ export default function EmojiManagerTab() {
           }
 
           if (res.suggestedPackName) {
-            setStagingPackName((prev) => (prev.trim() ? prev : res.suggestedPackName));
+            const suggested = res.suggestedPackName;
+            setStagingPackName((prev) => (prev.trim() ? prev : suggested));
           }
         } catch {
           setAlertModal({
@@ -349,10 +417,10 @@ export default function EmojiManagerTab() {
           stagedBatch.push({
             tempId: `tmp_${crypto.randomUUID().slice(0, 8)}`,
             fileName: file.name,
-            previewUrl: optimized.previewUrl,
-            dataUrl: optimized.dataUrl,
-            ext: optimized.ext,
-            animated: optimized.animated,
+            previewUrl: optimized.previewUrl || "",
+            dataUrl: optimized.dataUrl || "",
+            ext: optimized.ext || "webp",
+            animated: Boolean(optimized.animated),
             shortcode: uniqueCode,
           });
         } catch (err) {
@@ -384,7 +452,7 @@ export default function EmojiManagerTab() {
     if (pendingUploads.length === 0) return;
     setIsUploading(true);
 
-    const savedIds = [];
+    const savedIds: string[] = [];
     const targetPackName = stagingPackName.trim();
     const targetPackId = targetPackName
       ? targetPackName
@@ -397,7 +465,7 @@ export default function EmojiManagerTab() {
       for (const item of pendingUploads) {
         const cleanCode = sanitizeEmojiShortcode(item.shortcode);
         const generatedId = `emj_${crypto.randomUUID().slice(0, 8)}`;
-        const res = await window.electronAPI?.saveEmojiLocal?.({
+        const res = (await window.electronAPI?.saveEmojiLocal?.({
           id: generatedId,
           shortcode: cleanCode,
           ext: item.ext,
@@ -405,7 +473,7 @@ export default function EmojiManagerTab() {
           base64Data: item.dataUrl,
           packId: targetPackId,
           packName: targetPackName || null,
-        });
+        })) as { success?: boolean; id?: string } | null | undefined;
         if (res?.success) {
           savedIds.push(res.id || generatedId);
         }
@@ -433,14 +501,19 @@ export default function EmojiManagerTab() {
     }
   };
 
-  const handleDownloadCatalogPack = async (pack) => {
+  const handleDownloadCatalogPack = async (pack: CatalogEmojiPack) => {
     setDownloadingPackId(pack.id);
     try {
-      if (window.electronAPI?.downloadAndInstallEmojiPack) {
-        const res = await window.electronAPI.downloadAndInstallEmojiPack(
+      if (window.electronAPI?.downloadAndInstallEmojiPack && pack.downloadUrl) {
+        const res = (await window.electronAPI.downloadAndInstallEmojiPack(
           pack.downloadUrl
-        );
-        if (res && res.success) {
+        )) as {
+          success?: boolean;
+          name?: string;
+          ids?: string[];
+          count?: number;
+        } | null;
+        if (res && res.success && res.name) {
           const nextPacks = { ...packs, [res.name]: res.ids || [] };
           localStorage.setItem(EMOJI_PACKS_KEY, JSON.stringify(nextPacks));
           setPacks(nextPacks);
@@ -470,14 +543,14 @@ export default function EmojiManagerTab() {
     }
   };
 
-  const handleExportOPK = async (packName) => {
+  const handleExportOPK = async (packName: string) => {
     const ids = packs[packName];
     if (!ids || ids.length === 0) return;
 
     try {
       const emojisList = ids
         .map((id) => myEmojis.find((em) => em.id === id))
-        .filter(Boolean);
+        .filter((em): em is EmojiRecord => Boolean(em));
 
       if (emojisList.length === 0) {
         throw new Error(
@@ -488,10 +561,10 @@ export default function EmojiManagerTab() {
         );
       }
 
-      const res = await window.electronAPI.exportEmojiPack({
+      const res = (await window.electronAPI?.exportEmojiPack?.({
         packName,
         emojisList,
-      });
+      })) as { finalPath?: string } | null | undefined;
 
       if (res?.finalPath) {
         setAlertModal({
@@ -503,16 +576,16 @@ export default function EmojiManagerTab() {
           }),
         });
       }
-    } catch (err) {
+    } catch (err: unknown) {
       setAlertModal({
         isOpen: true,
         title: t("common.error", "Error"),
-        msg: err.message || t("settings.emojis.exportErrorMsg", "Error exportando el paquete."),
+        msg: (err instanceof Error ? err.message : "") || t("settings.emojis.exportErrorMsg", "Error exportando el paquete."),
       });
     }
   };
 
-  const toggleSelectEmojiForPack = (id) => {
+  const toggleSelectEmojiForPack = (id: string) => {
     setSelectedEmojiIds((prev) =>
       prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
     );
@@ -535,7 +608,7 @@ export default function EmojiManagerTab() {
     setEditingPackOriginalName(null);
   };
 
-  const handleEditPackInit = (packName) => {
+  const handleEditPackInit = (packName: string) => {
     setNewPackName(packName);
     setSelectedEmojiIds(packs[packName] || []);
     setEditingPackOriginalName(packName);
@@ -568,7 +641,7 @@ export default function EmojiManagerTab() {
     }
   };
 
-  const handleSaveShortcodeEdit = async (emojiId) => {
+  const handleSaveShortcodeEdit = async (emojiId: string) => {
     const cleaned = sanitizeEmojiShortcode(editingShortcodeValue, "");
     if (!cleaned) {
       setEditingEmojiId(null);
@@ -731,7 +804,7 @@ export default function EmojiManagerTab() {
               const emojiIds = packs[packTitle] || [];
               const packEmojis = emojiIds
                 .map((id) => myEmojis.find((em) => em.id === id))
-                .filter(Boolean);
+                .filter((em): em is EmojiRecord => Boolean(em));
               const firstEm = packEmojis[0];
               const catalogMatch = catalogPacks.find(
                 (cp) => cp.name?.toLowerCase() === packTitle.toLowerCase()
@@ -933,7 +1006,7 @@ export default function EmojiManagerTab() {
                       </span>
                       <span className="text-2xs text-onicord-accent font-medium">
                         {t("settings.emojis.packCountLabel", "{{count}} emojis", {
-                          count: pack.emojisCount || pack.count || "?",
+                          count: Number(pack.emojisCount ?? pack.count ?? 0),
                         })}
                       </span>
                       {pack.author && (
@@ -1183,7 +1256,7 @@ export default function EmojiManagerTab() {
                                 onClick={(e) => {
                                   e.stopPropagation();
                                   setEditingEmojiId(em.id);
-                                  setEditingShortcodeValue(em.shortcode);
+                                  setEditingShortcodeValue(em.shortcode || "");
                                 }}
                                 className="opacity-0 group-hover:opacity-100 text-onicord-muted hover:text-onicord-accent transition-opacity cursor-pointer shrink-0"
                                 title={t(
@@ -1226,6 +1299,7 @@ export default function EmojiManagerTab() {
         )}
         confirmLabel={t("common.confirm", "Confirmar")}
         onConfirm={() => {
+          if (!packToDestroy) return;
           const nextPacks = { ...packs };
           delete nextPacks[packToDestroy];
           localStorage.setItem(EMOJI_PACKS_KEY, JSON.stringify(nextPacks));

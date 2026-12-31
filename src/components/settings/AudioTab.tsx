@@ -1,4 +1,12 @@
-import React, { useMemo, useEffect, useState, useRef, useCallback } from "react";
+import React, {
+  useMemo,
+  useEffect,
+  useState,
+  useRef,
+  useCallback,
+  type Dispatch,
+  type SetStateAction,
+} from "react";
 import { useTranslation } from "react-i18next";
 import MaterialIcon from "../icons/MaterialIcon";
 import Select from "../ui/Select";
@@ -6,7 +14,57 @@ import SegmentedControl from "../ui/SegmentedControl";
 import { DEFAULT_AUDIO, resolveNoiseSuppressionMode } from "../../lib/audioSettings";
 import { acquireWebcamStream } from "../../lib/voice/webcamCompositor";
 
-function buildDeviceOptions(devices, selectedId, selectedLabel, defaultLabel, fallbackPrefix, disconnectedText) {
+interface MediaDeviceLike {
+  deviceId: string;
+  label?: string;
+}
+
+interface AudioConfigState {
+  inputDeviceId?: string;
+  inputDeviceLabel?: string;
+  outputDeviceId?: string;
+  outputDeviceLabel?: string;
+  videoDeviceId?: string;
+  videoDeviceLabel?: string;
+  inputVolume?: number;
+  outputVolume?: number;
+  inputMode?: string;
+  autoVad?: boolean;
+  vadThreshold?: number;
+  noiseSuppressionMode?: string;
+  noiseSuppression?: boolean;
+  echoCancellation?: boolean;
+  autoGainControl?: boolean;
+  dynamicsCompression?: boolean;
+  autoDucking?: boolean;
+  autoDuckingAmount?: number;
+  [key: string]: unknown;
+}
+
+export interface AudioTabProps {
+  audio: AudioConfigState;
+  setAudio: Dispatch<SetStateAction<AudioConfigState>>;
+  onAutoHealAudio?: (patch: Partial<AudioConfigState>) => void;
+  inputs: MediaDeviceLike[];
+  outputs: MediaDeviceLike[];
+  videoInputs?: MediaDeviceLike[];
+  refreshDevices?: () => void;
+  isTestingMic?: boolean;
+  micLevel?: number;
+  isGateOpen?: boolean;
+  isMonitoring?: boolean;
+  toggleMicTest?: () => void;
+  toggleMonitoring?: () => void;
+}
+
+function buildDeviceOptions(
+  devices: MediaDeviceLike[] | undefined,
+  selectedId: string | undefined,
+  selectedLabel: string | undefined,
+  defaultLabel: string,
+  fallbackPrefix: string,
+  disconnectedText: string
+) {
   const opts = [{ value: "", label: defaultLabel }];
   let foundSelected = !selectedId || selectedId === "default";
 
@@ -41,17 +99,17 @@ export default function AudioTab({
   videoInputs = [],
   refreshDevices,
   isTestingMic,
-  micLevel,
+  micLevel = 0,
   isGateOpen = false,
   isMonitoring = false,
   toggleMicTest,
   toggleMonitoring,
-}) {
+}: AudioTabProps) {
   const { t } = useTranslation();
   const [isTestingCamera, setIsTestingCamera] = useState(false);
-  const [cameraError, setCameraError] = useState(null);
-  const previewVideoRef = useRef(null);
-  const previewStreamRef = useRef(null);
+  const [cameraError, setCameraError] = useState<string | null>(null);
+  const previewVideoRef = useRef<HTMLVideoElement | null>(null);
+  const previewStreamRef = useRef<MediaStream | null>(null);
 
   const stopCameraPreview = useCallback(() => {
     if (previewStreamRef.current) {
@@ -95,9 +153,10 @@ export default function AudioTab({
             previewVideoRef.current.play().catch(() => {});
           }
         });
-      } catch (err) {
+      } catch (err: unknown) {
         setCameraError(
-          err?.message || t("screenShare.cameraPermissionError", "No se pudo acceder a la cámara.")
+          (err instanceof Error ? err.message : "") ||
+            t("screenShare.cameraPermissionError", "No se pudo acceder a la cámara.")
         );
         setIsTestingCamera(false);
       }
@@ -114,7 +173,7 @@ export default function AudioTab({
   };
 
   const applyAutoHeal = useCallback(
-    (patch) => {
+    (patch: Partial<AudioConfigState>) => {
       if (onAutoHealAudio) {
         onAutoHealAudio(patch);
       } else {
@@ -126,7 +185,12 @@ export default function AudioTab({
 
   // Auto-healing: if deviceId changed hash in Chromium, rebind using the label
   useEffect(() => {
-    const healDevice = (devices, idKey, labelKey, logLabel) => {
+    const healDevice = (
+      devices: MediaDeviceLike[] | undefined,
+      idKey: "inputDeviceId" | "outputDeviceId" | "videoDeviceId",
+      labelKey: "inputDeviceLabel" | "outputDeviceLabel" | "videoDeviceLabel",
+      logLabel: string | null
+    ) => {
       if (!devices || devices.length === 0) return;
       const currentId = audio[idKey];
       const currentLabel = audio[labelKey];
@@ -228,7 +292,7 @@ export default function AudioTab({
             <Select
               value={audio.inputDeviceId === "default" ? "" : (audio.inputDeviceId || "")}
               onChange={(e) => {
-                const val = e.target.value;
+                const val = String(e.target.value ?? "");
                 const match = inputs.find((d) => d.deviceId === val);
                 setAudio((a) => ({
                   ...a,
@@ -274,7 +338,7 @@ export default function AudioTab({
             <Select
               value={audio.outputDeviceId === "default" ? "" : (audio.outputDeviceId || "")}
               onChange={(e) => {
-                const val = e.target.value;
+                const val = String(e.target.value ?? "");
                 const match = outputs.find((d) => d.deviceId === val);
                 setAudio((a) => ({
                   ...a,
@@ -326,7 +390,7 @@ export default function AudioTab({
               <Select
                 value={audio.videoDeviceId === "default" ? "" : (audio.videoDeviceId || "")}
                 onChange={(e) => {
-                  const val = e.target.value;
+                  const val = String(e.target.value ?? "");
                   const match = videoInputs.find((d) => d.deviceId === val);
                   setAudio((a) => ({
                     ...a,
@@ -600,7 +664,7 @@ export default function AudioTab({
             </div>
             <SegmentedControl
               playSound
-              value={resolveNoiseSuppressionMode(audio)}
+              value={resolveNoiseSuppressionMode(audio as Parameters<typeof resolveNoiseSuppressionMode>[0])}
               onChange={(mode) =>
                 setAudio((a) => ({
                   ...a,

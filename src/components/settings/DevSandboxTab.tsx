@@ -9,7 +9,38 @@ import { resetV2All } from "../../lib/bento-v2/layoutStorage";
 import { triggerSupportToast, resetSupportPromptState } from "../../lib/supportPrompt";
 import { setUpdateDownloaded, clearUpdateDownloaded } from "../../lib/updateState";
 
-export default function DevSandboxTab({ profile, onProfileChange, servers = [], activeServerId = null }) {
+interface DevServerItem {
+  id: string;
+  roomCode?: string;
+  name?: string;
+  [key: string]: unknown;
+}
+
+interface DevFlameEntry {
+  currentStreak?: number;
+  highestStreak?: number;
+  lastInteractionDate?: string;
+  serverId?: string;
+}
+
+interface DevProfile {
+  flame?: Record<string, DevFlameEntry | number | string | undefined>;
+  [key: string]: unknown;
+}
+
+export interface DevSandboxTabProps {
+  profile?: DevProfile | null;
+  onProfileChange?: (profile: DevProfile) => void;
+  servers?: DevServerItem[];
+  activeServerId?: string | null;
+}
+
+export default function DevSandboxTab({
+  profile,
+  onProfileChange,
+  servers = [],
+  activeServerId = null,
+}: DevSandboxTabProps) {
   const { t } = useTranslation();
   
   const initialServer = servers.find((s) => s.id === activeServerId) || servers[0];
@@ -31,7 +62,7 @@ export default function DevSandboxTab({ profile, onProfileChange, servers = [], 
     }
   });
 
-  const handleSelectWindowControlsStyle = (style) => {
+  const handleSelectWindowControlsStyle = (style: string) => {
     setWindowControlsStyle(style);
     try {
       localStorage.setItem("onicord_dev_window_controls_style", style);
@@ -55,7 +86,11 @@ export default function DevSandboxTab({ profile, onProfileChange, servers = [], 
     setExportingLogs(true);
     try {
       if (window.electronAPI?.exportAllUserLogs) {
-        const result = await window.electronAPI.exportAllUserLogs();
+        const result = (await window.electronAPI.exportAllUserLogs()) as {
+          success?: boolean;
+          count?: number;
+          error?: string;
+        } | null;
         if (result && result.success) {
           notificationManager.showToast(
             "OniDiag",
@@ -77,16 +112,18 @@ export default function DevSandboxTab({ profile, onProfileChange, servers = [], 
   };
 
   useEffect(() => {
-    const userFlame = profile?.flame || {};
-    const serverFlame = (userFlame && typeof userFlame === "object" && !("currentStreak" in userFlame))
-      ? (userFlame[selectedServerId] || {})
-      : userFlame;
+    const userFlame = (profile?.flame || {}) as Record<string, unknown>;
+    const serverFlame = (
+      userFlame && typeof userFlame === "object" && !("currentStreak" in userFlame)
+        ? (userFlame[selectedServerId] || {})
+        : userFlame
+    ) as DevFlameEntry;
 
     setFlameDays(serverFlame.currentStreak || 0);
     setHighestDays(serverFlame.highestStreak || serverFlame.currentStreak || 0);
   }, [selectedServerId, profile?.flame]);
 
-  const handleApplyUserFlame = async (days) => {
+  const handleApplyUserFlame = async (days: number) => {
     if (!selectedServerId) {
       notificationManager.showToast("Error", "No server selected", "danger");
       return;
@@ -96,17 +133,17 @@ export default function DevSandboxTab({ profile, onProfileChange, servers = [], 
     const newHighest = Math.max(highestDays, days);
     setHighestDays(newHighest);
 
-    const userFlame = profile?.flame || {};
+    const userFlame = (profile?.flame || {}) as Record<string, unknown>;
     const isMap = userFlame && typeof userFlame === "object" && !("currentStreak" in userFlame);
 
-    const updatedServerFlame = {
+    const updatedServerFlame: DevFlameEntry = {
       currentStreak: days,
       highestStreak: newHighest,
       lastInteractionDate: new Date().toISOString().split("T")[0],
       serverId: selectedServerId,
     };
 
-    const updatedFlameMap = isMap
+    const updatedFlameMap: Record<string, unknown> = isMap
       ? { ...userFlame, [selectedServerId]: updatedServerFlame }
       : { ...userFlame, [selectedServerId]: updatedServerFlame };
 
@@ -115,18 +152,20 @@ export default function DevSandboxTab({ profile, onProfileChange, servers = [], 
     delete updatedFlameMap.lastInteractionDate;
     delete updatedFlameMap.serverId;
 
-    const updatedProfile = {
+    const updatedProfile: DevProfile = {
       ...profile,
-      flame: updatedFlameMap,
+      flame: updatedFlameMap as DevProfile["flame"],
     };
 
     if (window.electronAPI?.saveProfile) {
-      await window.electronAPI.saveProfile(updatedProfile);
+      await window.electronAPI.saveProfile(
+        updatedProfile as unknown as Parameters<typeof window.electronAPI.saveProfile>[0]
+      );
     }
     if (onProfileChange) onProfileChange(updatedProfile);
   };
 
-  const handleTriggerToast = (type) => {
+  const handleTriggerToast = (type: string) => {
     if (type === "success") notificationManager.showToast("Success", "Operation completed successfully", "success");
     if (type === "info") notificationManager.showToast("Information", "System informative notification", "info");
     if (type === "warning") notificationManager.showToast("Warning", "Potentially dangerous action", "warning");
@@ -139,10 +178,10 @@ export default function DevSandboxTab({ profile, onProfileChange, servers = [], 
     if (testingOSNotif) return;
     setTestingOSNotif(true);
     try {
-      const res = await notificationManager.notifySystem(
+      const res = (await notificationManager.notifySystem(
         t("settings.devSandbox.testNotifTitle", "Onicord Dev Sandbox"),
         t("settings.devSandbox.testNotifBody", "This is a test of a native operating system notification.")
-      );
+      )) as { success?: boolean } | null | undefined;
       if (res && res.success === false) {
         notificationManager.showToast(
           "OniDiag",
@@ -156,15 +195,19 @@ export default function DevSandboxTab({ profile, onProfileChange, servers = [], 
           "success"
         );
       }
-    } catch (err) {
+    } catch (err: unknown) {
       console.error("Error triggering OS notification:", err);
-      notificationManager.showToast("Error", err.message || "Failed to trigger OS notification", "danger");
+      notificationManager.showToast(
+        "Error",
+        (err instanceof Error ? err.message : "") || "Failed to trigger OS notification",
+        "danger"
+      );
     } finally {
       setTimeout(() => setTestingOSNotif(false), 1000);
     }
   };
 
-  const handlePlaySound = (soundName) => {
+  const handlePlaySound = (soundName: string) => {
     notificationManager.playSound(soundName);
   };
 
@@ -204,7 +247,7 @@ export default function DevSandboxTab({ profile, onProfileChange, servers = [], 
             </span>
             <Select
               value={selectedServerId}
-              onChange={(e) => setSelectedServerId(e.target.value)}
+              onChange={(e) => setSelectedServerId(String(e.target.value))}
               className="flex-1"
               options={servers.map((s) => ({
                 value: s.roomCode || s.id,

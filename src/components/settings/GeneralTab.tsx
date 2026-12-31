@@ -1,4 +1,11 @@
-import { useState, useEffect, useMemo } from "react";
+import {
+  useState,
+  useEffect,
+  useMemo,
+  type ChangeEvent,
+  type Dispatch,
+  type SetStateAction,
+} from "react";
 import { useTranslation } from "react-i18next";
 import { DEFAULT_GENERAL } from "../../lib/generalSettings";
 import { soundEngine, SFX_LEVEL } from "../../lib/soundEngine";
@@ -9,6 +16,34 @@ import MaterialIcon from "../icons/MaterialIcon";
 import { useStreamerModeStore } from "../../stores/useStreamerModeStore";
 
 const STORAGE_LINE_HEIGHT_KEY = "onicord_chat_line_height";
+
+export interface GeneralConfigState {
+  language?: string;
+  zoomLevel?: number;
+  enableSoundEffects?: boolean;
+  sfxLevel?: number;
+  enableContinuousAnimations?: boolean;
+  enableQuickSuggestions?: boolean;
+  enableOpenGraph?: boolean;
+  blurNsfwContent?: boolean;
+  alwaysRelayVoice?: boolean;
+  enableNotifications?: boolean;
+  autoDownloadFiles?: boolean;
+  autoDownloadMaxSizeMB?: number;
+  downloadDirectory?: string;
+  openAtLogin?: boolean;
+  startMinimized?: boolean;
+  closeBehavior?: string;
+  minimizeToTray?: boolean;
+  autoDownloadAppUpdates?: boolean;
+  disableHardwareAcceleration?: boolean;
+  [key: string]: unknown;
+}
+
+export interface GeneralTabProps {
+  general: GeneralConfigState;
+  setGeneral: Dispatch<SetStateAction<GeneralConfigState>>;
+}
 
 export const AUTO_DOWNLOAD_SIZE_STEPS = [
   { value: 10, label: "10 MB" },
@@ -24,9 +59,12 @@ export const AUTO_DOWNLOAD_SIZE_STEPS = [
   { value: -1, label: "Sin límite" },
 ];
 
-export default function GeneralTab({ general, setGeneral }) {
+export default function GeneralTab({ general, setGeneral }: GeneralTabProps) {
   const { t, i18n } = useTranslation();
-  const [cacheStats, setCacheStats] = useState({ count: 0, sizeFormatted: "0 B" });
+  const [, setCacheStats] = useState<{ count?: number; sizeFormatted?: string }>({
+    count: 0,
+    sizeFormatted: "0 B",
+  });
   const [webCacheBytes, setWebCacheBytes] = useState(0);
   const [clearingWebCache, setClearingWebCache] = useState(false);
   const [webCacheClearedMsg, setWebCacheClearedMsg] = useState(false);
@@ -59,8 +97,8 @@ export default function GeneralTab({ general, setGeneral }) {
   );
   const [sfxPack, setSfxPack] = useState(() => soundEngine.getPack());
 
-  const handleSfxLevelChange = (newLevel) => {
-    const lvl = Math.max(0, Math.min(3, parseInt(newLevel, 10) || 0));
+  const handleSfxLevelChange = (newLevel: string | number | undefined) => {
+    const lvl = Math.max(0, Math.min(3, parseInt(String(newLevel ?? 0), 10) || 0));
     setSfxLevel(lvl);
     soundEngine.setLevel(lvl, true);
     setGeneral((prev) => ({
@@ -110,22 +148,24 @@ export default function GeneralTab({ general, setGeneral }) {
 
   const currentLevelMeta = soundLevels[sfxLevel] || soundLevels[2];
 
-  const handleSfxVolumeChange = (e) => {
+  const handleSfxVolumeChange = (e: ChangeEvent<HTMLInputElement>) => {
     const val = parseInt(e.target.value, 10);
     setSfxVolume(val);
     soundEngine.setVolume(val / 100);
     soundEngine.playVolumeChange();
   };
 
-  const handleSfxPackChange = (e) => {
-    const newPack = e.target.value;
+  const handleSfxPackChange = (e: { target: { value?: string | number } }) => {
+    const newPack = String(e.target.value ?? "");
     setSfxPack(newPack);
     soundEngine.setPack(newPack);
     soundEngine.playCue("success");
   };
 
   useEffect(() => {
-    window.electronAPI?.getTotalCacheStats?.().then(setCacheStats);
+    window.electronAPI?.getTotalCacheStats?.().then((stats) => {
+      if (stats) setCacheStats(stats as { count?: number; sizeFormatted?: string });
+    });
     window.electronAPI?.getWebCacheSize?.().then((bytes) => {
       if (typeof bytes === "number") setWebCacheBytes(bytes);
     });
@@ -133,12 +173,12 @@ export default function GeneralTab({ general, setGeneral }) {
     setChatLineHeight(savedLineHeight);
     if (window.electronAPI?.getDefaultDownloadDirectory) {
       window.electronAPI.getDefaultDownloadDirectory().then((dir) => {
-        if (dir) setDefaultDownloadDir(dir);
+        if (typeof dir === "string" && dir) setDefaultDownloadDir(dir);
       });
     }
   }, []);
 
-  const formatWebCacheBytes = (bytes) => {
+  const formatWebCacheBytes = (bytes: number) => {
     const n = Number(bytes) || 0;
     if (n < 1024) return `${n} B`;
     if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
@@ -183,7 +223,7 @@ export default function GeneralTab({ general, setGeneral }) {
       ? t("settings.general.unlimited", "Sin límite")
       : currentDownloadSizeStep?.label || "500 MB";
 
-  const handleDownloadSizeIndexChange = (e) => {
+  const handleDownloadSizeIndexChange = (e: ChangeEvent<HTMLInputElement>) => {
     const idx = parseInt(e.target.value, 10);
     const step = AUTO_DOWNLOAD_SIZE_STEPS[idx];
     if (step) {
@@ -203,29 +243,30 @@ export default function GeneralTab({ general, setGeneral }) {
     handleChange("downloadDirectory", "");
   };
 
-  const handleChange = (key, value) => {
+  const handleChange = (key: string, value: unknown) => {
     setGeneral((prev) => ({
       ...prev,
       [key]: value,
     }));
 
     if (key === "language") {
-      i18n.changeLanguage(value);
-      localStorage.setItem("onicord_language", value);
+      const langStr = String(value);
+      i18n.changeLanguage(langStr);
+      localStorage.setItem("onicord_language", langStr);
     }
 
     if (key === "zoomLevel") {
-      document.documentElement.style.zoom = Number(value) / 100;
+      document.documentElement.style.zoom = String(Number(value) / 100);
       document.body.style.zoom = "";
       localStorage.setItem("onicord_zoom_level", String(value));
     }
 
     if (key === "enableSoundEffects") {
-      soundEngine.setEnabled(value);
+      soundEngine.setEnabled(Boolean(value));
     }
 
     if (key === "sfxLevel") {
-      soundEngine.setLevel(value, true);
+      soundEngine.setLevel(Number(value), true);
     }
 
     if (key === "enableContinuousAnimations") {
@@ -272,7 +313,7 @@ export default function GeneralTab({ general, setGeneral }) {
     }
   };
 
-  const handleLineHeightChange = (e) => {
+  const handleLineHeightChange = (e: ChangeEvent<HTMLInputElement>) => {
     const val = e.target.value;
     setChatLineHeight(val);
     localStorage.setItem(STORAGE_LINE_HEIGHT_KEY, val);
@@ -300,7 +341,7 @@ export default function GeneralTab({ general, setGeneral }) {
             </div>
             <Select
               value={general.language || "es"}
-              onChange={(e) => handleChange("language", e.target.value)}
+              onChange={(e) => handleChange("language", String(e.target.value ?? "es"))}
               options={SUPPORTED_LANGUAGES.map((lang) => ({
                 value: lang.code,
                 label: lang.nativeName,
@@ -603,8 +644,8 @@ export default function GeneralTab({ general, setGeneral }) {
             </div>
 
             <SegmentedControl
-              options={soundLevels.map((lvl) => ({ value: lvl.level, label: lvl.label }))}
-              value={sfxLevel}
+              options={soundLevels.map((lvl) => ({ value: String(lvl.level), label: lvl.label }))}
+              value={String(sfxLevel)}
               onChange={handleSfxLevelChange}
               ariaLabel={t("settings.sfx.levelTitle", "Nivel de Efectos de Sonido")}
             />

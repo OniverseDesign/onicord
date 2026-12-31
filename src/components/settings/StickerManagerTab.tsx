@@ -1,4 +1,13 @@
-import { useState, useEffect, useRef, useMemo, lazy, Suspense } from "react";
+import {
+  useState,
+  useEffect,
+  useRef,
+  useMemo,
+  lazy,
+  Suspense,
+  type ChangeEvent,
+  type MouseEvent,
+} from "react";
 import { useTranslation } from "react-i18next";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { ModalInput, ModalButton } from "../ui/ModalShell";
@@ -9,9 +18,28 @@ import { getMediaUrl } from "../../lib/media";
 
 const PACKS_KEY = "onicord_stickers_packs";
 
-function isNewerVersion(catalogVer, installedVer) {
+interface StickerItem {
+  id: string;
+  ext?: string;
+  localPath?: string;
+  [key: string]: unknown;
+}
+
+interface CatalogStickerPack {
+  id: string;
+  name: string;
+  version?: string;
+  author?: string;
+  description?: string;
+  icon?: string;
+  stickersCount?: number;
+  downloadUrl?: string;
+  [key: string]: unknown;
+}
+
+function isNewerVersion(catalogVer: unknown, installedVer: unknown) {
   if (!catalogVer || !installedVer) return false;
-  const clean = (v) =>
+  const clean = (v: unknown) =>
     String(v)
       .replace(/^v/i, "")
       .trim()
@@ -30,18 +58,18 @@ function isNewerVersion(catalogVer, installedVer) {
 
 export default function StickerManagerTab() {
   const { t } = useTranslation();
-  const [misStickers, setMisStickers] = useState([]);
-  const [packs, setPacks] = useState({});
+  const [misStickers, setMisStickers] = useState<StickerItem[]>([]);
+  const [packs, setPacks] = useState<Record<string, string[]>>({});
   const [nuevoPackName, setNuevoPackName] = useState("");
   const [loading, setLoading] = useState(true);
-  const [stickerToDelete, setStickerToDelete] = useState(null);
+  const [stickerToDelete, setStickerToDelete] = useState<StickerItem | null>(null);
   const [isuploadingMassive, setIsuploadingMassive] = useState(false);
-  const [packToDestroy, setPackToDestroy] = useState(null);
+  const [packToDestroy, setPackToDestroy] = useState<string | null>(null);
 
-  const [catalogPacks, setCatalogPacks] = useState([]);
+  const [catalogPacks, setCatalogPacks] = useState<CatalogStickerPack[]>([]);
   const [loadingCatalog, setLoadingCatalog] = useState(false);
-  const [downloadingPackId, setDownloadingPackId] = useState(null);
-  const [failedIcons, setFailedIcons] = useState({});
+  const [downloadingPackId, setDownloadingPackId] = useState<string | null>(null);
+  const [failedIcons, setFailedIcons] = useState<Record<string, boolean>>({});
   const [currentUserNickname, setCurrentUserNickname] = useState("");
 
   const [alertModal, setAlertModal] = useState({
@@ -50,13 +78,13 @@ export default function StickerManagerTab() {
     msg: "",
   });
 
-  const [selectedStickerIds, setSelectedStickerIds] = useState([]);
-  const [editingPackOriginalName, setEditingPackOriginalName] = useState(null);
+  const [selectedStickerIds, setSelectedStickerIds] = useState<string[]>([]);
+  const [editingPackOriginalName, setEditingPackOriginalName] = useState<string | null>(null);
 
-  const libraryContainerRef = useRef(null);
+  const libraryContainerRef = useRef<HTMLDivElement | null>(null);
   const COLUMNS = 6;
   const stickerRows = useMemo(() => {
-    const rows = [];
+    const rows: StickerItem[][] = [];
     for (let i = 0; i < misStickers.length; i += COLUMNS) {
       rows.push(misStickers.slice(i, i + COLUMNS));
     }
@@ -71,9 +99,11 @@ export default function StickerManagerTab() {
   });
 
   const cargarDatos = () => {
-    window.electronAPI.listLocalStickers().then((list) => {
-      setMisStickers(list || []);
-      const savedPacks = JSON.parse(localStorage.getItem(PACKS_KEY) || "{}");
+    window.electronAPI?.listLocalStickers?.().then((list) => {
+      setMisStickers((list || []) as StickerItem[]);
+      const savedPacks = JSON.parse(
+        localStorage.getItem(PACKS_KEY) || "{}"
+      ) as Record<string, string[]>;
       setPacks(savedPacks);
       setLoading(false);
     });
@@ -112,24 +142,29 @@ export default function StickerManagerTab() {
       });
   }, []);
 
-  const handleAddStickersMultiple = async (e) => {
+  const handleAddStickersMultiple = async (e: ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files;
     if (!files || files.length === 0) return;
     setIsuploadingMassive(true);
 
     for (const file of Array.from(files)) {
-      const ext = file.name.split(".").pop().toLowerCase();
+      const ext = file.name.split(".").pop()?.toLowerCase() || "";
 
       if (ext === "onipkg") {
         try {
           const arrayBuffer = await file.arrayBuffer();
-          const response = await window.electronAPI.importStickerPackRaw(
+          const response = (await window.electronAPI?.importStickerPackRaw?.(
             new Uint8Array(arrayBuffer),
-          );
+          )) as {
+            success?: boolean;
+            name?: string;
+            ids?: string[];
+            count?: number;
+          } | null | undefined;
 
-          if (response && response.success) {
+          if (response && response.success && response.name) {
             const copiaPacks = { ...packs };
-            copiaPacks[response.name] = response.ids;
+            copiaPacks[response.name] = response.ids || [];
 
             localStorage.setItem(PACKS_KEY, JSON.stringify(copiaPacks));
             setPacks(copiaPacks);
@@ -151,11 +186,11 @@ export default function StickerManagerTab() {
           });
         }
       } else {
-        await new Promise((resolve) => {
+        await new Promise<void>((resolve) => {
           const reader = new FileReader();
           reader.onload = async () => {
             try {
-              const fileExt = file.name.split(".").pop().toLowerCase();
+              const fileExt = file.name.split(".").pop()?.toLowerCase() || "";
               const baseName = file.name.substring(0, file.name.lastIndexOf(".")) || `sticker_${Date.now()}`;
               const cleanId = baseName.replace(/[^a-zA-Z0-9_-]/g, "_");
               const saveFn = window.electronAPI?.saveStickerLocal;
@@ -182,16 +217,21 @@ export default function StickerManagerTab() {
     cargarDatos();
   };
 
-  const handleDownloadCatalogPack = async (pack) => {
+  const handleDownloadCatalogPack = async (pack: CatalogStickerPack) => {
     setDownloadingPackId(pack.id);
     try {
-      if (window.electronAPI?.downloadAndInstallStickerPack) {
-        const res = await window.electronAPI.downloadAndInstallStickerPack(
+      if (window.electronAPI?.downloadAndInstallStickerPack && pack.downloadUrl) {
+        const res = (await window.electronAPI.downloadAndInstallStickerPack(
           pack.downloadUrl,
-        );
-        if (res && res.success) {
+        )) as {
+          success?: boolean;
+          name?: string;
+          ids?: string[];
+          count?: number;
+        } | null;
+        if (res && res.success && res.name) {
           const copiaPacks = { ...packs };
-          copiaPacks[res.name] = res.ids;
+          copiaPacks[res.name] = res.ids || [];
           localStorage.setItem(PACKS_KEY, JSON.stringify(copiaPacks));
           setPacks(copiaPacks);
           cargarDatos();
@@ -219,7 +259,7 @@ export default function StickerManagerTab() {
     }
   };
 
-  const handleExportOPK = async (packName) => {
+  const handleExportOPK = async (packName: string) => {
     const ids = packs[packName];
     if (!ids || ids.length === 0) return;
 
@@ -227,7 +267,7 @@ export default function StickerManagerTab() {
       // Resolve sticker IDs to full objects { id, ext, name } from local catalog
       const stickersList = ids
         .map((id) => misStickers.find((s) => s.id === id))
-        .filter(Boolean);
+        .filter((s): s is StickerItem => Boolean(s));
 
       if (stickersList.length === 0) {
         throw new Error(
@@ -238,10 +278,10 @@ export default function StickerManagerTab() {
         );
       }
 
-      const res = await window.electronAPI.exportStickerPack({
+      const res = (await window.electronAPI?.exportStickerPack?.({
         packName,
         stickersList,
-      });
+      })) as { finalPath?: string } | null | undefined;
 
       if (res && res.finalPath) {
         setAlertModal({
@@ -253,16 +293,16 @@ export default function StickerManagerTab() {
           }),
         });
       }
-    } catch (err) {
+    } catch (err: unknown) {
       setAlertModal({
         isOpen: true,
         title: "Error",
-        msg: err.message || "Error exportando el paquete.",
+        msg: (err instanceof Error ? err.message : "") || "Error exportando el paquete.",
       });
     }
   };
 
-  const toggleSelectStickerForPack = (id) => {
+  const toggleSelectStickerForPack = (id: string) => {
     if (selectedStickerIds.includes(id)) {
       setSelectedStickerIds(selectedStickerIds.filter((item) => item !== id));
     } else {
@@ -289,7 +329,7 @@ export default function StickerManagerTab() {
     setEditingPackOriginalName(null);
   };
 
-  const handleEditPackInit = (packName) => {
+  const handleEditPackInit = (packName: string) => {
     setNuevoPackName(packName);
     setSelectedStickerIds(packs[packName] || []);
     setEditingPackOriginalName(packName);
@@ -298,11 +338,14 @@ export default function StickerManagerTab() {
     if (el) el.scrollIntoView({ behavior: "smooth" });
   };
 
-  const handleDeletePackGroup = (packName) => {
+  const handleDeletePackGroup = (packName: string) => {
     setPackToDestroy(packName);
   };
 
-  const handleDeleteStickerClick = (e, stk) => {
+  const handleDeleteStickerClick = (
+    e: MouseEvent<HTMLButtonElement>,
+    stk: StickerItem
+  ) => {
     e.stopPropagation();
     setStickerToDelete(stk);
   };
@@ -347,7 +390,7 @@ export default function StickerManagerTab() {
               const stickerIds = packs[packTitle] || [];
               const packStickers = stickerIds
                 .map((id) => misStickers.find((s) => s.id === id))
-                .filter(Boolean);
+                .filter((s): s is StickerItem => Boolean(s));
 
               const firstStk = packStickers[0];
               const catalogMatch = catalogPacks.find(
@@ -742,6 +785,7 @@ export default function StickerManagerTab() {
         )}
         confirmLabel={t("common.confirm", "Confirmar")}
         onConfirm={() => {
+          if (!packToDestroy) return;
           const copiaPacks = { ...packs };
           delete copiaPacks[packToDestroy];
           localStorage.setItem(PACKS_KEY, JSON.stringify(copiaPacks));

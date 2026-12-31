@@ -1,4 +1,10 @@
-import { useState, useMemo, useEffect } from "react";
+import {
+  useState,
+  useMemo,
+  useEffect,
+  type Dispatch,
+  type SetStateAction,
+} from "react";
 import { useTranslation } from "react-i18next";
 import MaterialIcon from "../icons/MaterialIcon";
 import Select from "../ui/Select";
@@ -6,13 +12,48 @@ import SegmentedControl from "../ui/SegmentedControl";
 import Tooltip from "../ui/Tooltip";
 import { AI_PROVIDER_PRESETS } from "../../stores/useAiCopilotStore";
 
-export default function AiCopilotTab({ aiCopilot, setAiCopilot }) {
+interface AiProviderProfileEntry {
+  baseUrl?: string;
+  apiKey?: string;
+  model?: string;
+  models?: string[];
+  updatedAt?: number;
+}
+
+export interface AiCopilotConfigState {
+  enabled?: boolean;
+  provider?: string;
+  baseUrl?: string;
+  apiKey?: string;
+  model?: string;
+  systemPrompt?: string;
+  contextMessageLimit?: number;
+  temperature?: number;
+  approvalMode?: string;
+  autoApproveTools?: Record<string, boolean>;
+  providerProfiles?: Record<string, AiProviderProfileEntry>;
+  [key: string]: unknown;
+}
+
+interface AiTestConnectionResult {
+  ok?: boolean;
+  models?: string[];
+  latencyMs?: number;
+  error?: string;
+}
+
+export interface AiCopilotTabProps {
+  aiCopilot: AiCopilotConfigState;
+  setAiCopilot: Dispatch<SetStateAction<AiCopilotConfigState>>;
+}
+
+export default function AiCopilotTab({ aiCopilot, setAiCopilot }: AiCopilotTabProps) {
   const { t } = useTranslation();
   const [showApiKey, setShowApiKey] = useState(false);
   const [isTesting, setIsTesting] = useState(false);
-  const [testResult, setTestResult] = useState(null);
+  const [testResult, setTestResult] = useState<AiTestConnectionResult | null>(null);
   const activeProvider = aiCopilot?.provider || "ollama";
-  const [detectedModels, setDetectedModels] = useState(
+  const [detectedModels, setDetectedModels] = useState<string[]>(
     () => aiCopilot?.providerProfiles?.[activeProvider]?.models || []
   );
 
@@ -57,22 +98,26 @@ export default function AiCopilotTab({ aiCopilot, setAiCopilot }) {
 
   const approvalMode = aiCopilot?.approvalMode || "auto";
 
-  const handleSelectApprovalMode = (mode) => {
+  const handleSelectApprovalMode = (mode: string | undefined) => {
+    const resolved = mode || "auto";
     const presetTools =
-      mode === "turbo"
+      resolved === "turbo"
         ? { read_channel_history: true, send_chat_message: true, react_to_message: true }
-        : mode === "request"
+        : resolved === "request"
           ? { read_channel_history: false, send_chat_message: false, react_to_message: false }
           : { read_channel_history: true, send_chat_message: false, react_to_message: false };
 
     setAiCopilot((prev) => ({
       ...prev,
-      approvalMode: mode,
+      approvalMode: resolved,
       autoApproveTools: presetTools,
     }));
   };
 
-  const upsertActiveProfile = (prev, patch) => {
+  const upsertActiveProfile = (
+    prev: AiCopilotConfigState,
+    patch: Partial<AiCopilotConfigState> & { models?: string[] }
+  ): AiCopilotConfigState => {
     const pid = prev?.provider || "ollama";
     const preset = AI_PROVIDER_PRESETS[pid] || AI_PROVIDER_PRESETS.custom;
     const prevProfiles = prev?.providerProfiles || {};
@@ -105,7 +150,7 @@ export default function AiCopilotTab({ aiCopilot, setAiCopilot }) {
     };
   };
 
-  const updateField = (field, value) => {
+  const updateField = (field: string, value: unknown) => {
     if (field === "baseUrl" || field === "apiKey" || field === "model") {
       setAiCopilot((prev) => upsertActiveProfile(prev, { [field]: value }));
       return;
@@ -113,8 +158,9 @@ export default function AiCopilotTab({ aiCopilot, setAiCopilot }) {
     setAiCopilot((prev) => ({ ...prev, [field]: value }));
   };
 
-  const handleSelectProvider = (nextProviderId) => {
-    const pid = nextProviderId?.target?.value ?? nextProviderId;
+  const handleSelectProvider = (nextProviderId: string | { target?: { value?: string | number } }) => {
+    const raw = typeof nextProviderId === "string" ? nextProviderId : nextProviderId?.target?.value;
+    const pid = raw !== undefined ? String(raw) : "";
     if (!pid) return;
     const preset = AI_PROVIDER_PRESETS[pid] || AI_PROVIDER_PRESETS.custom;
 
@@ -129,8 +175,8 @@ export default function AiCopilotTab({ aiCopilot, setAiCopilot }) {
       const currentBaseUrl = String(prev?.baseUrl || "").trim();
 
       if (currentModel || currentApiKey || (hadExisting && currentBaseUrl)) {
-        const existingModels = Array.isArray(nextProfiles[currentPid]?.models)
-          ? nextProfiles[currentPid].models
+        const existingModels: string[] = Array.isArray(nextProfiles[currentPid]?.models)
+          ? (nextProfiles[currentPid].models ?? [])
           : [];
         const mergedModels = currentModel
           ? Array.from(new Set([...existingModels, currentModel]))
@@ -162,7 +208,7 @@ export default function AiCopilotTab({ aiCopilot, setAiCopilot }) {
     setTestResult(null);
   };
 
-  const handleDeleteSavedProfile = (profileId) => {
+  const handleDeleteSavedProfile = (profileId: string) => {
     setAiCopilot((prev) => {
       const nextProfiles = { ...(prev?.providerProfiles || {}) };
       delete nextProfiles[profileId];
@@ -203,35 +249,36 @@ export default function AiCopilotTab({ aiCopilot, setAiCopilot }) {
     setIsTesting(true);
     setTestResult(null);
     try {
-      const res = await window.electronAPI.aiTestConnection({
+      const res = (await window.electronAPI.aiTestConnection({
         provider: aiCopilot?.provider,
         baseUrl: aiCopilot?.baseUrl,
         apiKey: aiCopilot?.apiKey,
-      });
+      })) as AiTestConnectionResult;
       setTestResult(res);
       if (res?.ok && Array.isArray(res.models)) {
-        setDetectedModels(res.models);
+        const models = res.models;
+        setDetectedModels(models);
         setAiCopilot((prev) => {
-          const autoModel = !prev?.model && res.models.length > 0 ? res.models[0] : prev?.model;
+          const autoModel = !prev?.model && models.length > 0 ? models[0] : prev?.model;
           return upsertActiveProfile(prev, {
             model: autoModel,
-            models: res.models,
+            models,
           });
         });
       }
-    } catch (err) {
+    } catch (err: unknown) {
       setTestResult({
         ok: false,
         models: [],
         latencyMs: 0,
-        error: err?.message || "Connection error",
+        error: (err instanceof Error ? err.message : "") || "Connection error",
       });
     } finally {
       setIsTesting(false);
     }
   };
 
-  const handleToggleAutoApprove = (toolName, checked) => {
+  const handleToggleAutoApprove = (toolName: string, checked: boolean) => {
     setAiCopilot((prev) => ({
       ...prev,
       autoApproveTools: {
@@ -458,7 +505,7 @@ export default function AiCopilotTab({ aiCopilot, setAiCopilot }) {
               />
               <Select
                 size="md"
-                value={detectedModels.includes(aiCopilot?.model) ? aiCopilot.model : ""}
+                value={aiCopilot?.model && detectedModels.includes(aiCopilot.model) ? aiCopilot.model : ""}
                 options={detectedModelOptions}
                 disabled={detectedModels.length === 0}
                 placeholder={

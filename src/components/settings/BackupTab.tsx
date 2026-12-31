@@ -14,19 +14,68 @@ const CATEGORY_KEYS = [
   { id: "emojis", icon: "mood" },
 ];
 
-function applyRestoredPacks(restoreResult) {
-  const targets = [
+interface BackupProgressState {
+  step?: string;
+  percent?: number;
+  [key: string]: unknown;
+}
+
+interface BackupRestoreResult {
+  restoredEmojiPacks?: Record<string, string[]>;
+  restoredStickerPacks?: Record<string, string[]>;
+  [key: string]: unknown;
+}
+
+interface InspectedBackup {
+  canceled?: boolean;
+  valid?: boolean;
+  filePath?: string;
+  fileName?: string;
+  fileSize?: number;
+  createdAt?: string;
+  categories?: string[];
+  profile?: {
+    nickname?: string;
+    avatar?: string | null;
+    [key: string]: unknown;
+  };
+  [key: string]: unknown;
+}
+
+interface LocalBackupEntry {
+  name: string;
+  filePath: string;
+  createdAt?: string;
+  size?: number;
+  categories: string[];
+  [key: string]: unknown;
+}
+
+interface BackupSettingsState {
+  autoBackupEnabled?: boolean;
+  frequency?: string;
+  maxBackups?: number;
+  selectedCategories?: string[];
+  [key: string]: unknown;
+}
+
+function applyRestoredPacks(restoreResult: BackupRestoreResult | null | undefined) {
+  const targets: Array<[string, Record<string, string[]> | undefined]> = [
     ["onicord_emoji_packs", restoreResult?.restoredEmojiPacks],
     ["onicord_stickers_packs", restoreResult?.restoredStickerPacks],
   ];
   for (const [storageKey, incoming] of targets) {
     if (!incoming || Object.keys(incoming).length === 0) continue;
     try {
-      const existing = JSON.parse(localStorage.getItem(storageKey) || "{}");
-      const merged = { ...existing };
+      const existing = JSON.parse(
+        localStorage.getItem(storageKey) || "{}"
+      ) as Record<string, unknown>;
+      const merged: Record<string, unknown> = { ...existing };
       for (const [packName, ids] of Object.entries(incoming)) {
         if (!Array.isArray(ids) || ids.length === 0) continue;
-        const prevIds = Array.isArray(merged[packName]) ? merged[packName] : [];
+        const prevIds = Array.isArray(merged[packName])
+          ? (merged[packName] as string[])
+          : [];
         merged[packName] = Array.from(new Set([...prevIds, ...ids]));
       }
       localStorage.setItem(storageKey, JSON.stringify(merged));
@@ -34,7 +83,13 @@ function applyRestoredPacks(restoreResult) {
   }
 }
 
-function BackupProgressBar({ progress, className = "" }) {
+function BackupProgressBar({
+  progress,
+  className = "",
+}: {
+  progress: BackupProgressState | null;
+  className?: string;
+}) {
   if (!progress) return null;
   return (
     <div className={`space-y-2 ${className}`}>
@@ -52,7 +107,7 @@ function BackupProgressBar({ progress, className = "" }) {
   );
 }
 
-function formatDate(isoString) {
+function formatDate(isoString?: string) {
   if (!isoString) return "";
   try {
     return new Intl.DateTimeFormat("es", {
@@ -68,7 +123,23 @@ function formatDate(isoString) {
 }
 
 // ─── CARD 1: EXPORT ──────────────────────────────────────────────────────────
-function ExportCard({ selectedCats, onToggleCat, estimatedSize, onExport, exporting, creatingLocal, progress }) {
+function ExportCard({
+  selectedCats,
+  onToggleCat,
+  estimatedSize,
+  onExport,
+  exporting,
+  creatingLocal,
+  progress,
+}: {
+  selectedCats: string[];
+  onToggleCat: (id: string) => void;
+  estimatedSize: number;
+  onExport: () => void;
+  exporting: boolean;
+  creatingLocal: boolean;
+  progress: BackupProgressState | null;
+}) {
   const { t } = useTranslation();
 
   return (
@@ -143,9 +214,23 @@ function ExportCard({ selectedCats, onToggleCat, estimatedSize, onExport, export
 }
 
 // ─── CARD 2: IMPORT / RESTORE ────────────────────────────────────────────────
-function ImportCard({ onSelectFile, inspectedBackup, onCancelInspected, onConfirmRestore, restoring, progress }) {
+function ImportCard({
+  onSelectFile,
+  inspectedBackup,
+  onCancelInspected,
+  onConfirmRestore,
+  restoring,
+  progress,
+}: {
+  onSelectFile: () => void;
+  inspectedBackup: InspectedBackup | null;
+  onCancelInspected: () => void;
+  onConfirmRestore: (filePath: string | undefined, categories: string[]) => void;
+  restoring: boolean;
+  progress: BackupProgressState | null;
+}) {
   const { t } = useTranslation();
-  const [selectedRestoreCats, setSelectedRestoreCats] = useState([]);
+  const [selectedRestoreCats, setSelectedRestoreCats] = useState<string[]>([]);
 
   useEffect(() => {
     if (inspectedBackup?.categories) {
@@ -153,7 +238,7 @@ function ImportCard({ onSelectFile, inspectedBackup, onCancelInspected, onConfir
     }
   }, [inspectedBackup]);
 
-  const toggleRestoreCat = (catId) => {
+  const toggleRestoreCat = (catId: string) => {
     setSelectedRestoreCats((prev) =>
       prev.includes(catId) ? prev.filter((c) => c !== catId) : [...prev, catId]
     );
@@ -332,6 +417,17 @@ function LocalVaultCard({
   creatingLocal,
   canCreateLocal,
   progress,
+}: {
+  settings: BackupSettingsState;
+  onUpdateSettings: (patch: Partial<BackupSettingsState>) => void;
+  localBackups: LocalBackupEntry[];
+  loadingLocal: boolean;
+  onRestoreFromVault: (filePath: string) => void;
+  onDeleteFromVault: (filename: string) => void;
+  onCreateLocalBackup: () => void;
+  creatingLocal: boolean;
+  canCreateLocal: boolean;
+  progress: BackupProgressState | null;
 }) {
   const { t } = useTranslation();
 
@@ -339,8 +435,8 @@ function LocalVaultCard({
     onUpdateSettings({ autoBackupEnabled: !settings.autoBackupEnabled });
   };
 
-  const handleFrequencyChange = (e) => {
-    onUpdateSettings({ frequency: e.target.value });
+  const handleFrequencyChange = (e: { target: { value?: string | number } }) => {
+    onUpdateSettings({ frequency: e.target.value !== undefined ? String(e.target.value) : undefined });
   };
 
   return (
@@ -493,18 +589,18 @@ export default function BackupTab() {
   const { t } = useTranslation();
   const api = window.electronAPI;
 
-  const [selectedCats, setSelectedCats] = useState(["profile", "servers"]);
+  const [selectedCats, setSelectedCats] = useState<string[]>(["profile", "servers"]);
   const [estimatedSize, setEstimatedSize] = useState(0);
   const [exporting, setExporting] = useState(false);
   const [restoring, setRestoring] = useState(false);
   const [creatingLocal, setCreatingLocal] = useState(false);
-  const [progress, setProgress] = useState(null);
+  const [progress, setProgress] = useState<BackupProgressState | null>(null);
 
-  const [inspectedBackup, setInspectedBackup] = useState(null);
-  const [localBackups, setLocalBackups] = useState([]);
+  const [inspectedBackup, setInspectedBackup] = useState<InspectedBackup | null>(null);
+  const [localBackups, setLocalBackups] = useState<LocalBackupEntry[]>([]);
   const [loadingLocal, setLoadingLocal] = useState(false);
 
-  const [settings, setSettings] = useState({
+  const [settings, setSettings] = useState<BackupSettingsState>({
     autoBackupEnabled: false,
     frequency: "weekly",
     maxBackups: 3,
@@ -516,7 +612,7 @@ export default function BackupTab() {
     let active = true;
     if (api?.backupEstimateSize) {
       api.backupEstimateSize(selectedCats).then((sz) => {
-        if (active) setEstimatedSize(sz || 0);
+        if (active) setEstimatedSize(Number(sz) || 0);
       }).catch(() => {});
     }
     return () => { active = false; };
@@ -527,7 +623,7 @@ export default function BackupTab() {
     if (!api?.backupListLocal) return;
     setLoadingLocal(true);
     try {
-      const list = await api.backupListLocal();
+      const list = (await api.backupListLocal()) as LocalBackupEntry[] | null;
       setLocalBackups(list || []);
     } catch (err) {
       console.error("[BackupTab] Error cargando copias locales:", err);
@@ -541,10 +637,11 @@ export default function BackupTab() {
 
     if (api.backupGetSettings) {
       api.backupGetSettings().then((s) => {
-        if (s) {
-          setSettings(s);
-          if (Array.isArray(s.selectedCategories) && s.selectedCategories.length > 0) {
-            setSelectedCats(s.selectedCategories);
+        const typed = s as BackupSettingsState | null;
+        if (typed) {
+          setSettings(typed);
+          if (Array.isArray(typed.selectedCategories) && typed.selectedCategories.length > 0) {
+            setSelectedCats(typed.selectedCategories);
           }
         }
       }).catch(() => {});
@@ -553,30 +650,30 @@ export default function BackupTab() {
     loadLocalVault();
 
     // Listen to progress
-    let unsubProg = null;
+    let unsubProg: (() => void) | null = null;
     if (api.onBackupProgress) {
-      unsubProg = api.onBackupProgress((data) => setProgress(data));
+      unsubProg = api.onBackupProgress((data) => setProgress(data as BackupProgressState));
     }
 
     // Listen to auto-backup vault updates
-    let unsubLocalUpdated = null;
+    let unsubLocalUpdated: (() => void) | null = null;
     if (api.onBackupLocalUpdated) {
       unsubLocalUpdated = api.onBackupLocalUpdated(() => {
         loadLocalVault();
         if (api.backupGetSettings) {
           api.backupGetSettings().then((s) => {
-            if (s) setSettings(s);
+            if (s) setSettings(s as BackupSettingsState);
           }).catch(() => {});
         }
       });
     }
 
     // Listen to dropped backup packages
-    let unsubDrop = null;
+    let unsubDrop: (() => void) | null = null;
     if (api.onBackupPackageDropped) {
-      unsubDrop = api.onBackupPackageDropped(async (filePath) => {
+      unsubDrop = api.onBackupPackageDropped(async (filePath: unknown) => {
         try {
-          const inspected = await api.backupInspect(filePath);
+          const inspected = (await api.backupInspect(String(filePath))) as InspectedBackup | null;
           if (inspected?.valid) {
             setInspectedBackup(inspected);
             notificationManager.showToast(
@@ -585,8 +682,12 @@ export default function BackupTab() {
               "info"
             );
           }
-        } catch (err) {
-          notificationManager.showToast("Error", err.message, "danger");
+        } catch (err: unknown) {
+          notificationManager.showToast(
+            "Error",
+            err instanceof Error ? err.message : String(err),
+            "danger"
+          );
         }
       });
     }
@@ -598,7 +699,7 @@ export default function BackupTab() {
     };
   }, [api, loadLocalVault]);
 
-  const handleToggleCat = (id) => {
+  const handleToggleCat = (id: string) => {
     const next = selectedCats.includes(id)
       ? selectedCats.filter((c) => c !== id)
       : [...selectedCats, id];
@@ -609,11 +710,11 @@ export default function BackupTab() {
     }
   };
 
-  const handleUpdateSettings = async (patch) => {
+  const handleUpdateSettings = async (patch: Partial<BackupSettingsState>) => {
     setSettings((prev) => ({ ...prev, ...patch }));
     if (api?.backupSaveSettings) {
       try {
-        const saved = await api.backupSaveSettings(patch);
+        const saved = (await api.backupSaveSettings(patch)) as BackupSettingsState | null;
         if (saved) {
           setSettings(saved);
         }
@@ -628,7 +729,12 @@ export default function BackupTab() {
     setExporting(true);
     setProgress(null);
     try {
-      const res = await api.backupExportDialog(selectedCats);
+      const res = (await api.backupExportDialog(selectedCats)) as {
+        canceled?: boolean;
+        success?: boolean;
+        fileName?: string;
+        size?: number;
+      };
       if (!res.canceled && res.success) {
         notificationManager.showToast(
           t("settings.cloudBackup.createBackupTitle", "Copia de Seguridad"),
@@ -640,8 +746,12 @@ export default function BackupTab() {
           "success"
         );
       }
-    } catch (err) {
-      notificationManager.showToast("Error", err.message || "Error al exportar la copia", "danger");
+    } catch (err: unknown) {
+      notificationManager.showToast(
+        "Error",
+        (err instanceof Error ? err.message : "") || "Error al exportar la copia",
+        "danger"
+      );
     } finally {
       setExporting(false);
       setProgress(null);
@@ -651,33 +761,41 @@ export default function BackupTab() {
   const handleSelectFile = async () => {
     if (!api?.backupOpenDialog) return;
     try {
-      const inspected = await api.backupOpenDialog();
+      const inspected = (await api.backupOpenDialog()) as InspectedBackup;
       if (!inspected.canceled && inspected.valid) {
         setInspectedBackup(inspected);
       }
-    } catch (err) {
-      notificationManager.showToast("Error", err.message || "No se pudo leer el archivo", "danger");
+    } catch (err: unknown) {
+      notificationManager.showToast(
+        "Error",
+        (err instanceof Error ? err.message : "") || "No se pudo leer el archivo",
+        "danger"
+      );
     }
   };
 
-  const handleRestoreFromVault = async (filePath) => {
+  const handleRestoreFromVault = async (filePath: string) => {
     if (!api?.backupInspect) return;
     try {
-      const inspected = await api.backupInspect(filePath);
+      const inspected = (await api.backupInspect(filePath)) as InspectedBackup;
       if (inspected.valid) {
         setInspectedBackup(inspected);
       }
-    } catch (err) {
-      notificationManager.showToast("Error", err.message || "No se pudo inspeccionar el archivo", "danger");
+    } catch (err: unknown) {
+      notificationManager.showToast(
+        "Error",
+        (err instanceof Error ? err.message : "") || "No se pudo inspeccionar el archivo",
+        "danger"
+      );
     }
   };
 
-  const handleConfirmRestore = async (filePath, categories) => {
-    if (!api?.backupRestore || categories.length === 0) return;
+  const handleConfirmRestore = async (filePath: string | undefined, categories: string[]) => {
+    if (!api?.backupRestore || !filePath || categories.length === 0) return;
     setRestoring(true);
     setProgress(null);
     try {
-      const res = await api.backupRestore(filePath, categories);
+      const res = (await api.backupRestore(filePath, categories)) as BackupRestoreResult;
       applyRestoredPacks(res);
       if (categories.includes("emojis") || categories.includes("profile")) {
         await refreshCustomEmojis();
@@ -691,22 +809,30 @@ export default function BackupTab() {
         "success"
       );
       setInspectedBackup(null);
-    } catch (err) {
-      notificationManager.showToast("Error", err.message || "Error al restaurar", "danger");
+    } catch (err: unknown) {
+      notificationManager.showToast(
+        "Error",
+        (err instanceof Error ? err.message : "") || "Error al restaurar",
+        "danger"
+      );
     } finally {
       setRestoring(false);
       setProgress(null);
     }
   };
 
-  const handleDeleteFromVault = async (filename) => {
+  const handleDeleteFromVault = async (filename: string) => {
     if (!api?.backupDeleteLocal) return;
     try {
       await api.backupDeleteLocal(filename);
       await loadLocalVault();
       notificationManager.showToast("Bóveda Local", "Copia eliminada de la bóveda local.", "info");
-    } catch (err) {
-      notificationManager.showToast("Error", err.message || "Error al eliminar", "danger");
+    } catch (err: unknown) {
+      notificationManager.showToast(
+        "Error",
+        (err instanceof Error ? err.message : "") || "Error al eliminar",
+        "danger"
+      );
     }
   };
 
@@ -718,8 +844,12 @@ export default function BackupTab() {
       await api.backupCreateLocal(selectedCats);
       await loadLocalVault();
       notificationManager.showToast("Bóveda Local", "Copia guardada en la bóveda con éxito.", "success");
-    } catch (err) {
-      notificationManager.showToast("Error", err.message || "Error al guardar en bóveda", "danger");
+    } catch (err: unknown) {
+      notificationManager.showToast(
+        "Error",
+        (err instanceof Error ? err.message : "") || "Error al guardar en bóveda",
+        "danger"
+      );
     } finally {
       setCreatingLocal(false);
       setProgress(null);

@@ -7,18 +7,32 @@ import { soundEngine } from "../../lib/soundEngine";
 
 const PAIRING_TTL_MS = 120_000;
 
-function formatRemaining(ms) {
+function formatRemaining(ms: number) {
   const sec = Math.max(0, Math.ceil(ms / 1000));
   const m = Math.floor(sec / 60);
   const s = sec % 60;
   return `${m}:${String(s).padStart(2, "0")}`;
 }
 
-function formatSas(sas) {
+function formatSas(sas: unknown) {
   return String(sas || "").replace(/^(\d{3})(\d{3})$/, "$1 $2");
 }
 
-function getStatusMeta(state, t) {
+type TranslateFn = (key: string, defaultValue: string) => string;
+
+interface MobilePairingSession {
+  active?: boolean;
+  state?: string;
+  exp?: number;
+  qrDataUrl?: string;
+  sas?: string;
+  payloadJson?: string;
+  serversCount?: number;
+  message?: string;
+  [key: string]: unknown;
+}
+
+function getStatusMeta(state: string, t: TranslateFn) {
   switch (state) {
     case "waiting":
       return {
@@ -93,7 +107,12 @@ function getStatusMeta(state, t) {
   }
 }
 
-function resolveStatusMessage(rawMessage, state, serversCount, t) {
+function resolveStatusMessage(
+  rawMessage: string,
+  state: string,
+  serversCount: number,
+  t: ReturnType<typeof useTranslation>["t"]
+) {
   if (rawMessage === "PAIRING_OK" || (state === "completed" && !rawMessage)) {
     if (serversCount > 0) {
       return t("settings.mobileApp.messages.completedWithCount", {
@@ -120,14 +139,14 @@ function resolveStatusMessage(rawMessage, state, serversCount, t) {
 
 export default function MobileAppTab() {
   const { t } = useTranslation();
-  const [session, setSession] = useState(null);
+  const [session, setSession] = useState<MobilePairingSession | null>(null);
   const [state, setState] = useState("idle");
   const [statusMessage, setStatusMessage] = useState("");
   const [serversCount, setServersCount] = useState(0);
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState(false);
   const [now, setNow] = useState(Date.now());
-  const copyTimerRef = useRef(null);
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const canPair = Boolean(window.electronAPI?.startMobilePairing);
 
@@ -144,14 +163,16 @@ export default function MobileAppTab() {
     api
       .getMobilePairingStatus?.()
       .then((res) => {
-        if (res?.active) {
-          setSession(res);
-          setState(res.state || "waiting");
+        const typed = res as MobilePairingSession | null | undefined;
+        if (typed?.active) {
+          setSession(typed);
+          setState(typed.state || "waiting");
         }
       })
       .catch(() => {});
 
-    const off = api.onMobilePairingEvent((payload) => {
+    const off = api.onMobilePairingEvent((rawPayload: unknown) => {
+      const payload = rawPayload as MobilePairingSession | null | undefined;
       if (!payload) return;
       if (payload.state) setState(payload.state);
       if (typeof payload.serversCount === "number") {
@@ -192,13 +213,13 @@ export default function MobileAppTab() {
     setServersCount(0);
     setCopied(false);
     try {
-      const res = await window.electronAPI.startMobilePairing();
+      const res = (await window.electronAPI.startMobilePairing()) as MobilePairingSession | null;
       setSession(res);
       setState(res?.state || "waiting");
       setNow(Date.now());
-    } catch (err) {
+    } catch (err: unknown) {
       setState("error");
-      setStatusMessage(err?.message || String(err));
+      setStatusMessage(err instanceof Error ? err.message : String(err));
     } finally {
       setBusy(false);
     }
@@ -233,7 +254,7 @@ export default function MobileAppTab() {
     ? Math.max(0, Math.min(100, (remainingMs / PAIRING_TTL_MS) * 100))
     : 0;
 
-  const statusMeta = useMemo(() => getStatusMeta(state, t), [state, t]);
+  const statusMeta = useMemo(() => getStatusMeta(state, (k, d) => t(k, d)), [state, t]);
   const resolvedMessage = useMemo(
     () => resolveStatusMessage(statusMessage, state, serversCount, t),
     [statusMessage, state, serversCount, t]
