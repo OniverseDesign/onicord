@@ -16,11 +16,58 @@ import { useInternalClose } from "../../hooks/useAnimatedMount";
 
 const URL_REGEX = /(https?:\/\/[^\s)]+)/;
 
+interface MessageLike {
+  id?: string;
+  text?: string;
+  timestamp?: number;
+  linkUrl?: string | null;
+  hidePreview?: boolean;
+  suppressEmbeds?: boolean;
+  embeds?: unknown[];
+  [key: string]: unknown;
+}
+
+interface ProfileLike {
+  id?: string;
+  general?: {
+    enableOpenGraph?: boolean;
+    [key: string]: unknown;
+  };
+  [key: string]: unknown;
+}
+
+interface ServerLike {
+  roles?: unknown[];
+  [key: string]: unknown;
+}
+
+interface ParsedMessagePreview {
+  textContent: string;
+  isPluginEmbedPayload: boolean;
+  isStickerPayload: boolean;
+  isFilePayload: boolean;
+  detectedUrl: string | null;
+}
+
+export interface DeleteMessageModalProps {
+  message: MessageLike | null | undefined;
+  authorName?: string;
+  authorAvatar?: string | null;
+  profile?: ProfileLike | null;
+  peers?: unknown;
+  server?: ServerLike | null;
+  onClose: () => void;
+  onConfirm: () => void;
+}
+
 /**
  * Unwraps raw message payload prefixes/JSON so the delete confirmation modal
  * renders the same visual cards and formatted content as the chat feed.
  */
-function parseMessagePreview(message, profile) {
+function parseMessagePreview(
+  message: MessageLike | null | undefined,
+  profile: ProfileLike | null | undefined
+): ParsedMessagePreview {
   let textContent = typeof message?.text === "string" ? message.text : "";
 
   if (textContent.trim().startsWith("{")) {
@@ -96,7 +143,7 @@ function parseMessagePreview(message, profile) {
     isPluginEmbedPayload,
     isStickerPayload,
     isFilePayload,
-    detectedUrl: hasLink ? rawDetectedUrl : null,
+    detectedUrl: hasLink ? (rawDetectedUrl ?? null) : null,
   };
 }
 
@@ -109,7 +156,7 @@ export default function DeleteMessageModal({
   server,
   onClose,
   onConfirm,
-}) {
+}: DeleteMessageModalProps) {
   const { t } = useTranslation();
   const { isClosing, triggerClose } = useInternalClose(onClose, 140);
 
@@ -209,15 +256,17 @@ export default function DeleteMessageModal({
                 ) : textContent ? (
                   <MessageTextContent
                     textContent={textContent}
-                    peers={peers}
+                    peers={peers as never}
                     profile={profile}
-                    roles={server?.roles || []}
+                    roles={(server?.roles || []) as never}
                   />
                 ) : null}
 
                 {detectedUrl && <MessageEmbedCard url={detectedUrl} />}
 
-                {hasEmbeds && <MessageWebhookEmbed embeds={message.embeds} />}
+                {hasEmbeds && (
+                  <MessageWebhookEmbed embeds={message.embeds as never} />
+                )}
 
                 {isFilePayload && !textContent && !hasEmbeds && (
                   <span>{t("chat.attachment", "Archivo adjunto")}</span>

@@ -3,11 +3,11 @@ import { useTranslation } from "react-i18next";
 import MaterialIcon from "../../icons/MaterialIcon";
 import { soundEngine } from "../../../lib/soundEngine";
 import { isInviteUrl } from "../../../lib/inviteUtils";
-import { clientOgCache } from "./MessageEmbedCard";
+import { clientOgCache, type OpenGraphData } from "./MessageEmbedCard";
 
 const URL_REGEX = /(https?:\/\/[^\s<>()]+)/i;
 
-export function extractFirstPreviewableUrl(text) {
+export function extractFirstPreviewableUrl(text: string | null | undefined): string | null {
   if (!text || typeof text !== "string") return null;
   const match = text.match(URL_REGEX);
   if (!match) return null;
@@ -22,13 +22,19 @@ export function extractFirstPreviewableUrl(text) {
   }
 }
 
+export interface ComposerLinkPreviewProps {
+  url: string | null | undefined;
+  dismissed?: boolean;
+  onDismiss?: (url: string) => void;
+}
+
 export default function ComposerLinkPreview({
   url,
   dismissed = false,
   onDismiss,
-}) {
+}: ComposerLinkPreviewProps) {
   const { t } = useTranslation();
-  const [ogEnabled, setOgEnabled] = useState(() => {
+  const [ogEnabled, setOgEnabled] = useState<boolean>(() => {
     try {
       const raw = localStorage.getItem("onicord_general_settings");
       if (raw) {
@@ -41,15 +47,16 @@ export default function ComposerLinkPreview({
     return true;
   });
 
-  const cached = url ? clientOgCache.get(url) : null;
-  const [ogData, setOgData] = useState(() => cached || null);
-  const [loading, setLoading] = useState(false);
-  const [imgError, setImgError] = useState(false);
+  const cached = url ? clientOgCache.get(url) ?? null : null;
+  const [ogData, setOgData] = useState<OpenGraphData | null>(() => cached || null);
+  const [loading, setLoading] = useState<boolean>(false);
+  const [imgError, setImgError] = useState<boolean>(false);
 
   useEffect(() => {
-    const handleUpdate = (e) => {
-      if (e.detail?.enableOpenGraph !== undefined) {
-        setOgEnabled(Boolean(e.detail.enableOpenGraph));
+    const handleUpdate = (e: Event) => {
+      const detail = (e as CustomEvent<{ enableOpenGraph?: boolean }>).detail;
+      if (detail?.enableOpenGraph !== undefined) {
+        setOgEnabled(Boolean(detail.enableOpenGraph));
       }
     };
     window.addEventListener("onicord:general-settings-updated", handleUpdate);
@@ -67,7 +74,7 @@ export default function ComposerLinkPreview({
     }
 
     if (clientOgCache.has(url)) {
-      setOgData(clientOgCache.get(url));
+      setOgData(clientOgCache.get(url) ?? null);
       setLoading(false);
       return;
     }
@@ -83,8 +90,9 @@ export default function ComposerLinkPreview({
 
     const timer = setTimeout(() => {
       window.electronAPI
-        .fetchOpenGraph(url)
-        .then((data) => {
+        ?.fetchOpenGraph?.(url)
+        .then((rawData) => {
+          const data = rawData as OpenGraphData | null | undefined;
           if (!active) return;
           if (data && data.success !== false) {
             clientOgCache.set(url, data);
@@ -186,7 +194,7 @@ export default function ComposerLinkPreview({
             type="button"
             onClick={() => {
               soundEngine.playNav("close");
-              onDismiss?.(url);
+              if (url) onDismiss?.(url);
             }}
             className="absolute right-2 top-1/2 -translate-y-1/2 h-6 w-6 rounded-full flex items-center justify-center text-onicord-muted hover:text-onicord-danger hover:bg-onicord-overlay/60 transition-colors duration-fast cursor-pointer"
             title={t("chat.embed.removePreview", "Eliminar vista previa")}

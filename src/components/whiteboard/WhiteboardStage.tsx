@@ -1,4 +1,13 @@
-import React, { useEffect, useRef, useState, useCallback, useMemo } from "react";
+import React, {
+  useEffect,
+  useRef,
+  useState,
+  useCallback,
+  useMemo,
+  type DragEvent as ReactDragEvent,
+  type PointerEvent as ReactPointerEvent,
+  type WheelEvent as ReactWheelEvent,
+} from "react";
 import { useTranslation } from "react-i18next";
 import { Lock } from "lucide-react";
 import WhiteboardElement, { ShapeSvg } from "./WhiteboardElement";
@@ -27,13 +36,141 @@ import { renderStrokesCanvas, renderCursorsCanvas } from "./whiteboardStageHelpe
 import { normalizeKeybindings } from "../../lib/defaultKeybindings";
 import { cn } from "../../lib/cn";
 
+type WbPoint = { x?: number; y?: number; rx?: number; ry?: number };
+
+interface WbElementStyle {
+  fill?: string;
+  stroke?: string;
+  strokeWidth?: number;
+  strokeStyle?: string;
+  isHighlighter?: boolean;
+  shapeKind?: string;
+  connectorKind?: string;
+  borderRadius?: number;
+  fontSize?: number;
+  fontSizeToken?: string;
+  fontWeight?: number;
+  fontStyle?: string;
+  textDecoration?: string;
+  textAlign?: string;
+  [key: string]: unknown;
+}
+
+interface WbElement {
+  id: string;
+  type?: string;
+  x?: number;
+  y?: number;
+  w?: number;
+  h?: number;
+  x1?: number;
+  y1?: number;
+  x2?: number;
+  y2?: number;
+  fromId?: string;
+  fromSide?: string;
+  toId?: string;
+  toSide?: string;
+  points?: WbPoint[];
+  text?: string;
+  richText?: string;
+  cells?: string[][];
+  rows?: number;
+  cols?: number;
+  style?: WbElementStyle;
+  zIndex?: number;
+  locked?: boolean;
+  deleted?: boolean;
+  groupId?: string | null;
+  rotation?: number;
+  updatedAt?: number;
+  updatedBy?: string | null;
+  [key: string]: unknown;
+}
+
+interface WbDragOrigItem {
+  id: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+}
+
+interface WbInteraction {
+  mode: string;
+  startX?: number;
+  startY?: number;
+  origPan?: { x: number; y: number };
+  startWorld?: { x: number; y: number };
+  additive?: boolean;
+  initialIds?: string[];
+  origItems?: WbDragOrigItem[];
+  id?: string;
+  dir?: string;
+  origX?: number;
+  origY?: number;
+  origW?: number;
+  origH?: number;
+  origRadius?: number;
+  cx?: number;
+  cy?: number;
+  startAngle?: number;
+  origRotation?: number;
+  kind?: string;
+  fromId?: string | null;
+  fromSide?: string | null;
+}
+
+interface WhiteboardStageProps {
+  server?: { id?: string; roomCode?: string; [key: string]: unknown } | null;
+  channel?: { id?: string; name?: string; [key: string]: unknown } | null;
+  profile?: {
+    id?: string;
+    nickname?: string;
+    username?: string;
+    keybindings?: unknown[];
+    general?: { autoDownloadFiles?: boolean; [key: string]: unknown };
+    [key: string]: unknown;
+  } | null;
+  canEdit?: boolean;
+  onFlameInteraction?: () => void;
+}
+
+type WbStickerSelection = { id?: string; name?: unknown; ext?: string } | null;
+type WbDraftConnector = {
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  kind: string;
+  toId?: string | null;
+  toSide?: string | null;
+} | null;
+type WbDraftShape = {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  isSection: boolean;
+  isText: boolean;
+} | null;
+
+type ActiveEditorElement =
+  | HTMLDivElement
+  | HTMLTextAreaElement
+  | null;
+
 export default function WhiteboardStage({
   server,
   channel,
   profile,
   canEdit = true,
   onFlameInteraction,
-}) {
+}: WhiteboardStageProps) {
   const { t } = useTranslation();
   const roomCode = server?.roomCode || server?.id || "local";
   const channelId = channel?.id || "default-board";
@@ -41,47 +178,55 @@ export default function WhiteboardStage({
   const myName = profile?.nickname || profile?.username || "User";
   const userTheme = useMemo(() => getUserColorTheme(myId), [myId]);
 
-  const containerRef = useRef(null);
-  const strokesCanvasRef = useRef(null);
-  const cursorsCanvasRef = useRef(null);
-  const [canvasSize, setCanvasSize] = useState({ w: 0, h: 0 });
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const strokesCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const cursorsCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const [canvasSize, setCanvasSize] = useState<{ w: number; h: number }>({ w: 0, h: 0 });
 
   // Camera
-  const [pan, setPan] = useState({ x: 0, y: 0 });
-  const [zoom, setZoom] = useState(1);
+  const [pan, setPan] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
+  const [zoom, setZoom] = useState<number>(1);
   const panRef = useRef(pan);
   const zoomRef = useRef(zoom);
   panRef.current = pan;
   zoomRef.current = zoom;
 
   // Tool state
-  const [activeTool, setActiveTool] = useState(canEdit ? "select" : "hand");
-  const [penColor, setPenColor] = useState(userTheme.fill || WB_PEN_COLORS[1]);
-  const [penWidth, setPenWidth] = useState(4);
-  const [isHighlighter, setIsHighlighter] = useState(false);
+  const [activeTool, setActiveTool] = useState<string>(canEdit ? "select" : "hand");
+  const [penColor, setPenColor] = useState<string>(userTheme.fill || WB_PEN_COLORS[1]);
+  const [penWidth, setPenWidth] = useState<number>(4);
+  const [isHighlighter, setIsHighlighter] = useState<boolean>(false);
   const [activeColor, setActiveColor] = useState(userTheme);
-  const [activeShapeKind, setActiveShapeKind] = useState("rect");
-  const [activeConnectorKind, setActiveConnectorKind] = useState("arrow");
-  const [activeStamp, setActiveStamp] = useState(WB_STAMPS[0]);
-  const [activeSticker, setActiveSticker] = useState(null);
-  const [openMenu, setOpenMenu] = useState(null);
+  const [activeShapeKind, setActiveShapeKind] = useState<string>("rect");
+  const [activeConnectorKind, setActiveConnectorKind] = useState<string>("arrow");
+  const [activeStamp, setActiveStamp] = useState<string>(WB_STAMPS[0]);
+  const [activeSticker, setActiveSticker] = useState<WbStickerSelection>(null);
+  const [openMenu, setOpenMenu] = useState<string | null>(null);
 
   // Selection & inline editing
-  const [selectedIds, setSelectedIds] = useState([]);
-  const [editingId, setEditingId] = useState(null);
-  const [marqueeBox, setMarqueeBox] = useState(null);
-  const [snapGuides, setSnapGuides] = useState({ x: null, y: null });
-  const [contextColorOpen, setContextColorOpen] = useState(false);
-  const [contextShapeOpen, setContextShapeOpen] = useState(false);
-  const [contextAlignOpen, setContextAlignOpen] = useState(false);
-  const [contextSizeOpen, setContextSizeOpen] = useState(false);
-  const [contextWeightOpen, setContextWeightOpen] = useState(false);
-  const [contextTextAlignOpen, setContextTextAlignOpen] = useState(false);
-  const activeEditorRef = useRef(null);
-  const connectorLabelInputRef = useRef(null);
-  const [connectorLabelDraft, setConnectorLabelDraft] = useState("");
-  const savedRangeRef = useRef(null);
-  const [activeInlineFormats, setActiveInlineFormats] = useState({
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [marqueeBox, setMarqueeBox] = useState<{ x: number; y: number; w: number; h: number } | null>(null);
+  const [snapGuides, setSnapGuides] = useState<{ x: number | null; y: number | null }>({ x: null, y: null });
+  const [contextColorOpen, setContextColorOpen] = useState<boolean>(false);
+  const [contextShapeOpen, setContextShapeOpen] = useState<boolean>(false);
+  const [contextAlignOpen, setContextAlignOpen] = useState<boolean>(false);
+  const [contextSizeOpen, setContextSizeOpen] = useState<boolean>(false);
+  const [contextWeightOpen, setContextWeightOpen] = useState<boolean>(false);
+  const [contextTextAlignOpen, setContextTextAlignOpen] = useState<boolean>(false);
+  const activeEditorRef = useRef<HTMLDivElement | null>(null);
+  const connectorLabelInputRef = useRef<HTMLInputElement | null>(null);
+  const [connectorLabelDraft, setConnectorLabelDraft] = useState<string>("");
+  const savedRangeRef = useRef<Range | null>(null);
+  const [activeInlineFormats, setActiveInlineFormats] = useState<{
+    bold: boolean;
+    italic: boolean;
+    strike: boolean;
+    bullet: boolean;
+    hasSelection: boolean;
+    inlineSizeToken: string | null;
+    inlineWeight: number | null;
+  }>({
     bold: false,
     italic: false,
     strike: false,
@@ -92,13 +237,13 @@ export default function WhiteboardStage({
   });
 
   // Interaction refs
-  const spacePressed = useRef(false);
-  const interactionRef = useRef(null);
-  const currentStrokeRef = useRef(null);
-  const [draftConnector, setDraftConnector] = useState(null);
-  const [draftShape, setDraftShape] = useState(null);
-  const lastCursorSentAt = useRef(0);
-  const lastElementSyncAt = useRef(0);
+  const spacePressed = useRef<boolean>(false);
+  const interactionRef = useRef<WbInteraction | null>(null);
+  const currentStrokeRef = useRef<WbElement | null>(null);
+  const [draftConnector, setDraftConnector] = useState<WbDraftConnector>(null);
+  const [draftShape, setDraftShape] = useState<WbDraftShape>(null);
+  const lastCursorSentAt = useRef<number>(0);
+  const lastElementSyncAt = useRef<number>(0);
 
   const resetBoardUi = useCallback(() => {
     setSelectedIds([]);
@@ -139,9 +284,9 @@ export default function WhiteboardStage({
   }, [editingId, emitWbEvent]);
 
   const startEditConnectorLabel = useCallback(
-    (connectorId) => {
+    (connectorId: string) => {
       if (!canEdit || !connectorId) return;
-      const conn = elementsMapRef.current.get(connectorId);
+      const conn = elementsMapRef.current.get(connectorId) as WbElement | undefined;
       if (!conn || conn.deleted || conn.type !== "connector" || conn.locked) return;
       setSelectedIds([connectorId]);
       setConnectorLabelDraft(conn.text || "");
@@ -155,13 +300,13 @@ export default function WhiteboardStage({
   );
 
   const commitConnectorLabel = useCallback(
-    (connectorId, rawValue) => {
-      const conn = elementsMapRef.current.get(connectorId);
+    (connectorId: string, rawValue: string) => {
+      const conn = elementsMapRef.current.get(connectorId) as WbElement | undefined;
       setEditingId((curr) => (curr === connectorId ? null : curr));
       if (!conn || conn.deleted || conn.type !== "connector" || conn.locked) return;
       const cleaned = String(rawValue || "").trim().slice(0, 120);
       if (cleaned === String(conn.text || "")) return;
-      upsertElement({ ...conn, text: cleaned }, { recordUndo: true, broadcast: true });
+      upsertElement({ ...conn, text: cleaned } as never, { recordUndo: true, broadcast: true });
     },
     [elementsMapRef, upsertElement]
   );
@@ -193,7 +338,7 @@ export default function WhiteboardStage({
     savedRangeRef.current = range.cloneRange();
     const anchorEl =
       sel.anchorNode?.nodeType === 1
-        ? sel.anchorNode
+        ? (sel.anchorNode as Element)
         : sel.anchorNode?.parentElement;
     const inlineSizeToken = anchorEl?.closest?.("span[data-fs]")?.getAttribute("data-fs") || null;
     const inlineWeightRaw = anchorEl?.closest?.("span[data-fw]")?.getAttribute("data-fw") || null;
@@ -236,8 +381,8 @@ export default function WhiteboardStage({
   const selectedElements = useMemo(
     () =>
       selectedIds
-        .map((id) => elementsMap.get(id))
-        .filter((el) => el && !el.deleted),
+        .map((id) => elementsMap.get(id) as WbElement | undefined)
+        .filter((el): el is WbElement => Boolean(el && !el.deleted)),
     [selectedIds, elementsMap]
   );
   const selectedElement = selectedElements.length === 1 ? selectedElements[0] : null;
@@ -252,91 +397,94 @@ export default function WhiteboardStage({
   const groupSelectedElements = useCallback(() => {
     if (!canEdit || selectedIds.length < 2) return;
     const gid = createWbId();
-    const batch = [];
+    const batch: WbElement[] = [];
     selectedIds.forEach((id) => {
-      const el = elementsMapRef.current.get(id);
+      const el = elementsMapRef.current.get(id) as WbElement | undefined;
       if (el && !el.deleted) batch.push({ ...el, groupId: gid });
     });
-    upsertBatch(batch);
+    upsertBatch(batch as never);
   }, [canEdit, selectedIds, upsertBatch, elementsMapRef]);
 
   const ungroupSelectedElements = useCallback(() => {
     if (!canEdit || selectedIds.length === 0) return;
-    const gids = new Set();
+    const gids = new Set<string>();
     selectedIds.forEach((id) => {
-      const el = elementsMapRef.current.get(id);
+      const el = elementsMapRef.current.get(id) as WbElement | undefined;
       if (el?.groupId) gids.add(el.groupId);
     });
     if (gids.size === 0) return;
-    const batch = [];
-    elementsMapRef.current.forEach((el) => {
+    const batch: WbElement[] = [];
+    elementsMapRef.current.forEach((rawEl) => {
+      const el = rawEl as WbElement;
       if (el && !el.deleted && el.groupId && gids.has(el.groupId)) {
         batch.push({ ...el, groupId: null });
       }
     });
-    upsertBatch(batch);
+    upsertBatch(batch as never);
   }, [canEdit, selectedIds, upsertBatch, elementsMapRef]);
 
   const bringToFrontSelected = useCallback(() => {
     if (!canEdit || selectedIds.length === 0) return;
     let maxZ = 10;
-    elementsMapRef.current.forEach((el) => {
+    elementsMapRef.current.forEach((rawEl) => {
+      const el = rawEl as WbElement;
       if (el && !el.deleted && el.type !== "stroke" && el.type !== "connector") {
         maxZ = Math.max(maxZ, el.zIndex ?? (el.type === "section" ? 1 : 10));
       }
     });
-    const batch = [];
+    const batch: WbElement[] = [];
     selectedIds.forEach((id, idx) => {
-      const el = elementsMapRef.current.get(id);
+      const el = elementsMapRef.current.get(id) as WbElement | undefined;
       if (el && !el.deleted && el.type !== "connector") {
         batch.push({ ...el, zIndex: maxZ + 1 + idx });
       }
     });
-    upsertBatch(batch);
+    upsertBatch(batch as never);
   }, [canEdit, selectedIds, upsertBatch, elementsMapRef]);
 
   const sendToBackSelected = useCallback(() => {
     if (!canEdit || selectedIds.length === 0) return;
     let minZ = 10;
-    elementsMapRef.current.forEach((el) => {
+    elementsMapRef.current.forEach((rawEl) => {
+      const el = rawEl as WbElement;
       if (el && !el.deleted && el.type !== "stroke" && el.type !== "connector") {
         minZ = Math.min(minZ, el.zIndex ?? (el.type === "section" ? 1 : 10));
       }
     });
     const targetZ = Math.max(1, minZ - 1);
-    const batch = [];
+    const batch: WbElement[] = [];
     selectedIds.forEach((id) => {
-      const el = elementsMapRef.current.get(id);
+      const el = elementsMapRef.current.get(id) as WbElement | undefined;
       if (el && !el.deleted && el.type !== "connector") {
         batch.push({ ...el, zIndex: targetZ });
       }
     });
-    upsertBatch(batch);
+    upsertBatch(batch as never);
   }, [canEdit, selectedIds, upsertBatch, elementsMapRef]);
 
   const toggleLockSelected = useCallback(() => {
     if (!canEdit || selectedIds.length === 0) return;
     const anyUnlocked = selectedIds.some((id) => {
-      const el = elementsMapRef.current.get(id);
+      const el = elementsMapRef.current.get(id) as WbElement | undefined;
       return el && !el.deleted && !el.locked;
     });
-    const batch = [];
+    const batch: WbElement[] = [];
     selectedIds.forEach((id) => {
-      const el = elementsMapRef.current.get(id);
+      const el = elementsMapRef.current.get(id) as WbElement | undefined;
       if (el && !el.deleted && el.type !== "connector") {
         batch.push({ ...el, locked: anyUnlocked });
       }
     });
-    upsertBatch(batch);
+    upsertBatch(batch as never);
   }, [canEdit, selectedIds, upsertBatch, elementsMapRef]);
 
   const wbKeybindings = useMemo(
-    () => normalizeKeybindings(profile?.keybindings),
+    () => normalizeKeybindings(profile?.keybindings as never),
     [profile?.keybindings]
   );
 
   const getShortcutLabel = useCallback(
-    (action, fallback) => {
+    (action: string, fallback: string) => {
       const found = wbKeybindings.find((kb) => kb.action === action);
       return found?.shortcut || fallback;
     },
@@ -369,8 +517,9 @@ export default function WhiteboardStage({
   });
 
   const visibleElements = useMemo(() => {
-    const list = [];
-    elementsMap.forEach((el) => {
+    const list: WbElement[] = [];
+    elementsMap.forEach((rawEl) => {
+      const el = rawEl as WbElement;
       if (!el.deleted) list.push(el);
     });
     return list;
@@ -394,7 +543,7 @@ export default function WhiteboardStage({
       zoom,
       strokes,
       currentStroke: currentStrokeRef.current,
-      remoteStrokes: remoteInProgressStrokes.current,
+      remoteStrokes: Array.from(remoteInProgressStrokes.current.values()),
     });
   }, [canvasSize, pan, zoom, strokes, remoteInProgressStrokes]);
 
@@ -417,7 +566,7 @@ export default function WhiteboardStage({
     drawCursorsCanvas();
   }, [drawCursorsCanvas]);
 
-  const handleWheel = (e) => {
+  const handleWheel = (e: ReactWheelEvent<HTMLDivElement>) => {
     e.preventDefault();
     const rect = containerRef.current?.getBoundingClientRect();
     if (!rect) return;
@@ -435,14 +584,14 @@ export default function WhiteboardStage({
     }
   };
 
-  const eraseAtPoint = (wx, wy) => {
+  const eraseAtPoint = (wx: number, wy: number) => {
     const threshold = 14 / zoom;
     for (const st of strokes) {
       const w = st.w || 1;
       const h = st.h || 1;
       const pts = (st.points || []).map((p) => ({
-        x: p.rx !== undefined ? (st.x || 0) + p.rx * w : p.x,
-        y: p.ry !== undefined ? (st.y || 0) + p.ry * h : p.y,
+        x: p.rx !== undefined ? (st.x || 0) + p.rx * w : (p.x ?? 0),
+        y: p.ry !== undefined ? (st.y || 0) + p.ry * h : (p.y ?? 0),
       }));
       for (let i = 0; i < pts.length - 1; i++) {
         if (distToSegment(wx, wy, pts[i].x, pts[i].y, pts[i + 1].x, pts[i + 1].y) <= threshold) {
@@ -457,7 +606,7 @@ export default function WhiteboardStage({
     }
   };
 
-  const handleStagePointerDown = (e) => {
+  const handleStagePointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
     setOpenMenu(null);
     setContextColorOpen(false);
     setContextShapeOpen(false);
@@ -618,7 +767,7 @@ export default function WhiteboardStage({
     }
   };
 
-  const handleStagePointerMove = (e) => {
+  const handleStagePointerMove = (e: ReactPointerEvent<HTMLDivElement>) => {
     const rect = containerRef.current?.getBoundingClientRect();
     if (!rect) return;
     const world = screenToWorld(e.clientX, e.clientY, rect, pan, zoom);
@@ -629,7 +778,7 @@ export default function WhiteboardStage({
       emitWbEvent({ type: "cursor", x: world.x, y: world.y, color: userTheme.fill });
     }
 
-    const emitLiveBatchSync = (items) => {
+    const emitLiveBatchSync = (items: WbElement[]) => {
       if (!items || items.length === 0) return;
       const t = Date.now();
       if (t - lastElementSyncAt.current > 35) {
@@ -652,25 +801,26 @@ export default function WhiteboardStage({
 
     if (inter.mode === "pan") {
       setPan({
-        x: inter.origPan.x + (e.clientX - inter.startX),
-        y: inter.origPan.y + (e.clientY - inter.startY),
+        x: (inter.origPan?.x ?? 0) + (e.clientX - (inter.startX ?? 0)),
+        y: (inter.origPan?.y ?? 0) + (e.clientY - (inter.startY ?? 0)),
       });
     } else if (inter.mode === "draw" && currentStrokeRef.current) {
-      currentStrokeRef.current.points.push(world);
+      currentStrokeRef.current.points?.push(world);
       drawStrokesCanvas();
       emitWbEvent({ type: "stroke-progress", stroke: currentStrokeRef.current });
     } else if (inter.mode === "erase") {
       eraseAtPoint(world.x, world.y);
     } else if (inter.mode === "marquee") {
+      const sw = inter.startWorld ?? world;
       setMarqueeBox({
-        x: Math.min(inter.startWorld.x, world.x),
-        y: Math.min(inter.startWorld.y, world.y),
-        w: Math.abs(world.x - inter.startWorld.x),
-        h: Math.abs(world.y - inter.startWorld.y),
+        x: Math.min(sw.x, world.x),
+        y: Math.min(sw.y, world.y),
+        w: Math.abs(world.x - sw.x),
+        h: Math.abs(world.y - sw.y),
       });
     } else if (inter.mode === "drag") {
-      let dx = (e.clientX - inter.startX) / zoom;
-      let dy = (e.clientY - inter.startY) / zoom;
+      let dx = (e.clientX - (inter.startX ?? 0)) / zoom;
+      let dy = (e.clientY - (inter.startY ?? 0)) / zoom;
 
       let guideX = null;
       let guideY = null;
@@ -740,13 +890,13 @@ export default function WhiteboardStage({
       }
       setSnapGuides({ x: guideX, y: guideY });
 
-      const updatedItems = [];
+      const updatedItems: WbElement[] = [];
       setElementsMap((prev) => {
         const next = new Map(prev);
         for (const item of inter.origItems || []) {
-          const cur = next.get(item.id);
+          const cur = next.get(item.id) as WbElement | undefined;
           if (!cur) continue;
-          const updatedEl =
+          const updatedEl: WbElement =
             cur.type === "connector" && !cur.fromId && !cur.toId
               ? {
                   ...cur,
@@ -756,18 +906,22 @@ export default function WhiteboardStage({
                   y2: item.y2 + dy,
                 }
               : { ...cur, x: item.x + dx, y: item.y + dy };
-          next.set(item.id, updatedEl);
+          next.set(item.id, updatedEl as never);
           updatedItems.push(updatedEl);
         }
         return next;
       });
       emitLiveBatchSync(updatedItems);
     } else if (inter.mode === "resize") {
-      const dx = (e.clientX - inter.startX) / zoom;
-      const dy = (e.clientY - inter.startY) / zoom;
-      const cur = elementsMapRef.current.get(inter.id);
-      if (cur) {
-        let { origX: x, origY: y, origW: w, origH: h, dir } = inter;
+      const dx = (e.clientX - (inter.startX ?? 0)) / zoom;
+      const dy = (e.clientY - (inter.startY ?? 0)) / zoom;
+      const cur = inter.id ? (elementsMapRef.current.get(inter.id) as WbElement | undefined) : undefined;
+      if (cur && inter.id) {
+        let x = inter.origX ?? 0;
+        let y = inter.origY ?? 0;
+        let w = inter.origW ?? 0;
+        let h = inter.origH ?? 0;
+        const dir = inter.dir ?? "";
         if (dir.includes("e")) w = Math.max(40, w + dx);
         if (dir.includes("s")) h = Math.max(40, h + dy);
         if (dir.includes("w")) {
@@ -780,57 +934,60 @@ export default function WhiteboardStage({
           y += h - nh;
           h = nh;
         }
-        if (e.shiftKey && inter.origW > 0 && inter.origH > 0) {
-          const ratio = inter.origW / inter.origH;
+        if (e.shiftKey && (inter.origW ?? 0) > 0 && (inter.origH ?? 0) > 0) {
+          const ratio = (inter.origW ?? 1) / (inter.origH ?? 1);
           if (Math.abs(dx) >= Math.abs(dy * ratio)) {
             h = Math.max(40, w / ratio);
-            if (dir.includes("n")) y = inter.origY + inter.origH - h;
+            if (dir.includes("n")) y = (inter.origY ?? 0) + (inter.origH ?? 0) - h;
           } else {
             w = Math.max(40, h * ratio);
-            if (dir.includes("w")) x = inter.origX + inter.origW - w;
+            if (dir.includes("w")) x = (inter.origX ?? 0) + (inter.origW ?? 0) - w;
           }
         }
         const updatedEl = { ...cur, x, y, w, h };
         setElementsMap((prev) => {
           const next = new Map(prev);
-          next.set(inter.id, updatedEl);
+          next.set(inter.id!, updatedEl as never);
           return next;
         });
         emitLiveBatchSync([updatedEl]);
       }
     } else if (inter.mode === "radius") {
-      const dx = (e.clientX - inter.startX) / zoom;
-      const dy = (e.clientY - inter.startY) / zoom;
+      const dx = (e.clientX - (inter.startX ?? 0)) / zoom;
+      const dy = (e.clientY - (inter.startY ?? 0)) / zoom;
       const delta = (dx + dy) * 0.6;
-      const cur = elementsMapRef.current.get(inter.id);
-      if (cur) {
+      const targetId = inter.id;
+      const cur = targetId ? (elementsMapRef.current.get(targetId) as WbElement | undefined) : undefined;
+      if (cur && targetId) {
         const maxR = Math.min(cur.w || 0, cur.h || 0) / 2;
-        const nextRadius = Math.max(0, Math.min(maxR, Math.round(inter.origRadius + delta)));
-        const updatedEl = { ...cur, style: { ...cur.style, borderRadius: nextRadius } };
+        const nextRadius = Math.max(0, Math.min(maxR, Math.round((inter.origRadius ?? 0) + delta)));
+        const updatedEl: WbElement = { ...cur, style: { ...cur.style, borderRadius: nextRadius } };
         setElementsMap((prev) => {
           const next = new Map(prev);
-          next.set(inter.id, updatedEl);
+          next.set(targetId, updatedEl as never);
           return next;
         });
         emitLiveBatchSync([updatedEl]);
       }
     } else if (inter.mode === "rotate") {
-      const angle = (Math.atan2(world.y - inter.cy, world.x - inter.cx) * 180) / Math.PI;
-      let nextRot = inter.origRotation + (angle - inter.startAngle);
+      const angle = (Math.atan2(world.y - (inter.cy ?? 0), world.x - (inter.cx ?? 0)) * 180) / Math.PI;
+      let nextRot = (inter.origRotation ?? 0) + (angle - (inter.startAngle ?? 0));
       if (e.shiftKey) nextRot = Math.round(nextRot / 45) * 45;
-      const cur = elementsMapRef.current.get(inter.id);
-      if (cur) {
-        const updatedEl = { ...cur, rotation: Math.round(nextRot) };
+      const targetId = inter.id;
+      const cur = targetId ? (elementsMapRef.current.get(targetId) as WbElement | undefined) : undefined;
+      if (cur && targetId) {
+        const updatedEl: WbElement = { ...cur, rotation: Math.round(nextRot) };
         setElementsMap((prev) => {
           const next = new Map(prev);
-          next.set(inter.id, updatedEl);
+          next.set(targetId, updatedEl as never);
           return next;
         });
         emitLiveBatchSync([updatedEl]);
       }
     } else if (inter.mode === "create-shape") {
-      const rawDx = world.x - inter.startWorld.x;
-      const rawDy = world.y - inter.startWorld.y;
+      const sw = inter.startWorld ?? world;
+      const rawDx = world.x - sw.x;
+      const rawDy = world.y - sw.y;
       let w = Math.abs(rawDx);
       let h = Math.abs(rawDy);
       if (e.shiftKey) {
@@ -839,8 +996,8 @@ export default function WhiteboardStage({
         h = side;
       }
       setDraftShape({
-        x: rawDx < 0 ? inter.startWorld.x - w : inter.startWorld.x,
-        y: rawDy < 0 ? inter.startWorld.y - h : inter.startWorld.y,
+        x: rawDx < 0 ? sw.x - w : sw.x,
+        y: rawDy < 0 ? sw.y - h : sw.y,
         w,
         h,
         isSection: inter.kind === "section",
@@ -848,7 +1005,7 @@ export default function WhiteboardStage({
       });
     } else if (inter.mode === "create-connector") {
       const snapThreshold = 22 / zoom;
-      let snapped = null;
+      let snapped: { toId: string; toSide: string; x: number; y: number } | null = null;
       let bestDist = snapThreshold;
       elementsMapRef.current.forEach((cand) => {
         if (
@@ -897,15 +1054,16 @@ export default function WhiteboardStage({
       setMarqueeBox(null);
       if (mb && (mb.w >= 4 || mb.h >= 4)) {
         const hitIds = new Set(inter.initialIds || []);
-        elementsMapRef.current.forEach((el) => {
+        elementsMapRef.current.forEach((rawEl) => {
+          const el = rawEl as WbElement;
           if (!el || el.deleted) return;
           if (el.type === "stroke" && el.w === undefined) return;
-          let ex1, ey1, ex2, ey2;
+          let ex1: number, ey1: number, ex2: number, ey2: number;
           if (el.type === "connector") {
             const fromEl = el.fromId ? elementsMapRef.current.get(el.fromId) : null;
             const toEl = el.toId ? elementsMapRef.current.get(el.toId) : null;
-            const p1 = fromEl && !fromEl.deleted && el.fromSide ? getAnchorPos(fromEl, el.fromSide) : { x: el.x1, y: el.y1 };
-            const p2 = toEl && !toEl.deleted && el.toSide ? getAnchorPos(toEl, el.toSide) : { x: el.x2, y: el.y2 };
+            const p1 = fromEl && !fromEl.deleted && el.fromSide ? getAnchorPos(fromEl, el.fromSide) : { x: el.x1 ?? 0, y: el.y1 ?? 0 };
+            const p2 = toEl && !toEl.deleted && el.toSide ? getAnchorPos(toEl, el.toSide) : { x: el.x2 ?? 0, y: el.y2 ?? 0 };
             ex1 = Math.min(p1.x, p2.x);
             ey1 = Math.min(p1.y, p2.y);
             ex2 = Math.max(p1.x, p2.x);
@@ -934,16 +1092,18 @@ export default function WhiteboardStage({
       if (pts.length > 0) {
         let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
         for (const p of pts) {
-          minX = Math.min(minX, p.x);
-          minY = Math.min(minY, p.y);
-          maxX = Math.max(maxX, p.x);
-          maxY = Math.max(maxY, p.y);
+          const px = p.x ?? 0;
+          const py = p.y ?? 0;
+          minX = Math.min(minX, px);
+          minY = Math.min(minY, py);
+          maxX = Math.max(maxX, px);
+          maxY = Math.max(maxY, py);
         }
         const w = Math.max(16, maxX - minX);
         const h = Math.max(16, maxY - minY);
         const normPts = pts.map((p) => ({
-          rx: (p.x - minX) / w,
-          ry: (p.y - minY) / h,
+          rx: ((p.x ?? 0) - minX) / w,
+          ry: ((p.y ?? 0) - minY) / h,
         }));
         upsertElement({
           ...finished,
@@ -952,15 +1112,15 @@ export default function WhiteboardStage({
           w,
           h,
           points: normPts,
-        });
+        } as never);
       }
     } else if (inter.mode === "drag") {
       const finalItems = (inter.origItems || [])
         .map((it) => elementsMapRef.current.get(it.id))
-        .filter(Boolean);
+        .filter((el): el is NonNullable<typeof el> => Boolean(el));
       upsertBatch(finalItems, { recordUndo: true, broadcast: true });
     } else if (inter.mode === "resize" || inter.mode === "radius" || inter.mode === "rotate") {
-      const el = elementsMapRef.current.get(inter.id);
+      const el = inter.id ? elementsMapRef.current.get(inter.id) : undefined;
       if (el) upsertElement(el, { recordUndo: true, broadcast: true });
     } else if (inter.mode === "create-shape") {
       const ds = draftShape;
@@ -968,11 +1128,12 @@ export default function WhiteboardStage({
       const isTooSmall = !ds || (ds.w < 12 && ds.h < 12);
       const isText = inter.kind === "text";
       const isSection = inter.kind === "section";
+      const sw = inter.startWorld ?? { x: 0, y: 0 };
       const finalEl = upsertElement({
         id: createWbId(),
         type: isSection ? "section" : isText ? "text" : "shape",
-        x: isTooSmall ? (isText ? inter.startWorld.x - 10 : inter.startWorld.x - 75) : ds.x,
-        y: isTooSmall ? (isText ? inter.startWorld.y - 16 : inter.startWorld.y - 75) : ds.y,
+        x: isTooSmall ? (isText ? sw.x - 10 : sw.x - 75) : ds.x,
+        y: isTooSmall ? (isText ? sw.y - 16 : sw.y - 75) : ds.y,
         w: isTooSmall ? (isSection ? 360 : isText ? 220 : 150) : Math.max(40, ds.w),
         h: isTooSmall ? (isSection ? 240 : isText ? 48 : 150) : Math.max(36, ds.h),
         text: isSection ? "Sección" : "",
@@ -1000,10 +1161,10 @@ export default function WhiteboardStage({
           y1: dc.y1,
           x2: dc.x2,
           y2: dc.y2,
-          fromId: inter.fromId || null,
-          fromSide: inter.fromSide || null,
-          toId: dc.toId || null,
-          toSide: dc.toSide || null,
+          fromId: inter.fromId || undefined,
+          fromSide: inter.fromSide || undefined,
+          toId: dc.toId || undefined,
+          toSide: dc.toSide || undefined,
           style: { stroke: "#A1A1AA", strokeWidth: 2.5, connectorKind: dc.kind },
         });
         setSelectedIds([conn.id]);
@@ -1012,7 +1173,7 @@ export default function WhiteboardStage({
     }
   };
 
-  const handleElementPointerDown = (e, el) => {
+  const handleElementPointerDown = (e: ReactPointerEvent<HTMLElement>, el: WbElement) => {
     e.stopPropagation();
     if (activeTool === "eraser" && canEdit) {
       deleteElementsByIds([el.id]);
@@ -1041,9 +1202,9 @@ export default function WhiteboardStage({
       return;
     }
 
-    const getGroupMembers = (targetEl) => {
+    const getGroupMembers = (targetEl: WbElement): string[] => {
       if (!targetEl.groupId) return [targetEl.id];
-      const members = [];
+      const members: string[] = [];
       elementsMapRef.current.forEach((cand) => {
         if (cand && !cand.deleted && cand.groupId === targetEl.groupId) members.push(cand.id);
       });
@@ -1066,9 +1227,9 @@ export default function WhiteboardStage({
     }
 
     if (!canEdit) return;
-    const origItems = nextSelectedIds
-      .map((id) => elementsMapRef.current.get(id))
-      .filter((item) => item && !item.deleted && !item.locked)
+    const origItems: WbDragOrigItem[] = nextSelectedIds
+      .map((id) => elementsMapRef.current.get(id) as WbElement | undefined)
+      .filter((item): item is WbElement => Boolean(item && !item.deleted && !item.locked))
       .map((item) => ({
         id: item.id,
         x: item.x || 0,
@@ -1088,7 +1249,7 @@ export default function WhiteboardStage({
     };
   };
 
-  const handleElementDoubleClick = (e, el) => {
+  const handleElementDoubleClick = (e: React.MouseEvent<HTMLElement>, el: WbElement) => {
     e.stopPropagation();
     if (!canEdit || el.locked) return;
     if (el.type === "sticky" || el.type === "shape" || el.type === "text" || el.type === "section") {
@@ -1097,7 +1258,7 @@ export default function WhiteboardStage({
     }
   };
 
-  const handleResizeStart = (e, el, dir) => {
+  const handleResizeStart = (e: ReactPointerEvent<HTMLElement>, el: WbElement, dir: string) => {
     if (!canEdit || el.locked) return;
     interactionRef.current = {
       mode: "resize",
@@ -1112,7 +1273,7 @@ export default function WhiteboardStage({
     };
   };
 
-  const handleRadiusStart = (e, el) => {
+  const handleRadiusStart = (e: ReactPointerEvent<HTMLElement>, el: WbElement) => {
     if (!canEdit || el.locked) return;
     interactionRef.current = {
       mode: "radius",
@@ -1123,7 +1284,7 @@ export default function WhiteboardStage({
     };
   };
 
-  const handleRotateStart = (e, el) => {
+  const handleRotateStart = (e: ReactPointerEvent<HTMLElement>, el: WbElement) => {
     if (!canEdit || el.locked) return;
     const rect = containerRef.current?.getBoundingClientRect();
     if (!rect) return;
@@ -1140,7 +1301,7 @@ export default function WhiteboardStage({
     };
   };
 
-  const handleConnectStart = (e, el, side) => {
+  const handleConnectStart = (_e: ReactPointerEvent<HTMLElement>, el: WbElement, side: string) => {
     if (!canEdit || el.locked) return;
     const anchor = getAnchorPos(el, side);
     interactionRef.current = {
@@ -1158,21 +1319,21 @@ export default function WhiteboardStage({
     });
   };
 
-  const handleElementTextChange = (id, newText) => {
-    const current = elementsMapRef.current.get(id);
+  const handleElementTextChange = (id: string, newText: string) => {
+    const current = elementsMapRef.current.get(id) as WbElement | undefined;
     if (!current || current.locked) return;
     const updatedEl = { ...current, text: newText, updatedAt: Date.now(), updatedBy: myId };
     setElementsMap((prev) => {
       const next = new Map(prev);
-      next.set(id, updatedEl);
+      next.set(id, updatedEl as never);
       saveToStorage(next);
       return next;
     });
     emitWbEvent({ type: "op:upsert", element: updatedEl });
   };
 
-  const handleRichTextChange = (id, newText, newRichText) => {
-    const current = elementsMapRef.current.get(id);
+  const handleRichTextChange = (id: string, newText: string, newRichText: string) => {
+    const current = elementsMapRef.current.get(id) as WbElement | undefined;
     if (!current || current.locked) return;
     const updatedEl = {
       ...current,
@@ -1183,7 +1344,7 @@ export default function WhiteboardStage({
     };
     setElementsMap((prev) => {
       const next = new Map(prev);
-      next.set(id, updatedEl);
+      next.set(id, updatedEl as never);
       saveToStorage(next);
       return next;
     });
@@ -1228,12 +1389,13 @@ export default function WhiteboardStage({
     );
     return {
       hasInlineEditor,
-      hasInlineRange: hasInlineEditor && !activeSel.isCollapsed,
+      hasInlineRange: hasInlineEditor && Boolean(activeSel && !activeSel.isCollapsed),
     };
   }, [editingId]);
 
   const handleApplyTextFormat = useCallback(
-    (cmd, value) => {
+    (cmd: string, value?: unknown) => {
+      const sizeVal = value as { id?: string; fontSize?: number } | undefined;
       const textItems = selectedElements.filter(
         (el) => !el.locked && (el.type === "text" || el.type === "sticky" || el.type === "shape")
       );
@@ -1242,8 +1404,8 @@ export default function WhiteboardStage({
       const { hasInlineEditor, hasInlineRange } = restoreSavedRangeIfNeeded();
       const editor = activeEditorRef.current;
 
-      if (cmd === "size" && value) {
-        if (hasInlineRange && applyInlineSpanFormat(editor, "data-fs", value.id)) {
+      if (cmd === "size" && sizeVal && sizeVal.id) {
+        if (hasInlineRange && applyInlineSpanFormat(editor, "data-fs", sizeVal.id)) {
           syncActiveEditorHtml();
           return;
         }
@@ -1252,10 +1414,10 @@ export default function WhiteboardStage({
             ...el,
             style: {
               ...el.style,
-              fontSizeToken: value.id,
-              fontSize: value.fontSize,
+              fontSizeToken: sizeVal.id,
+              fontSize: sizeVal.fontSize,
             },
-          }))
+          })) as never
         );
         return;
       }
@@ -1265,7 +1427,7 @@ export default function WhiteboardStage({
           textItems.map((el) => ({
             ...el,
             style: { ...el.style, textAlign: value },
-          }))
+          })) as never
         );
         return;
       }
@@ -1279,7 +1441,7 @@ export default function WhiteboardStage({
           textItems.map((el) => ({
             ...el,
             style: { ...el.style, fontWeight: value },
-          }))
+          })) as never
         );
         return;
       }
@@ -1289,13 +1451,13 @@ export default function WhiteboardStage({
           document.execCommand("bold");
           syncActiveEditorHtml();
         } else {
-          const curW = textItems[0]?.style?.fontWeight ?? (textItems[0]?.type === "sticky" ? 400 : 600);
+          const curW = Number(textItems[0]?.style?.fontWeight ?? (textItems[0]?.type === "sticky" ? 400 : 600));
           const nextW = curW >= 700 ? 400 : 700;
           upsertBatch(
             textItems.map((el) => ({
               ...el,
               style: { ...el.style, fontWeight: nextW },
-            }))
+            })) as never
           );
         }
         return;
@@ -1311,7 +1473,7 @@ export default function WhiteboardStage({
             textItems.map((el) => ({
               ...el,
               style: { ...el.style, fontStyle: nextItalic },
-            }))
+            })) as never
           );
         }
         return;
@@ -1328,7 +1490,7 @@ export default function WhiteboardStage({
             textItems.map((el) => ({
               ...el,
               style: { ...el.style, textDecoration: nextStrike },
-            }))
+            })) as never
           );
         }
         return;
@@ -1342,7 +1504,7 @@ export default function WhiteboardStage({
             textItems.map((el) => {
               const toggled = toggleRichTextBullets(el);
               return { ...el, ...toggled };
-            })
+            }) as never
           );
         }
       }
@@ -1350,8 +1512,8 @@ export default function WhiteboardStage({
     [selectedElements, restoreSavedRangeIfNeeded, upsertBatch, syncActiveEditorHtml]
   );
 
-  const handleTableCellChange = (id, rIdx, cIdx, val) => {
-    const current = elementsMapRef.current.get(id);
+  const handleTableCellChange = (id: string, rIdx: number, cIdx: number, val: string) => {
+    const current = elementsMapRef.current.get(id) as WbElement | undefined;
     if (!current || current.locked) return;
     const nextCells = (current.cells || []).map((row, r) =>
       r === rIdx ? row.map((cell, c) => (c === cIdx ? val : cell)) : row
@@ -1359,14 +1521,14 @@ export default function WhiteboardStage({
     const updatedEl = { ...current, cells: nextCells, updatedAt: Date.now(), updatedBy: myId };
     setElementsMap((prev) => {
       const next = new Map(prev);
-      next.set(id, updatedEl);
+      next.set(id, updatedEl as never);
       saveToStorage(next);
       return next;
     });
     emitWbEvent({ type: "op:upsert", element: updatedEl });
   };
 
-  const handleModifyTable = (tableEl, op) => {
+  const handleModifyTable = (tableEl: WbElement | null | undefined, op: string) => {
     if (!tableEl || tableEl.locked) return;
     const curCells = tableEl.cells || [["", ""], ["", ""]];
     const rows = curCells.length;
@@ -1394,7 +1556,7 @@ export default function WhiteboardStage({
       cells: nextCells,
       w: nextW,
       h: nextH,
-    });
+    } as never);
   };
 
   const handleFinishEdit = () => {
@@ -1406,13 +1568,13 @@ export default function WhiteboardStage({
   };
 
   const uploadAndInsertImage = useCallback(
-    async (file, worldPos) => {
+    async (file: File & { path?: string }, worldPos: { x: number; y: number }) => {
       if (!canEdit || !file || !file.type?.startsWith("image/") || !window.electronAPI) return;
       let naturalW = 280;
       let naturalH = 200;
       try {
         const objectUrl = URL.createObjectURL(file);
-        await new Promise((resolve) => {
+        await new Promise<void>((resolve) => {
           const img = new Image();
           img.onload = () => {
             const scale = Math.min(1, 360 / Math.max(img.width || 1, img.height || 1));
@@ -1432,16 +1594,18 @@ export default function WhiteboardStage({
       }
 
       try {
-        let meta = null;
+        type UploadedImageMeta = { id?: string; name?: string; size?: number; thumbnail?: string | null };
+        let meta: UploadedImageMeta | null = null;
         const nativePath =
           file.path ||
           (window.electronAPI.getNativePath ? await window.electronAPI.getNativePath(file) : null);
         if (nativePath && window.electronAPI.processDroppedMeta) {
-          meta = await window.electronAPI.processDroppedMeta(roomCode, nativePath);
+          meta = (await window.electronAPI.processDroppedMeta(roomCode, nativePath, undefined)) as UploadedImageMeta | null;
         } else if (window.electronAPI.uploadClipboardImage) {
-          meta = await window.electronAPI.uploadClipboardImage(roomCode, await file.arrayBuffer());
+          meta = (await window.electronAPI.uploadClipboardImage(roomCode, await file.arrayBuffer(), undefined)) as UploadedImageMeta | null;
         }
-        if (!meta?.id) return;
+        const imageMeta = meta as UploadedImageMeta | null;
+        if (!imageMeta?.id) return;
         const imgEl = upsertElement({
           id: createWbId(),
           type: "image",
@@ -1449,10 +1613,10 @@ export default function WhiteboardStage({
           y: worldPos.y - naturalH / 2,
           w: naturalW,
           h: naturalH,
-          fileId: meta.id,
-          fileName: meta.name || file.name || "image.png",
-          fileSize: meta.size || file.size || 0,
-          thumbnail: meta.thumbnail || null,
+          fileId: imageMeta.id,
+          fileName: imageMeta.name || file.name || "image.png",
+          fileSize: imageMeta.size || file.size || 0,
+          thumbnail: imageMeta.thumbnail || null,
           roomCode,
         });
         setSelectedIds([imgEl.id]);
@@ -1465,10 +1629,11 @@ export default function WhiteboardStage({
   );
 
   useEffect(() => {
-    const onPaste = async (e) => {
+    const onPaste = async (e: ClipboardEvent) => {
       if (!canEdit) return;
-      const tag = document.activeElement?.tagName;
-      if (tag === "INPUT" || tag === "TEXTAREA" || document.activeElement?.isContentEditable || editingId !== null) {
+      const activeEl = document.activeElement as HTMLElement | null;
+      const tag = activeEl?.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || activeEl?.isContentEditable || editingId !== null) {
         return;
       }
       const items = e.clipboardData?.items;
@@ -1491,14 +1656,14 @@ export default function WhiteboardStage({
     return () => window.removeEventListener("paste", onPaste);
   }, [canEdit, editingId, canvasSize.w, canvasSize.h, uploadAndInsertImage]);
 
-  const handleStageDragOver = (e) => {
+  const handleStageDragOver = (e: ReactDragEvent<HTMLDivElement>) => {
     if (canEdit && e.dataTransfer?.types?.includes("Files")) {
       e.preventDefault();
       e.dataTransfer.dropEffect = "copy";
     }
   };
 
-  const handleStageDrop = async (e) => {
+  const handleStageDrop = async (e: ReactDragEvent<HTMLDivElement>) => {
     if (!canEdit) return;
     const files = e.dataTransfer?.files;
     if (!files || files.length === 0) return;
@@ -1575,7 +1740,7 @@ export default function WhiteboardStage({
     };
   }, [selectedElements]);
 
-  const handleAlignSelected = (mode) => {
+  const handleAlignSelected = (mode: string) => {
     const items = selectedElements.filter(
       (el) => el.type !== "connector" && !el.locked
     );
@@ -1599,12 +1764,12 @@ export default function WhiteboardStage({
         else if (mode === "centerV") ny = midY - h / 2;
         else if (mode === "bottom") ny = maxY - h;
         return { ...el, x: nx, y: ny };
-      })
+      }) as never
     );
     setContextAlignOpen(false);
   };
 
-  const handleDistributeSelected = (axis) => {
+  const handleDistributeSelected = (axis: string) => {
     const items = selectedElements.filter(
       (el) => el.type !== "connector" && !el.locked
     );
@@ -1620,7 +1785,7 @@ export default function WhiteboardStage({
           const updated = { ...el, x: cursor };
           cursor += (el.w || 0) + gap;
           return updated;
-        })
+        }) as never
       );
     } else {
       const sorted = [...items].sort((a, b) => (a.y || 0) - (b.y || 0));
@@ -1633,7 +1798,7 @@ export default function WhiteboardStage({
           const updated = { ...el, y: cursor };
           cursor += (el.h || 0) + gap;
           return updated;
-        })
+        }) as never
       );
     }
     setContextAlignOpen(false);
@@ -1643,26 +1808,26 @@ export default function WhiteboardStage({
   const handleExportBoard = async () => {
     const { exportElementsToPng } = await import("./exportWhiteboardPng");
     exportElementsToPng({
-      elements: visibleElements,
+      elements: visibleElements as never,
       allElementsMap: elementsMap,
       getAnchorPos,
       filename: channel?.name || "pizarra",
     });
   };
 
-  const handleExportSection = async (sectionEl) => {
+  const handleExportSection = async (sectionEl: WbElement | null | undefined) => {
     if (!sectionEl) return;
     const sx1 = sectionEl.x || 0;
     const sy1 = sectionEl.y || 0;
     const sx2 = sx1 + (sectionEl.w || 0);
     const sy2 = sy1 + (sectionEl.h || 0);
     const containedIds = new Set([sectionEl.id]);
-    const items = [sectionEl];
+    const items: WbElement[] = [sectionEl];
     for (const el of visibleElements) {
       if (el.id === sectionEl.id) continue;
       if (el.type === "stroke") {
         const inside = (el.points || []).some(
-          (p) => p.x >= sx1 && p.x <= sx2 && p.y >= sy1 && p.y <= sy2
+          (p) => (p.x ?? 0) >= sx1 && (p.x ?? 0) <= sx2 && (p.y ?? 0) >= sy1 && (p.y ?? 0) <= sy2
         );
         if (inside) items.push(el);
       } else if (el.type !== "connector") {
@@ -1677,11 +1842,11 @@ export default function WhiteboardStage({
       }
     }
     for (const c of connectors) {
-      if (containedIds.has(c.fromId) || containedIds.has(c.toId)) items.push(c);
+      if ((c.fromId && containedIds.has(c.fromId)) || (c.toId && containedIds.has(c.toId))) items.push(c);
     }
     const { exportElementsToPng } = await import("./exportWhiteboardPng");
     exportElementsToPng({
-      elements: items,
+      elements: items as never,
       allElementsMap: elementsMap,
       getAnchorPos,
       filename: sectionEl.text || "seccion",
@@ -1691,15 +1856,15 @@ export default function WhiteboardStage({
   const handleExportSelection = async () => {
     if (selectedElements.length === 0) return;
     const selIdSet = new Set(selectedElements.map((e) => e.id));
-    const items = [...selectedElements];
+    const items: WbElement[] = [...selectedElements];
     for (const c of connectors) {
-      if (!selIdSet.has(c.id) && selIdSet.has(c.fromId) && selIdSet.has(c.toId)) {
+      if (!selIdSet.has(c.id) && c.fromId && selIdSet.has(c.fromId) && c.toId && selIdSet.has(c.toId)) {
         items.push(c);
       }
     }
     const { exportElementsToPng } = await import("./exportWhiteboardPng");
     exportElementsToPng({
-      elements: items,
+      elements: items as never,
       allElementsMap: elementsMap,
       getAnchorPos,
       filename: `${channel?.name || "pizarra"}-grupo`,
@@ -1761,11 +1926,11 @@ export default function WhiteboardStage({
             const toEl = c.toId ? elementsMap.get(c.toId) : null;
             const startPos = fromEl && !fromEl.deleted && c.fromSide ? getAnchorPos(fromEl, c.fromSide) : { x: c.x1, y: c.y1 };
             const endPos = toEl && !toEl.deleted && c.toSide ? getAnchorPos(toEl, c.toSide) : { x: c.x2, y: c.y2 };
-            const resolvedConn = { ...c, x1: startPos.x, y1: startPos.y, x2: endPos.x, y2: endPos.y };
+            const resolvedConn = { ...c, x1: startPos.x ?? 0, y1: startPos.y ?? 0, x2: endPos.x ?? 0, y2: endPos.y ?? 0 };
             const { d } = buildSmartConnectorGeometry(resolvedConn, elementsMap);
             const isSel = selectedSet.has(c.id);
             const isLine = c.style?.connectorKind === "line";
-            const handleConnectorPointerDown = (e) => {
+            const handleConnectorPointerDown = (e: ReactPointerEvent<SVGPathElement>) => {
               e.stopPropagation();
               if (activeTool === "eraser" && canEdit) {
                 deleteElementsByIds([c.id]);
@@ -1857,24 +2022,24 @@ export default function WhiteboardStage({
           {visibleElements.map((el) => (
             <WhiteboardElement
               key={el.id}
-              el={el}
+              el={el as never}
               isSelected={selectedSet.has(el.id)}
               isEditing={editingId === el.id}
-              editingBy={remoteEditing[el.id] || null}
+              editingBy={(remoteEditing[el.id] || null) as never}
               canEdit={canEdit}
               autoDownload={profile?.general?.autoDownloadFiles ?? true}
               activeEditorRef={editingId === el.id ? activeEditorRef : undefined}
-              onPointerDown={handleElementPointerDown}
-              onDoubleClick={handleElementDoubleClick}
+              onPointerDown={handleElementPointerDown as never}
+              onDoubleClick={handleElementDoubleClick as never}
               onTextChange={handleElementTextChange}
-              onRichTextChange={handleRichTextChange}
+              onRichTextChange={handleRichTextChange as never}
               onEditorSelectionChange={refreshInlineFormats}
               onTableCellChange={handleTableCellChange}
               onFinishEdit={handleFinishEdit}
-              onResizeStart={handleResizeStart}
-              onRadiusStart={handleRadiusStart}
-              onRotateStart={handleRotateStart}
-              onConnectStart={handleConnectStart}
+              onResizeStart={handleResizeStart as never}
+              onRadiusStart={handleRadiusStart as never}
+              onRotateStart={handleRotateStart as never}
+              onConnectStart={handleConnectStart as never}
             />
           ))}
           {draftShape && (
@@ -1898,6 +2063,10 @@ export default function WhiteboardStage({
               {!draftShape.isSection && !draftShape.isText && (
                 <ShapeSvg
                   el={{
+                    id: "draft-shape",
+                    type: "shape",
+                    x: draftShape.x,
+                    y: draftShape.y,
                     w: Math.max(4, draftShape.w),
                     h: Math.max(4, draftShape.h),
                     style: {
@@ -1944,7 +2113,7 @@ export default function WhiteboardStage({
           const toEl = c.toId ? elementsMap.get(c.toId) : null;
           const startPos = fromEl && !fromEl.deleted && c.fromSide ? getAnchorPos(fromEl, c.fromSide) : { x: c.x1, y: c.y1 };
           const endPos = toEl && !toEl.deleted && c.toSide ? getAnchorPos(toEl, c.toSide) : { x: c.x2, y: c.y2 };
-          const resolvedConn = { ...c, x1: startPos.x, y1: startPos.y, x2: endPos.x, y2: endPos.y };
+          const resolvedConn = { ...c, x1: startPos.x ?? 0, y1: startPos.y ?? 0, x2: endPos.x ?? 0, y2: endPos.y ?? 0 };
           const { labelPos } = buildSmartConnectorGeometry(resolvedConn, elementsMap);
           const isSel = selectedSet.has(c.id);
 
@@ -2016,8 +2185,8 @@ export default function WhiteboardStage({
         canvasWidth={canvasSize.w}
         canEdit={canEdit}
         commonProps={commonProps}
-        selectedElements={selectedElements}
-        selectedElement={selectedElement}
+        selectedElements={selectedElements as never}
+        selectedElement={selectedElement as never}
         contextShapeOpen={contextShapeOpen}
         setContextShapeOpen={setContextShapeOpen}
         contextColorOpen={contextColorOpen}

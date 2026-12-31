@@ -1,10 +1,44 @@
-import React, { useEffect, useRef, useState, useCallback } from "react";
+import React, { useEffect, useRef, useState, useCallback, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { useTranslation } from "react-i18next";
 import MaterialIcon from "../icons/MaterialIcon";
 import { useWatchParty } from "../../context/WatchPartyContext";
 import FloatingMediaBar from "../ui/FloatingMediaBar";
 
-const QUALITY_MAP = {
+interface YtCaptionTrack {
+  languageCode: string;
+  displayName?: string;
+}
+
+interface YtPlayerLike {
+  destroy?: () => void;
+  getDuration?: () => number;
+  getCurrentTime?: () => number;
+  getAvailableQualityLevels?: () => string[];
+  getPlaybackQuality?: () => string;
+  getPlayerState?: () => number;
+  setVolume?: (vol: number) => void;
+  seekTo?: (time: number, allowSeekAhead?: boolean) => void;
+  playVideo?: () => void;
+  pauseVideo?: () => void;
+  loadModule?: (mod: string) => void;
+  unloadModule?: (mod: string) => void;
+  getOption?: (mod: string, opt: string) => unknown;
+  setOption?: (mod: string, opt: string, val: unknown) => void;
+}
+
+interface YtNamespace {
+  Player: new (el: HTMLElement, opts: Record<string, unknown>) => YtPlayerLike;
+  PlayerState?: {
+    PLAYING?: number;
+    PAUSED?: number;
+    BUFFERING?: number;
+  };
+}
+
+const getYt = (): YtNamespace | undefined =>
+  (window as unknown as { YT?: YtNamespace }).YT;
+
+const QUALITY_MAP: Record<string, string> = {
   highres: "4K / Original",
   hd2160: "2160p (4K)",
   hd1440: "1440p (2K)",
@@ -39,29 +73,29 @@ export default function WatchPartyStage() {
     updateHostPlaybackTime,
   } = useWatchParty();
 
-  const containerRef = useRef(null);
-  const pipContainerRef = useRef(null);
-  const playerRef = useRef(null);
-  const ytPlayerInstance = useRef(null);
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const pipContainerRef = useRef<HTMLDivElement | null>(null);
+  const playerRef = useRef<HTMLDivElement | null>(null);
+  const ytPlayerInstance = useRef<YtPlayerLike | null>(null);
   const sessionRef = useRef(session);
   sessionRef.current = session;
-  const isFullscreenRef = useRef(isFullscreen);
+  const isFullscreenRef = useRef<boolean>(isFullscreen);
   isFullscreenRef.current = isFullscreen;
-  const [playerReady, setPlayerReady] = useState(false);
-  const [showControls, setShowControls] = useState(true);
-  const [duckMultiplier, setDuckMultiplier] = useState(1.0);
-  const inactivityTimeoutRef = useRef(null);
-  const isHandlingRemoteCmdRef = useRef(false);
-  const isLocalActionRef = useRef(false);
+  const [playerReady, setPlayerReady] = useState<boolean>(false);
+  const [showControls, setShowControls] = useState<boolean>(true);
+  const [duckMultiplier, setDuckMultiplier] = useState<number>(1.0);
+  const inactivityTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const isHandlingRemoteCmdRef = useRef<boolean>(false);
+  const isLocalActionRef = useRef<boolean>(false);
 
   // Playback tracking
-  const [currentPlaybackTime, setCurrentPlaybackTime] = useState(0);
-  const [videoDuration, setVideoDuration] = useState(0);
-  const [isSeeking, setIsSeeking] = useState(false);
-  const [seekValue, setSeekValue] = useState(0);
+  const [currentPlaybackTime, setCurrentPlaybackTime] = useState<number>(0);
+  const [videoDuration, setVideoDuration] = useState<number>(0);
+  const [isSeeking, setIsSeeking] = useState<boolean>(false);
+  const [seekValue, setSeekValue] = useState<number>(0);
 
   // Quality & Subtitles controls (individual per user)
-  const [availableQualities, setAvailableQualities] = useState([
+  const [availableQualities, setAvailableQualities] = useState<string[]>([
     "auto",
     "hd1080",
     "hd720",
@@ -69,31 +103,31 @@ export default function WatchPartyStage() {
     "medium",
     "small",
   ]);
-  const [currentQuality, setCurrentQuality] = useState("auto");
-  const [showQualityMenu, setShowQualityMenu] = useState(false);
-  const userSelectedQualityRef = useRef("auto");
-  const qualitySwitchingUntilRef = useRef(0);
-  const savedPlaybackTimeRef = useRef(0);
+  const [currentQuality, setCurrentQuality] = useState<string>("auto");
+  const [showQualityMenu, setShowQualityMenu] = useState<boolean>(false);
+  const userSelectedQualityRef = useRef<string>("auto");
+  const qualitySwitchingUntilRef = useRef<number>(0);
+  const savedPlaybackTimeRef = useRef<number>(0);
 
-  const [captionsEnabled, setCaptionsEnabled] = useState(false);
-  const [availableTracks, setAvailableTracks] = useState([]);
-  const [currentTrack, setCurrentTrack] = useState(null);
-  const [showCaptionsMenu, setShowCaptionsMenu] = useState(false);
+  const [captionsEnabled, setCaptionsEnabled] = useState<boolean>(false);
+  const [availableTracks, setAvailableTracks] = useState<YtCaptionTrack[]>([]);
+  const [currentTrack, setCurrentTrack] = useState<string | null>(null);
+  const [showCaptionsMenu, setShowCaptionsMenu] = useState<boolean>(false);
 
   // Position and drag states for PiP
-  const [position, setPosition] = useState(() => ({
+  const [position, setPosition] = useState<{ x: number; y: number }>(() => ({
     x: Math.max(10, (typeof window !== "undefined" ? window.innerWidth : 1280) - 460),
     y: Math.max(10, (typeof window !== "undefined" ? window.innerHeight : 720) - 300),
   }));
-  const currentPos = useRef(position);
-  const isDragging = useRef(false);
-  const lastPointerPos = useRef({ x: 0, y: 0 });
-  const rafId = useRef(null);
+  const currentPos = useRef<{ x: number; y: number }>(position);
+  const isDragging = useRef<boolean>(false);
+  const lastPointerPos = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
 
   // Audio ducking listener
   useEffect(() => {
-    const handleDucking = (e) => {
-      const mult = e.detail?.duckMultiplier ?? 1.0;
+    const handleDucking = (e: Event) => {
+      const detail = (e as CustomEvent<{ duckMultiplier?: number }>).detail;
+      const mult = detail?.duckMultiplier ?? 1.0;
       setDuckMultiplier(mult);
     };
     window.addEventListener("voice-ducking-change", handleDucking);
@@ -112,7 +146,7 @@ export default function WatchPartyStage() {
   // Escape key exits fullscreen
   useEffect(() => {
     if (!isFullscreen) return;
-    const handleKeyDown = (e) => {
+    const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         setIsFullscreen(false);
         window.electronAPI?.setFullscreen?.(false);
@@ -125,8 +159,9 @@ export default function WatchPartyStage() {
   // Close menus on outside click
   useEffect(() => {
     if (!showQualityMenu && !showCaptionsMenu) return;
-    const handleClickOutside = (e) => {
-      if (!e.target.closest(".onicord-party-popup") && !e.target.closest(".onicord-party-popup-btn")) {
+    const handleClickOutside = (e: PointerEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (!target?.closest(".onicord-party-popup") && !target?.closest(".onicord-party-popup-btn")) {
         setShowQualityMenu(false);
         setShowCaptionsMenu(false);
       }
@@ -169,11 +204,11 @@ export default function WatchPartyStage() {
   useEffect(() => {
     if (!session?.videoId || !hasJoined) return;
 
-    if (!window.YT) {
+    if (!getYt()) {
       const tag = document.createElement("script");
       tag.src = "https://www.youtube.com/iframe_api";
       const firstScriptTag = document.getElementsByTagName("script")[0];
-      firstScriptTag.parentNode.insertBefore(tag, firstScriptTag);
+      firstScriptTag?.parentNode?.insertBefore(tag, firstScriptTag);
     }
   }, [session?.videoId, hasJoined]);
 
@@ -185,7 +220,7 @@ export default function WatchPartyStage() {
     if (!session?.videoId || !hasJoined) {
       if (ytPlayerInstance.current) {
         try {
-          ytPlayerInstance.current.destroy();
+          ytPlayerInstance.current.destroy?.();
         } catch {}
         ytPlayerInstance.current = null;
       }
@@ -193,19 +228,20 @@ export default function WatchPartyStage() {
       return;
     }
 
-    let intervalId = null;
+    let intervalId: ReturnType<typeof setInterval> | null = null;
 
     const initPlayer = () => {
-      if (!window.YT || !window.YT.Player || !playerRef.current) return false;
+      const YT = getYt();
+      if (!YT || !YT.Player || !playerRef.current) return false;
 
       try {
         if (ytPlayerInstance.current) {
           try {
-            ytPlayerInstance.current.destroy();
+            ytPlayerInstance.current.destroy?.();
           } catch {}
         }
 
-        ytPlayerInstance.current = new window.YT.Player(playerRef.current, {
+        ytPlayerInstance.current = new YT.Player(playerRef.current, {
           host: "https://www.youtube-nocookie.com",
           width: "100%",
           height: "100%",
@@ -226,10 +262,10 @@ export default function WatchPartyStage() {
             widget_referrer: window.location.origin,
           },
           events: {
-            onReady: (event) => {
+            onReady: (event: { target: YtPlayerLike }) => {
               setPlayerReady(true);
               try {
-                const dur = event.target.getDuration();
+                const dur = event.target.getDuration?.() ?? 0;
                 if (dur > 0) setVideoDuration(dur);
                 const qList = event.target.getAvailableQualityLevels?.() || [];
                 if (qList.length > 0) {
@@ -239,14 +275,15 @@ export default function WatchPartyStage() {
                 setCurrentQuality(curQ);
               } catch {}
               const initialVolume = isMuted ? 0 : Math.round(volume * 100 * duckMultiplier);
-              event.target.setVolume(initialVolume);
+              event.target.setVolume?.(initialVolume);
+              const curTime = session.currentTime ?? 0;
               if (session.isPlaying) {
-                const elapsed = (Date.now() - session.updatedAt) / 1000;
-                event.target.seekTo(session.currentTime + elapsed, true);
-                event.target.playVideo();
+                const elapsed = (Date.now() - (session.updatedAt ?? Date.now())) / 1000;
+                event.target.seekTo?.(curTime + elapsed, true);
+                event.target.playVideo?.();
               } else {
-                event.target.seekTo(session.currentTime, true);
-                event.target.pauseVideo();
+                event.target.seekTo?.(curTime, true);
+                event.target.pauseVideo?.();
               }
               try {
                 if (typeof event.target.loadModule === "function") {
@@ -262,24 +299,25 @@ export default function WatchPartyStage() {
               refreshCaptions();
               refreshQualities();
             },
-            onPlaybackQualityChange: (event) => {
+            onPlaybackQualityChange: (event: { data?: string }) => {
               if (event.data && userSelectedQualityRef.current === "auto") {
                 setCurrentQuality(event.data);
               }
             },
-            onStateChange: (event) => {
+            onStateChange: (event: { target: YtPlayerLike; data?: number }) => {
               try {
-                const dur = event.target.getDuration();
+                const dur = event.target.getDuration?.() ?? 0;
                 if (dur > 0) setVideoDuration(dur);
               } catch {}
-              if (event.data === window.YT?.PlayerState?.PLAYING) {
+              const states = getYt()?.PlayerState;
+              if (event.data === states?.PLAYING) {
                 refreshQualities();
               }
               if (isHandlingRemoteCmdRef.current || isLocalActionRef.current) return;
               const isCurrentlyPlaying = sessionRef.current?.isPlaying;
-              if (event.data === window.YT?.PlayerState?.PAUSED && isCurrentlyPlaying) {
+              if (event.data === states?.PAUSED && isCurrentlyPlaying) {
                 togglePlayPause();
-              } else if (event.data === window.YT?.PlayerState?.PLAYING && !isCurrentlyPlaying) {
+              } else if (event.data === states?.PLAYING && !isCurrentlyPlaying) {
                 togglePlayPause();
               }
             },
@@ -294,7 +332,7 @@ export default function WatchPartyStage() {
 
     if (!initPlayer()) {
       intervalId = setInterval(() => {
-        if (initPlayer()) {
+        if (initPlayer() && intervalId) {
           clearInterval(intervalId);
         }
       }, 300);
@@ -304,7 +342,7 @@ export default function WatchPartyStage() {
       if (intervalId) clearInterval(intervalId);
       if (ytPlayerInstance.current) {
         try {
-          ytPlayerInstance.current.destroy();
+          ytPlayerInstance.current.destroy?.();
         } catch {}
         ytPlayerInstance.current = null;
       }
@@ -315,8 +353,8 @@ export default function WatchPartyStage() {
   // Host processes incoming commands (PLAY, PAUSE, SEEK) triggered by collaborative channel peers
   useEffect(() => {
     if (!isHost) return;
-    const handleHostCommand = (e) => {
-      const cmd = e.detail;
+    const handleHostCommand = (e: Event) => {
+      const cmd = (e as CustomEvent<{ type?: string; time?: number }>).detail;
       const player = ytPlayerInstance.current;
       if (!cmd || !player || !playerReady) return;
 
@@ -328,22 +366,22 @@ export default function WatchPartyStage() {
       if (cmd.type === "PLAY") {
         try {
           if (typeof cmd.time === "number" && cmd.time >= 0) {
-            player.seekTo(cmd.time, true);
+            player.seekTo?.(cmd.time, true);
             setCurrentPlaybackTime(cmd.time);
           }
-          player.playVideo();
+          player.playVideo?.();
         } catch (_) {}
       } else if (cmd.type === "PAUSE") {
         try {
           if (typeof cmd.time === "number" && cmd.time >= 0) {
-            player.seekTo(cmd.time, true);
+            player.seekTo?.(cmd.time, true);
             setCurrentPlaybackTime(cmd.time);
           }
-          player.pauseVideo();
+          player.pauseVideo?.();
         } catch (_) {}
       } else if (cmd.type === "SEEK" && typeof cmd.time === "number") {
         try {
-          player.seekTo(cmd.time, true);
+          player.seekTo?.(cmd.time, true);
           setCurrentPlaybackTime(cmd.time);
         } catch (_) {}
       }
@@ -358,7 +396,7 @@ export default function WatchPartyStage() {
     if (!ytPlayerInstance.current || !playerReady) return;
     try {
       const effectiveVol = isMuted ? 0 : Math.round(volume * 100 * duckMultiplier);
-      ytPlayerInstance.current.setVolume(effectiveVol);
+      ytPlayerInstance.current.setVolume?.(effectiveVol);
     } catch {}
   }, [volume, isMuted, duckMultiplier, playerReady]);
 
@@ -370,7 +408,7 @@ export default function WatchPartyStage() {
         const player = ytPlayerInstance.current;
         if (player && typeof player.getCurrentTime === "function") {
           const t = player.getCurrentTime() || 0;
-          const d = player.getDuration() || 0;
+          const d = player.getDuration?.() || 0;
 
           // Guard against transient 0 timestamp while YouTube swaps quality stream buffer
           const isQualitySwitching = Date.now() < qualitySwitchingUntilRef.current;
@@ -410,24 +448,27 @@ export default function WatchPartyStage() {
         const player = ytPlayerInstance.current;
         if (!player || typeof player.getCurrentTime !== "function") return;
 
+        const states = getYt()?.PlayerState;
         const playerState = typeof player.getPlayerState === "function" ? player.getPlayerState() : -1;
         // Do not interrupt while buffering, unstarted, or seeking
-        if (playerState === window.YT?.PlayerState?.BUFFERING || playerState === -1 || isSeeking) return;
+        if (playerState === states?.BUFFERING || playerState === -1 || isSeeking) return;
 
-        const currentLocal = player.getCurrentTime() || 0;
-        const expected = session.currentTime + (session.isPlaying ? (Date.now() - session.updatedAt) / 1000 : 0);
+        const currentLocal = player.getCurrentTime?.() || 0;
+        const expected =
+          (session.currentTime ?? 0) +
+          (session.isPlaying ? (Date.now() - (session.updatedAt ?? Date.now())) / 1000 : 0);
         const drift = Math.abs(currentLocal - expected);
 
         // While playing: 2.5s tolerance to prevent micro-stutters. While paused: 0.6s tolerance for tight alignment
         const driftTolerance = session.isPlaying ? 2.5 : 0.6;
         if (drift > driftTolerance) {
-          player.seekTo(expected, true);
+          player.seekTo?.(expected, true);
         }
 
-        if (session.isPlaying && playerState === window.YT?.PlayerState?.PAUSED) {
-          player.playVideo();
-        } else if (!session.isPlaying && playerState === window.YT?.PlayerState?.PLAYING) {
-          player.pauseVideo();
+        if (session.isPlaying && playerState === states?.PAUSED) {
+          player.playVideo?.();
+        } else if (!session.isPlaying && playerState === states?.PLAYING) {
+          player.pauseVideo?.();
         }
       } catch {}
     };
@@ -446,9 +487,9 @@ export default function WatchPartyStage() {
       if (typeof player.getOption === "function") {
         const tracks = player.getOption("captions", "tracklist") || [];
         if (Array.isArray(tracks) && tracks.length > 0) {
-          setAvailableTracks(tracks);
+          setAvailableTracks(tracks as YtCaptionTrack[]);
         }
-        const cur = player.getOption("captions", "track");
+        const cur = player.getOption("captions", "track") as YtCaptionTrack | null | undefined;
         if (cur && cur.languageCode) {
           setCaptionsEnabled(true);
           setCurrentTrack(cur.languageCode);
@@ -460,7 +501,7 @@ export default function WatchPartyStage() {
     } catch {}
   }, []);
 
-  const syncYoutubeSubframeQuality = useCallback((targetQuality = null, targetTime = null) => {
+  const syncYoutubeSubframeQuality = useCallback((targetQuality: string | null = null, targetTime: number | null = null) => {
     try {
       const targetJson = JSON.stringify(targetQuality);
       const timeVal = typeof targetTime === "number" && targetTime > 0 ? targetTime : null;
@@ -528,7 +569,7 @@ export default function WatchPartyStage() {
   }, []);
 
   useEffect(() => {
-    const handleMessage = (e) => {
+    const handleMessage = (e: MessageEvent) => {
       if (e.data && e.data.type === "ONICORD_YT_QUALITIES_SYNC") {
         if (Array.isArray(e.data.qualities) && e.data.qualities.length > 0) {
           const list = e.data.qualities;
@@ -565,7 +606,7 @@ export default function WatchPartyStage() {
     syncYoutubeSubframeQuality(null);
   }, [syncYoutubeSubframeQuality]);
 
-  const handleSelectCaptionTrack = (trackLang) => {
+  const handleSelectCaptionTrack = (trackLang: string) => {
     const player = ytPlayerInstance.current;
     if (!player) return;
     try {
@@ -593,7 +634,7 @@ export default function WatchPartyStage() {
     setShowCaptionsMenu(false);
   };
 
-  const handleSetQuality = (q) => {
+  const handleSetQuality = (q: string) => {
     if (q === currentQuality && userSelectedQualityRef.current === q) {
       setShowQualityMenu(false);
       return;
@@ -636,24 +677,24 @@ export default function WatchPartyStage() {
     const isCurrentlyPlaying = sessionRef.current?.isPlaying ?? session?.isPlaying;
     try {
       if (isCurrentlyPlaying) {
-        ytPlayerInstance.current.pauseVideo();
+        ytPlayerInstance.current.pauseVideo?.();
       } else {
-        ytPlayerInstance.current.playVideo();
+        ytPlayerInstance.current.playVideo?.();
       }
     } catch {}
     togglePlayPause(curTime);
   };
 
-  const handleSeek = (newTime) => {
+  const handleSeek = (newTime: number) => {
     if (!ytPlayerInstance.current || !playerReady) return;
     try {
-      ytPlayerInstance.current.seekTo(newTime, true);
+      ytPlayerInstance.current.seekTo?.(newTime, true);
       setCurrentPlaybackTime(newTime);
     } catch {}
     sendSeek(newTime);
   };
 
-  const formatTime = (secs) => {
+  const formatTime = (secs: number) => {
     if (!secs || isNaN(secs) || secs < 0) return "0:00";
     const m = Math.floor(secs / 60);
     const s = Math.floor(secs % 60);
@@ -661,14 +702,14 @@ export default function WatchPartyStage() {
   };
 
   // Drag handlers for PiP mode
-  const handlePointerDown = (e) => {
-    if (e.target.closest("button") || e.target.closest("input")) return;
+  const handlePointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if ((e.target as HTMLElement).closest("button") || (e.target as HTMLElement).closest("input")) return;
     isDragging.current = true;
     lastPointerPos.current = { x: e.clientX, y: e.clientY };
     e.currentTarget.setPointerCapture(e.pointerId);
   };
 
-  const handlePointerMove = (e) => {
+  const handlePointerMove = (e: ReactPointerEvent<HTMLDivElement>) => {
     if (!isDragging.current) return;
     const dx = e.clientX - lastPointerPos.current.x;
     const dy = e.clientY - lastPointerPos.current.y;
@@ -685,7 +726,7 @@ export default function WatchPartyStage() {
     }
   };
 
-  const handlePointerUp = (e) => {
+  const handlePointerUp = (e: ReactPointerEvent<HTMLDivElement>) => {
     if (!isDragging.current) return;
     isDragging.current = false;
     try {
@@ -817,7 +858,7 @@ export default function WatchPartyStage() {
           menuTitle={t("watchParty.captions", "Subtítulos")}
           active={captionsEnabled}
           isOpen={showCaptionsMenu}
-          onToggle={(e) => {
+          onToggle={(e?: ReactMouseEvent) => {
             e?.stopPropagation();
             refreshCaptions();
             setShowCaptionsMenu((prev) => !prev);
@@ -830,14 +871,15 @@ export default function WatchPartyStage() {
         {/* 5. Quality Settings Button & Menu */}
         <FloatingMediaBar.Menu
           icon="tune"
-          title={t("watchParty.quality", "Calidad ({{quality}})", {
+          title={t("watchParty.quality", {
             quality: QUALITY_MAP[currentQuality] || (currentQuality === "auto" ? t("watchParty.autoQuality", "Automática") : currentQuality),
+            defaultValue: "Calidad ({{quality}})",
           })}
           menuTitle={t("watchParty.videoQuality", "Calidad de video")}
           active={currentQuality !== "auto"}
           isOpen={showQualityMenu}
           widthClass="w-44"
-          onToggle={(e) => {
+          onToggle={(e?: ReactMouseEvent) => {
             e?.stopPropagation();
             refreshQualities();
             setShowQualityMenu((prev) => !prev);
@@ -1008,11 +1050,12 @@ export default function WatchPartyStage() {
         {/* Video Area containing the persistent iframe */}
         <div
           onClick={(e) => {
+            const target = e.target as HTMLElement;
             if (
-              e.target.closest("button") ||
-              e.target.closest("input") ||
-              e.target.closest(".onicord-media-control-bar-wrapper") ||
-              e.target.closest(".onicord-party-popup")
+              target.closest("button") ||
+              target.closest("input") ||
+              target.closest(".onicord-media-control-bar-wrapper") ||
+              target.closest(".onicord-party-popup")
             )
               return;
             handleTogglePlayPause();

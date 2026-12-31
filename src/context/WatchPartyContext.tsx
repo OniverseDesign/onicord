@@ -6,15 +6,112 @@ import React, {
   useEffect,
   useCallback,
   useMemo,
+  type Dispatch,
+  type ReactNode,
+  type SetStateAction,
 } from "react";
 import { useVoiceChannelInfo } from "./VoiceContext";
 import { extractYouTubeId, clientOgCache } from "../components/chat/subcomponents/MessageEmbedCard";
 import { notificationManager } from "../lib/notificationManager";
 import { triggerServerFlameInteraction } from "../lib/flameService";
 
-const WatchPartyContext = createContext(null);
+export interface WatchPartySession {
+  type?: string;
+  videoId?: string | null;
+  title?: string;
+  details?: string;
+  url?: string;
+  isPlaying?: boolean;
+  currentTime?: number;
+  updatedAt?: number;
+  hostPeerId?: string | null;
+  hostNickname?: string;
+  duration?: number;
+  streamUrl?: string;
+  infoHash?: string | null;
+  fileIdx?: number;
+  trackers?: string[];
+  cover?: string | null;
+  logo?: string | null;
+  banner?: string | null;
+  subtitles?: unknown[];
+  selectedSubtitle?: string | null;
+  selectedAudioTrack?: string | null;
+  [key: string]: unknown;
+}
 
-export function WatchPartyProvider({ profile, activeServer, children }) {
+interface CinemaWatchPartyData {
+  infoHash?: string | null;
+  streamUrl?: string;
+  url?: string;
+  id?: string;
+  title?: string;
+  details?: string;
+  fileIdx?: number;
+  trackers?: string[];
+  cover?: string | null;
+  logo?: string | null;
+  banner?: string | null;
+  subtitles?: unknown[];
+  duration?: number;
+}
+
+interface ProfileLike {
+  id?: string;
+  nickname?: string;
+  username?: string;
+  [key: string]: unknown;
+}
+
+interface ChannelItem {
+  id: string;
+  name?: string;
+  type?: string;
+}
+
+interface ServerLike {
+  id?: string;
+  roomCode?: string;
+  channels?: ChannelItem[];
+  [key: string]: unknown;
+}
+
+interface WatchPartyContextValue {
+  session: WatchPartySession | null;
+  hasJoined: boolean;
+  isHost: boolean;
+  isFloating: boolean;
+  isFullscreen: boolean;
+  joinPrompt: null;
+  volume: number;
+  isMuted: boolean;
+  startWatchParty: (rawUrl: string, title?: string | null, autoShare?: boolean) => Promise<void>;
+  startCinemaWatchParty: (cinemaData: CinemaWatchPartyData | null | undefined) => void;
+  stopWatchParty: () => void;
+  joinWatchParty: () => void;
+  dismissPrompt: () => void;
+  shareWatchPartyToChat: (targetTextChannelId?: string | null, sessionOverride?: WatchPartySession | null) => void;
+  togglePlayPause: (exactTime?: number | null) => void;
+  sendSeek: (time: number) => void;
+  sendAudioTrack: (trackId: string | null) => void;
+  sendSubtitle: (subtitleId: string | null) => void;
+  setIsFloating: Dispatch<SetStateAction<boolean>>;
+  setIsFullscreen: Dispatch<SetStateAction<boolean>>;
+  setVolume: (val: number | string) => void;
+  setIsMuted: Dispatch<SetStateAction<boolean>>;
+  broadcastState: (overrides?: Partial<WatchPartySession>) => void;
+  updateHostPlaybackTime: (time: number) => void;
+}
+
+interface WatchPartyProviderProps {
+  profile?: ProfileLike | null;
+  activeServer?: ServerLike | null;
+  children: ReactNode;
+}
+
+const WatchPartyContext = createContext<WatchPartyContextValue | null>(null);
+
+export function WatchPartyProvider({ profile, activeServer, children }: WatchPartyProviderProps) {
   const globalVoice = useVoiceChannelInfo();
   const {
     currentVoiceChannelId,
@@ -23,13 +120,13 @@ export function WatchPartyProvider({ profile, activeServer, children }) {
   } = globalVoice || {};
 
   // Active session
-  const [session, setSession] = useState(null);
-  const [hasJoined, setHasJoined] = useState(false);
-  const [isFloating, setIsFloating] = useState(false);
-  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [session, setSession] = useState<WatchPartySession | null>(null);
+  const [hasJoined, setHasJoined] = useState<boolean>(false);
+  const [isFloating, setIsFloating] = useState<boolean>(false);
+  const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
 
   // Volume
-  const [volume, setVolumeState] = useState(() => {
+  const [volume, setVolumeState] = useState<number>(() => {
     try {
       const v = localStorage.getItem("onicord_watchparty_volume");
       return v !== null ? parseFloat(v) : 0.8;
@@ -37,25 +134,26 @@ export function WatchPartyProvider({ profile, activeServer, children }) {
       return 0.8;
     }
   });
-  const [isMuted, setIsMuted] = useState(false);
+  const [isMuted, setIsMuted] = useState<boolean>(false);
 
-  const sessionRef = useRef(session);
+  const sessionRef = useRef<WatchPartySession | null>(session);
   sessionRef.current = session;
-  const hostPlaybackTimeRef = useRef(0);
+  const hostPlaybackTimeRef = useRef<number>(0);
 
   const currentChannelId = currentVoiceChannelId || activeServer?.id || "global";
   const currentRoomCode = currentVoiceRoomCode || activeServer?.roomCode || null;
 
-  const localPeerId = globalVoice?.localPeerId || profile?.id || null;
+  const localPeerId =
+    (globalVoice as { localPeerId?: string | null } | undefined)?.localPeerId || profile?.id || null;
   const isHost = Boolean(session && localPeerId && session.hostPeerId === localPeerId);
 
-  const updateHostPlaybackTime = useCallback((time) => {
+  const updateHostPlaybackTime = useCallback((time: number) => {
     if (typeof time === "number" && !isNaN(time)) {
       hostPlaybackTimeRef.current = time;
     }
   }, []);
 
-  const setVolume = useCallback((val) => {
+  const setVolume = useCallback((val: number | string) => {
     const v = Math.max(0, Math.min(1, Number(val)));
     setVolumeState(v);
     try {
@@ -65,7 +163,7 @@ export function WatchPartyProvider({ profile, activeServer, children }) {
 
   // Broadcast state helper
   const broadcastState = useCallback(
-    (overrides = {}) => {
+    (overrides: Partial<WatchPartySession> = {}) => {
       if (!window.electronAPI?.broadcastWatchPartyState || !sessionRef.current) return;
       const current = sessionRef.current;
       const effectiveTime =
@@ -104,7 +202,7 @@ export function WatchPartyProvider({ profile, activeServer, children }) {
 
   // Share active watch party to chat as an interactive card
   const shareWatchPartyToChat = useCallback(
-    (targetTextChannelId = null, sessionOverride = null) => {
+    (targetTextChannelId: string | null = null, sessionOverride: WatchPartySession | null = null) => {
       const s = sessionOverride || sessionRef.current;
       if (!s || !window.electronAPI?.sendChatMessage) return;
       const serverRoomCode = currentRoomCode || activeServer?.roomCode;
@@ -161,7 +259,7 @@ export function WatchPartyProvider({ profile, activeServer, children }) {
 
   // Start watch party (User becomes host)
   const startWatchParty = useCallback(
-    async (rawUrl, title = null, autoShare = true) => {
+    async (rawUrl: string, title: string | null = null, autoShare = true) => {
       if (!inVoice) return;
       const videoId = extractYouTubeId(rawUrl);
       if (!videoId) return;
@@ -179,7 +277,7 @@ export function WatchPartyProvider({ profile, activeServer, children }) {
       if (!resolvedTitle) {
         try {
           if (window.electronAPI?.fetchOpenGraph) {
-            const og = await window.electronAPI.fetchOpenGraph(rawUrl);
+            const og = (await window.electronAPI.fetchOpenGraph(rawUrl)) as { title?: string } | null | undefined;
             if (og?.title && og.title !== "Video de YouTube") {
               resolvedTitle = og.title;
             }
@@ -234,7 +332,7 @@ export function WatchPartyProvider({ profile, activeServer, children }) {
 
   // Start Cinema watch party (P2P Movie/Series stream)
   const startCinemaWatchParty = useCallback(
-    (cinemaData) => {
+    (cinemaData: CinemaWatchPartyData | null | undefined) => {
       if (!inVoice || !cinemaData) return;
 
       const videoId = cinemaData.infoHash || cinemaData.streamUrl || cinemaData.id || "cinema-stream";
@@ -305,7 +403,12 @@ export function WatchPartyProvider({ profile, activeServer, children }) {
   useEffect(() => {
     if (!window.electronAPI?.onWatchPartyState) return;
 
-    const unsubscribe = window.electronAPI.onWatchPartyState((data) => {
+    const unsubscribe = window.electronAPI.onWatchPartyState((rawData: unknown) => {
+      const data = rawData as {
+        state?: WatchPartySession;
+        peerId?: string;
+        senderPeerId?: string;
+      } | null | undefined;
       if (!data || !data.state) return;
       const remoteState = data.state;
       const senderPeerId = data.peerId || data.senderPeerId || remoteState.hostPeerId;
@@ -369,7 +472,15 @@ export function WatchPartyProvider({ profile, activeServer, children }) {
   useEffect(() => {
     if (!window.electronAPI?.onWatchPartyCommand) return;
 
-    const unsubscribe = window.electronAPI.onWatchPartyCommand((data) => {
+    const unsubscribe = window.electronAPI.onWatchPartyCommand((rawData: unknown) => {
+      const data = rawData as {
+        command?: {
+          type?: string;
+          time?: number;
+          trackId?: string | null;
+          subtitleId?: string | null;
+        };
+      } | null | undefined;
       if (!data || !data.command || !isHost || !inVoice) return;
       const { command } = data;
 
@@ -455,10 +566,11 @@ export function WatchPartyProvider({ profile, activeServer, children }) {
 
   // Listen to custom DOM event "onicord:start-watch-party"
   useEffect(() => {
-    const handleStartEvent = (e) => {
+    const handleStartEvent = (e: Event) => {
       if (!inVoice) return;
-      const url = e.detail?.url;
-      const title = e.detail?.title;
+      const detail = (e as CustomEvent<{ url?: string; title?: string }>).detail;
+      const url = detail?.url;
+      const title = detail?.title;
       if (url) {
         startWatchParty(url, title);
       }
@@ -469,7 +581,7 @@ export function WatchPartyProvider({ profile, activeServer, children }) {
 
   // User controls (Seek, Play/Pause, Audio Track, Subtitles)
   const sendSeek = useCallback(
-    (time) => {
+    (time: number) => {
       if (!inVoice || typeof time !== "number" || isNaN(time)) return;
       if (isHost) {
         hostPlaybackTimeRef.current = time;
@@ -492,7 +604,7 @@ export function WatchPartyProvider({ profile, activeServer, children }) {
   );
 
   const togglePlayPause = useCallback(
-    (exactTime = null) => {
+    (exactTime: number | null = null) => {
       if (!sessionRef.current || !inVoice) return;
       const current = sessionRef.current;
       const nextPlay = !current.isPlaying;
@@ -533,7 +645,7 @@ export function WatchPartyProvider({ profile, activeServer, children }) {
   );
 
   const sendAudioTrack = useCallback(
-    (trackId) => {
+    (trackId: string | null) => {
       if (!inVoice) return;
       if (isHost) {
         setSession((prev) => {
@@ -555,7 +667,7 @@ export function WatchPartyProvider({ profile, activeServer, children }) {
   );
 
   const sendSubtitle = useCallback(
-    (subtitleId) => {
+    (subtitleId: string | null) => {
       if (!inVoice) return;
       if (isHost) {
         setSession((prev) => {
@@ -642,7 +754,7 @@ export function WatchPartyProvider({ profile, activeServer, children }) {
   );
 }
 
-export function useWatchParty() {
+export function useWatchParty(): WatchPartyContextValue {
   const context = useContext(WatchPartyContext);
   if (!context) {
     throw new Error("useWatchParty must be used within a WatchPartyProvider");
