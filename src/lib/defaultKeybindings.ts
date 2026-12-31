@@ -2,7 +2,13 @@
  * Default Keybindings and Keybinding Normalization Utilities for Onicord
  */
 
-export const DEFAULT_KEYBINDINGS = [
+export interface Keybinding {
+  id: string;
+  action: string;
+  shortcut: string;
+}
+
+export const DEFAULT_KEYBINDINGS: Keybinding[] = [
   { id: "default-focus-search", action: "focus_search", shortcut: "Ctrl + F" },
   { id: "default-quick-switcher", action: "open_quick_switcher", shortcut: "Ctrl + K" },
   { id: "default-toggle-mute", action: "toggle_mute", shortcut: "Ctrl + Shift + M" },
@@ -35,7 +41,7 @@ export const isMac =
  * e.g. "Ctrl + Shift + F" <=> "shift + ctrl + f" => "ctrl+shift+f"
  * Handles "control" -> "ctrl", "comma" / "," -> ",", "cmd"/"command" -> "meta", "option" -> "alt", etc.
  */
-export function canonicalizeShortcut(str) {
+export function canonicalizeShortcut(str?: string | null): string {
   if (!str) return "";
   const tokens = str
     .toLowerCase()
@@ -52,9 +58,9 @@ export function canonicalizeShortcut(str) {
       return token;
     });
 
-  const modifierOrder = { ctrl: 1, alt: 2, shift: 3, meta: 4 };
-  const modifiers = [];
-  const keys = [];
+  const modifierOrder: Record<string, number> = { ctrl: 1, alt: 2, shift: 3, meta: 4 };
+  const modifiers: string[] = [];
+  const keys: string[] = [];
 
   for (const token of tokens) {
     if (modifierOrder[token]) {
@@ -74,8 +80,8 @@ export function canonicalizeShortcut(str) {
  * Normalizes user keybindings by providing defaults for any standard actions that
  * have not yet been defined by the user. Preserves all user custom bindings.
  */
-export function normalizeKeybindings(userKeybindings) {
-  const generateId = () => {
+export function normalizeKeybindings(userKeybindings?: Keybinding[] | null): Keybinding[] {
+  const generateId = (): string => {
     try {
       return crypto.randomUUID();
     } catch {
@@ -90,7 +96,7 @@ export function normalizeKeybindings(userKeybindings) {
     }));
   }
 
-  const result = [...userKeybindings];
+  const result: Keybinding[] = [...userKeybindings];
   const configuredActions = new Set(userKeybindings.map((kb) => kb.action));
 
   for (const def of DEFAULT_KEYBINDINGS) {

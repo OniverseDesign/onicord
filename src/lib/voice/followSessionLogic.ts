@@ -9,6 +9,40 @@
  *   that last participant is automatically returned to their `originChannelId` and the session ends.
  */
 
+export type FollowSessionStatus = "waiting" | "active" | "ended";
+
+export interface FollowSession {
+  sessionId: string;
+  ephemeralChannelId: string;
+  originChannelId: string;
+  inviterPeerId: string;
+  status: FollowSessionStatus;
+  participants: string[];
+  pendingInvitees: string[];
+  rejectedInvitees: string[];
+  expiresAt: number;
+}
+
+export interface CreateFollowSessionParams {
+  sessionId: string;
+  originChannelId: string;
+  inviterPeerId: string;
+  targetPeerIds?: string[];
+  now?: number;
+  timeoutMs?: number;
+}
+
+export interface FollowAcceptResult {
+  session: FollowSession | null;
+  shouldMoveInviter: boolean;
+  shouldMoveInvitee: boolean;
+}
+
+export interface FollowLeaveResult {
+  session: FollowSession | null;
+  shouldAutoReturnRemaining: boolean;
+}
+
 export function createFollowSession({
   sessionId,
   originChannelId,
@@ -16,22 +50,26 @@ export function createFollowSession({
   targetPeerIds = [],
   now = Date.now(),
   timeoutMs = 30000,
-}) {
+}: CreateFollowSessionParams): FollowSession {
   const uniqueTargets = Array.from(new Set(targetPeerIds.filter((id) => id && id !== inviterPeerId)));
   return {
     sessionId,
     ephemeralChannelId: `follow:${sessionId}`,
     originChannelId,
     inviterPeerId,
-    status: "waiting", // "waiting" | "active" | "ended"
-    participants: [], // peerIds currently in ephemeral channel
+    status: "waiting",
+    participants: [],
     pendingInvitees: uniqueTargets,
     rejectedInvitees: [],
     expiresAt: now + timeoutMs,
   };
 }
 
-export function handleFollowAccept(session, acceptingPeerId, now = Date.now()) {
+export function handleFollowAccept(
+  session: FollowSession | null,
+  acceptingPeerId: string,
+  now = Date.now()
+): FollowAcceptResult {
   if (!session || session.status === "ended") {
     return { session, shouldMoveInviter: false, shouldMoveInvitee: false };
   }
@@ -68,7 +106,10 @@ export function handleFollowAccept(session, acceptingPeerId, now = Date.now()) {
   };
 }
 
-export function handleFollowReject(session, rejectingPeerId) {
+export function handleFollowReject(
+  session: FollowSession | null,
+  rejectingPeerId: string
+): FollowSession | null {
   if (!session || session.status === "ended") return session;
   const nextPending = session.pendingInvitees.filter((id) => id !== rejectingPeerId);
   const nextRejected = Array.from(new Set([...session.rejectedInvitees, rejectingPeerId]));
@@ -81,7 +122,10 @@ export function handleFollowReject(session, rejectingPeerId) {
   };
 }
 
-export function handleFollowParticipantLeft(session, leavingPeerId) {
+export function handleFollowParticipantLeft(
+  session: FollowSession | null,
+  leavingPeerId: string
+): FollowLeaveResult {
   if (!session || session.status !== "active") {
     return { session, shouldAutoReturnRemaining: false };
   }

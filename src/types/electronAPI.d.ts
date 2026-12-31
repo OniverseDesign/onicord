@@ -68,6 +68,18 @@ export interface SyncCompleteEvent {
   nickname: string;
   messagesAdded: number;
   filesAdded: number;
+  type?: string;
+}
+
+export interface LocalEmojiItem {
+  id: string;
+  shortcode?: string;
+  name?: string;
+  ext?: string;
+  animated?: boolean;
+  localPath?: string | null;
+  casUri?: string | null;
+  packId?: string | null;
 }
 
 /**
@@ -137,6 +149,7 @@ export interface ElectronAPIOverrides {
     onlineCount: number;
   }>;
   cancelInviteResolve: (code: string) => void;
+  listLocalEmojis: () => Promise<LocalEmojiItem[]>;
   onInviteDetailsUpdated: (
     callback: (details: {
       roomCode: string;
