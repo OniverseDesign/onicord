@@ -5,12 +5,12 @@ import ModalShell, {
 } from "../ui/ModalShell";
 import MaterialIcon from "../icons/MaterialIcon";
 import SegmentedControl from "../ui/SegmentedControl";
-import { normalizeAudioSettings, DEFAULT_AUDIO } from "../../lib/audioSettings";
+import { normalizeAudioSettings } from "../../lib/audioSettings";
 import ConfirmDialogModal from "./ConfirmDialogModal";
 import { useMicTest } from "../../hooks/useMicTest";
 import { useAudioDevices } from "../../hooks/useAudioDevices";
 import { normalizeKeybindings } from "../../lib/defaultKeybindings";
-import { normalizeGeneralSettings, DEFAULT_GENERAL } from "../../lib/generalSettings";
+import { normalizeGeneralSettings } from "../../lib/generalSettings";
 import { soundEngine } from "../../lib/soundEngine";
 import { useAiCopilotStore } from "../../stores/useAiCopilotStore";
 import {
@@ -18,6 +18,70 @@ import {
   resolveSettingsSectionTarget,
   resolveFeatureSubTabPatch,
 } from "../../lib/settingsSearchCatalog";
+
+interface KeybindingEntry {
+  id?: string;
+  action?: string;
+  shortcut?: string;
+  [key: string]: unknown;
+}
+
+interface CustomGameEntry {
+  id?: string;
+  exe?: string;
+  title?: string;
+  enabled?: boolean;
+  type?: string;
+  cover?: string;
+  multiplayer?: { lan?: boolean; remotePlay?: boolean };
+  [key: string]: unknown;
+}
+
+interface OverlayConfig {
+  enabled: boolean;
+  position: string;
+  opacity: number;
+  autoHideWhenQuiet: boolean;
+  avatarOnly: boolean;
+  showNameOnlyWhenSpeaking: boolean;
+}
+
+interface ServerLike {
+  id?: string;
+  roomCode?: string;
+  [key: string]: unknown;
+}
+
+interface ProfileLike {
+  id?: string;
+  nickname?: string;
+  avatar?: string | null;
+  banner?: string | null;
+  audio?: Record<string, unknown>;
+  general?: { zoomLevel?: number; [key: string]: unknown };
+  keybindings?: KeybindingEntry[];
+  overlay?: Partial<OverlayConfig>;
+  customLink?: string;
+  profileColor?: string;
+  showRichPresence?: boolean;
+  customStatus?: string;
+  customGames?: CustomGameEntry[];
+  serverProfiles?: Record<string, Record<string, unknown>>;
+  [key: string]: unknown;
+}
+
+interface AppSettingsModalProps {
+  profile?: ProfileLike | null;
+  onClose: () => void;
+  onSaved: (saved: unknown) => void;
+  servers?: ServerLike[];
+  currentServer?: ServerLike | null;
+  activeServerId?: string | null;
+  onDeleteAccount: () => void;
+  initialSection?: string;
+  initialFeatureId?: string | null;
+  initialServerScope?: string | null;
+}
 
 const StickerManagerTab = lazy(() => import("../settings/StickerManagerTab"));
 const EmojiManagerTab = lazy(() => import("../settings/EmojiManagerTab"));
@@ -47,48 +111,51 @@ export default function AppSettingsModal({
   initialSection = "general",
   initialFeatureId = null,
   initialServerScope = null,
-}) {
+}: AppSettingsModalProps) {
   const { t, i18n } = useTranslation();
-  const initialLanguageRef = useRef(i18n.language || "es");
-  const initialZoomRef = useRef(profile?.general?.zoomLevel ?? 100);
-  const isSavedRef = useRef(false);
+  const initialLanguageRef = useRef<string>(i18n.language || "es");
+  const initialZoomRef = useRef<number>(profile?.general?.zoomLevel ?? 100);
+  const isSavedRef = useRef<boolean>(false);
 
-  const resolveSectionTarget = useCallback((rawSection) => resolveSettingsSectionTarget(rawSection), []);
+  const resolveSectionTarget = useCallback(
+    (rawSection?: string) => resolveSettingsSectionTarget(rawSection),
+    []
+  );
 
   const sections = useMemo(() => buildSettingsSections(t), [t]);
 
-  const [section, setSection] = useState(() => resolveSectionTarget(initialSection).section);
-  const [expressionsSubTab, setExpressionsSubTab] = useState(
+  const [section, setSection] = useState<string>(() => resolveSectionTarget(initialSection).section);
+  const [expressionsSubTab, setExpressionsSubTab] = useState<string>(
     () =>
       resolveFeatureSubTabPatch(initialFeatureId).expressionsSubTab ||
       resolveSectionTarget(initialSection).expressionsSubTab ||
       "stickers"
   );
-  const [gamingSubTab, setGamingSubTab] = useState(
+  const [gamingSubTab, setGamingSubTab] = useState<string>(
     () =>
       resolveFeatureSubTabPatch(initialFeatureId).gamingSubTab ||
       resolveSectionTarget(initialSection).gamingSubTab ||
       "overlay"
   );
-  const [dataNetworkSubTab, setDataNetworkSubTab] = useState(
+  const [dataNetworkSubTab, setDataNetworkSubTab] = useState<string>(
     () =>
       resolveFeatureSubTabPatch(initialFeatureId).dataNetworkSubTab ||
       resolveSectionTarget(initialSection).dataNetworkSubTab ||
       "backup"
   );
 
-  const handleSectionChange = (nextSection, featureId = null) => {
+  const handleSectionChange = (nextSection?: string, featureId: string | null = null) => {
     const resolved = resolveSectionTarget(nextSection);
     const subPatch = resolveFeatureSubTabPatch(featureId);
     setSection(resolved.section);
     if (subPatch.expressionsSubTab || resolved.expressionsSubTab) {
-      setExpressionsSubTab(subPatch.expressionsSubTab || resolved.expressionsSubTab);
+      setExpressionsSubTab(subPatch.expressionsSubTab || resolved.expressionsSubTab || "stickers");
     }
     if (subPatch.gamingSubTab || resolved.gamingSubTab) {
-      setGamingSubTab(subPatch.gamingSubTab || resolved.gamingSubTab);
+      setGamingSubTab(subPatch.gamingSubTab || resolved.gamingSubTab || "overlay");
     }
     if (subPatch.dataNetworkSubTab || resolved.dataNetworkSubTab) {
-      setDataNetworkSubTab(subPatch.dataNetworkSubTab || resolved.dataNetworkSubTab);
+      setDataNetworkSubTab(subPatch.dataNetworkSubTab || resolved.dataNetworkSubTab || "backup");
     }
   };
 
@@ -98,34 +165,34 @@ export default function AppSettingsModal({
       const subPatch = resolveFeatureSubTabPatch(initialFeatureId);
       setSection(resolved.section);
       if (subPatch.expressionsSubTab || resolved.expressionsSubTab) {
-        setExpressionsSubTab(subPatch.expressionsSubTab || resolved.expressionsSubTab);
+        setExpressionsSubTab(subPatch.expressionsSubTab || resolved.expressionsSubTab || "stickers");
       }
       if (subPatch.gamingSubTab || resolved.gamingSubTab) {
-        setGamingSubTab(subPatch.gamingSubTab || resolved.gamingSubTab);
+        setGamingSubTab(subPatch.gamingSubTab || resolved.gamingSubTab || "overlay");
       }
       if (subPatch.dataNetworkSubTab || resolved.dataNetworkSubTab) {
-        setDataNetworkSubTab(subPatch.dataNetworkSubTab || resolved.dataNetworkSubTab);
+        setDataNetworkSubTab(subPatch.dataNetworkSubTab || resolved.dataNetworkSubTab || "backup");
       }
     }
   }, [initialSection, initialFeatureId, resolveSectionTarget]);
 
-  const [nickname, setNickname] = useState(profile?.nickname ?? "");
-  const [avatar, setAvatar] = useState(profile?.avatar ?? null);
-  const [banner, setBanner] = useState(profile?.banner ?? null);
+  const [nickname, setNickname] = useState<string>(profile?.nickname ?? "");
+  const [avatar, setAvatar] = useState<string | null>(profile?.avatar ?? null);
+  const [banner, setBanner] = useState<string | null>(profile?.banner ?? null);
   const [audio, setAudio] = useState(() => normalizeAudioSettings(profile?.audio));
-  const [healedAudioBaseline, setHealedAudioBaseline] = useState({});
-  const handleAutoHealAudio = useCallback((patch) => {
+  const [healedAudioBaseline, setHealedAudioBaseline] = useState<Record<string, unknown>>({});
+  const handleAutoHealAudio = useCallback((patch: Record<string, unknown>) => {
     setAudio((a) => ({ ...a, ...patch }));
     setHealedAudioBaseline((prev) => ({ ...prev, ...patch }));
   }, []);
   const [general, setGeneral] = useState(() => normalizeGeneralSettings(profile?.general));
-  const initialKeybindingsRef = useRef(null);
+  const initialKeybindingsRef = useRef<KeybindingEntry[] | null>(null);
   if (initialKeybindingsRef.current === null) {
-    initialKeybindingsRef.current = normalizeKeybindings(profile?.keybindings);
+    initialKeybindingsRef.current = normalizeKeybindings(profile?.keybindings as never) as KeybindingEntry[];
   }
-  const [keybindings, setKeybindings] = useState(() => initialKeybindingsRef.current);
+  const [keybindings, setKeybindings] = useState<KeybindingEntry[]>(() => initialKeybindingsRef.current || []);
 
-  const [overlay, setOverlay] = useState(() => ({
+  const [overlay, setOverlay] = useState<OverlayConfig>(() => ({
     enabled: profile?.overlay?.enabled ?? true,
     position: profile?.overlay?.position ?? "top-left",
     opacity: profile?.overlay?.opacity ?? 0.6,
@@ -134,11 +201,13 @@ export default function AppSettingsModal({
     showNameOnlyWhenSpeaking: profile?.overlay?.showNameOnlyWhenSpeaking ?? false,
   }));
 
-  const [customLink, setCustomLink] = useState(profile?.customLink ?? "");
-  const [profileColor, setProfileColor] = useState(profile?.profileColor ?? "");
-  const [showRichPresence, setShowRichPresence] = useState(profile?.showRichPresence ?? true);
-  const [customStatus, setCustomStatus] = useState(profile?.customStatus ?? "");
-  const [customGames, setCustomGames] = useState(() => (Array.isArray(profile?.customGames) ? profile.customGames : []));
+  const [customLink, setCustomLink] = useState<string>(profile?.customLink ?? "");
+  const [profileColor, setProfileColor] = useState<string>(profile?.profileColor ?? "");
+  const [showRichPresence, setShowRichPresence] = useState<boolean>(profile?.showRichPresence ?? true);
+  const [customStatus, setCustomStatus] = useState<string>(profile?.customStatus ?? "");
+  const [customGames, setCustomGames] = useState<CustomGameEntry[]>(() =>
+    Array.isArray(profile?.customGames) ? profile.customGames : []
+  );
 
   const storeAiConfig = useAiCopilotStore((s) => s.config);
   const isAiConfigLoaded = useAiCopilotStore((s) => s.isConfigLoaded);
@@ -170,10 +239,10 @@ export default function AppSettingsModal({
     return null;
   }, [currentServer, activeServerId, servers]);
 
-  const [serverProfiles, setServerProfiles] = useState(() => ({
+  const [serverProfiles, setServerProfiles] = useState<Record<string, Record<string, unknown>>>(() => ({
     ...(profile?.serverProfiles || {}),
   }));
-  const [selectedServerScope, setSelectedServerScope] = useState(() => {
+  const [selectedServerScope, setSelectedServerScope] = useState<string>(() => {
     if (initialServerScope) {
       const match = servers.find((s) => s.id === initialServerScope || s.roomCode === initialServerScope);
       return (match?.roomCode || initialServerScope).toUpperCase();
@@ -188,7 +257,7 @@ export default function AppSettingsModal({
     }
   }, [initialServerScope, servers]);
 
-  const handleUpdateServerProfile = (scope, patch) => {
+  const handleUpdateServerProfile = (scope: string, patch: Record<string, unknown>) => {
     const safeKey = String(scope).trim().toUpperCase();
     setServerProfiles((prev) => {
       const existing = prev[safeKey] || prev[scope] || {};
@@ -203,7 +272,8 @@ export default function AppSettingsModal({
     });
   };
 
-  const handleResetServerProfile = (scope) => {
+  const handleResetServerProfile = (scope: string | null) => {
+    if (!scope) return;
     const safeKey = String(scope).trim().toUpperCase();
     setServerProfiles((prev) => {
       const next = { ...prev };
@@ -213,11 +283,11 @@ export default function AppSettingsModal({
     });
   };
 
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState(null);
+  const [busy, setBusy] = useState<boolean>(false);
+  const [error, setError] = useState<string | null>(null);
 
-  const [showCloseConfirm, setShowCloseConfirm] = useState(false);
-  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
+  const [showCloseConfirm, setShowCloseConfirm] = useState<boolean>(false);
+  const [showDeleteConfirm, setShowDeleteConfirm] = useState<boolean>(false);
   const {
     isTestingMic,
     micLevel,
@@ -226,7 +296,7 @@ export default function AppSettingsModal({
     toggleMicTest,
     toggleMonitoring,
   } = useMicTest(audio);
-  const { inputs, outputs, videoInputs, devicesLoading, refreshDevices } = useAudioDevices(section === "audio");
+  const { inputs, outputs, videoInputs, refreshDevices } = useAudioDevices(section === "audio");
 
   const profileReady = nickname.trim().length >= 2;
   const userId = profile?.id;
@@ -370,17 +440,16 @@ export default function AppSettingsModal({
       localStorage.setItem("onicord_language", initialLanguageRef.current);
     }
     if (initialZoomRef.current !== undefined) {
-      document.documentElement.style.zoom = Number(initialZoomRef.current) / 100;
+      document.documentElement.style.zoom = String(Number(initialZoomRef.current) / 100);
       document.body.style.zoom = "";
       localStorage.setItem("onicord_zoom_level", String(initialZoomRef.current));
     }
   };
-  const handleRevertLanguage = handleRevertChanges;
 
   useEffect(() => {
     return () => {
       if (!isSavedRef.current && initialZoomRef.current !== undefined) {
-        document.documentElement.style.zoom = Number(initialZoomRef.current) / 100;
+        document.documentElement.style.zoom = String(Number(initialZoomRef.current) / 100);
         document.body.style.zoom = "";
         localStorage.setItem("onicord_zoom_level", String(initialZoomRef.current));
       }
@@ -400,7 +469,7 @@ export default function AppSettingsModal({
     setBusy(true);
     setError(null);
     try {
-      const saved = await window.electronAPI.saveProfile({
+      const saved = (await window.electronAPI?.saveProfile?.({
         id: userId,
         nickname: nickname.trim(),
         avatar,
@@ -415,7 +484,11 @@ export default function AppSettingsModal({
         overlay,
         customGames,
         serverProfiles,
-      });
+      } as unknown as Parameters<NonNullable<typeof window.electronAPI>["saveProfile"]>[0])) as unknown as {
+        audio?: { videoDeviceId?: string };
+        general?: { enableContinuousAnimations?: boolean; [key: string]: unknown };
+        [key: string]: unknown;
+      } | null;
       if (window.electronAPI?.setOverlaySettings) {
         await window.electronAPI.setOverlaySettings(overlay);
       }
@@ -440,7 +513,7 @@ export default function AppSettingsModal({
       soundEngine.playCue("success");
       onClose();
     } catch (err) {
-      setError(err.message || "No se pudo guardar el perfil.");
+      setError((err as Error)?.message || "No se pudo guardar el perfil.");
     } finally {
       setBusy(false);
     }
@@ -499,7 +572,10 @@ export default function AppSettingsModal({
         }
       >
       {section === "general" && (
-        <GeneralTab general={general} setGeneral={setGeneral} />
+        <GeneralTab
+          general={general as unknown as Parameters<typeof GeneralTab>[0]["general"]}
+          setGeneral={setGeneral as unknown as Parameters<typeof GeneralTab>[0]["setGeneral"]}
+        />
       )}
 
       {section === "profile" && (
@@ -531,8 +607,8 @@ export default function AppSettingsModal({
 
       {section === "audio" && (
         <AudioTab
-          audio={audio}
-          setAudio={setAudio}
+          audio={audio as unknown as Parameters<typeof AudioTab>[0]["audio"]}
+          setAudio={setAudio as unknown as Parameters<typeof AudioTab>[0]["setAudio"]}
           onAutoHealAudio={handleAutoHealAudio}
           inputs={inputs}
           outputs={outputs}
@@ -548,7 +624,10 @@ export default function AppSettingsModal({
       )}
 
       {section === "keybindings" && (
-        <KeybindingsTab keybindings={keybindings} setKeybindings={setKeybindings} />
+        <KeybindingsTab
+          keybindings={keybindings as unknown as Parameters<typeof KeybindingsTab>[0]["keybindings"]}
+          setKeybindings={setKeybindings as unknown as Parameters<typeof KeybindingsTab>[0]["setKeybindings"]}
+        />
       )}
 
       {section === "gaming" && (
@@ -558,7 +637,9 @@ export default function AppSettingsModal({
               role="tablist"
               playSound
               value={gamingSubTab}
-              onChange={setGamingSubTab}
+              onChange={(val) => {
+                if (val !== undefined) setGamingSubTab(val);
+              }}
               options={[
                 { value: "overlay", label: t("settings.tabs.overlay", "Overlay") },
                 { value: "games", label: t("settings.tabs.games", "Actividad") },
@@ -566,13 +647,16 @@ export default function AppSettingsModal({
             />
           </div>
           {gamingSubTab === "overlay" ? (
-            <OverlayTab overlay={overlay} setOverlay={setOverlay} />
+            <OverlayTab
+              overlay={overlay as unknown as Parameters<typeof OverlayTab>[0]["overlay"]}
+              setOverlay={setOverlay as unknown as Parameters<typeof OverlayTab>[0]["setOverlay"]}
+            />
           ) : (
             <GamesActivityTab
               showRichPresence={showRichPresence}
               setShowRichPresence={setShowRichPresence}
-              customGames={customGames}
-              setCustomGames={setCustomGames}
+              customGames={customGames as unknown as Parameters<typeof GamesActivityTab>[0]["customGames"]}
+              setCustomGames={setCustomGames as unknown as Parameters<typeof GamesActivityTab>[0]["setCustomGames"]}
             />
           )}
         </div>
@@ -587,7 +671,9 @@ export default function AppSettingsModal({
               role="tablist"
               playSound
               value={expressionsSubTab}
-              onChange={setExpressionsSubTab}
+              onChange={(val) => {
+                if (val !== undefined) setExpressionsSubTab(val);
+              }}
               options={[
                 { value: "stickers", label: t("settings.tabs.stickers", "Stickers") },
                 { value: "emojis", label: t("settings.tabs.emojis", "Emojis") },
@@ -595,9 +681,9 @@ export default function AppSettingsModal({
             />
           </div>
           {expressionsSubTab === "stickers" ? (
-            <StickerManagerTab profile={profile} />
+            <StickerManagerTab />
           ) : (
-            <EmojiManagerTab profile={profile} />
+            <EmojiManagerTab />
           )}
         </div>
       )}
@@ -607,7 +693,10 @@ export default function AppSettingsModal({
       )}
 
       {section === "aiCopilot" && (
-        <AiCopilotTab aiCopilot={aiCopilot} setAiCopilot={setAiCopilot} />
+        <AiCopilotTab
+          aiCopilot={aiCopilot as unknown as Parameters<typeof AiCopilotTab>[0]["aiCopilot"]}
+          setAiCopilot={setAiCopilot as unknown as Parameters<typeof AiCopilotTab>[0]["setAiCopilot"]}
+        />
       )}
 
       {section === "dataAndNetwork" && (
@@ -617,7 +706,9 @@ export default function AppSettingsModal({
               role="tablist"
               playSound
               value={dataNetworkSubTab}
-              onChange={setDataNetworkSubTab}
+              onChange={(val) => {
+                if (val !== undefined) setDataNetworkSubTab(val);
+              }}
               options={[
                 { value: "backup", label: t("settings.tabs.backup", "Copias de Seguridad") },
                 { value: "node", label: t("settings.tabs.node", "Nodo Standalone") },
@@ -627,7 +718,7 @@ export default function AppSettingsModal({
           {dataNetworkSubTab === "backup" ? (
             <BackupTab />
           ) : (
-            <NodeManagerTab servers={servers} />
+            <NodeManagerTab servers={servers as unknown as Parameters<typeof NodeManagerTab>[0]["servers"]} />
           )}
         </div>
       )}
@@ -637,7 +728,12 @@ export default function AppSettingsModal({
       {section === "about" && <AboutTab />}
 
       {section === "dev" && (
-        <DevSandboxTab profile={profile} onProfileChange={onSaved} servers={servers} activeServerId={activeServerId} />
+        <DevSandboxTab
+          profile={profile}
+          onProfileChange={onSaved}
+          servers={servers as unknown as Parameters<typeof DevSandboxTab>[0]["servers"]}
+          activeServerId={activeServerId}
+        />
       )}
       </Suspense>
 

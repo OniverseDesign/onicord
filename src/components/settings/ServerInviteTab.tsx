@@ -13,6 +13,39 @@ import {
 } from "../../lib/inviteUtils";
 import { useStreamerModeStore } from "../../stores/useStreamerModeStore";
 
+import type { TFunction } from "i18next";
+
+interface InviteMeta {
+  inviteSecret?: string;
+  expiresAt?: number | string | null;
+  revoked?: boolean;
+  [key: string]: unknown;
+}
+
+interface ServerLike {
+  id?: string;
+  roomCode?: string;
+  code?: string;
+  roomSecret?: string | null;
+  name?: string;
+  icon?: string | null;
+  activeInvite?: InviteMeta | null;
+  currentKeyEpoch?: number;
+  lastKeyRotationAt?: number | string | null;
+  savedMembers?: Record<string, unknown>;
+  membersCount?: number;
+  members?: unknown[];
+  [key: string]: unknown;
+}
+
+interface ServerInviteTabProps {
+  server: ServerLike;
+  copyCode?: () => void;
+  copied?: boolean;
+  canManageInvites?: boolean;
+  onServerUpdated?: (updated: ServerLike) => void;
+}
+
 const INVITE_DURATIONS = [
   { key: "30m", shortKey: "serverSettings.invites.duration30mShort", shortFallback: "30m", fullKey: "serverSettings.invites.duration30m", fullFallback: "30 min" },
   { key: "1h", shortKey: "serverSettings.invites.duration1hShort", shortFallback: "1h", fullKey: "serverSettings.invites.duration1h", fullFallback: "1 h" },
@@ -22,7 +55,7 @@ const INVITE_DURATIONS = [
   { key: "never", shortKey: "serverSettings.invites.durationNeverShort", shortFallback: "Nunca", fullKey: "serverSettings.invites.durationNever", fullFallback: "Sin vencimiento" },
 ];
 
-function formatRemainingTime(expiresAt, nowMs, t) {
+function formatRemainingTime(expiresAt: number | string | null | undefined, nowMs: number, t: TFunction): string {
   if (!expiresAt) return t("serverSettings.invites.neverExpires", "Sin vencimiento");
   const diff = Math.max(0, Number(expiresAt) - nowMs);
   if (diff <= 0) return t("serverSettings.invites.expired", "Vencida");
@@ -41,19 +74,19 @@ export default function ServerInviteTab({
   copied,
   canManageInvites = false,
   onServerUpdated,
-}) {
+}: ServerInviteTabProps) {
   const { t } = useTranslation();
   const isStreamerMode = useStreamerModeStore((s) => s.isStreamerMode);
-  const [revealedInStream, setRevealedInStream] = useState(false);
-  const [shareFormat, setShareFormat] = useState("web");
-  const [copiedValue, setCopiedValue] = useState(false);
-  const [selectedDuration, setSelectedDuration] = useState("24h");
-  const [showLegacyCreate, setShowLegacyCreate] = useState(false);
-  const [busyAction, setBusyAction] = useState(null);
-  const [actionError, setActionError] = useState(null);
-  const [rotateConfirmOpen, setRotateConfirmOpen] = useState(false);
-  const [rotationSuccess, setRotationSuccess] = useState(false);
-  const [nowMs, setNowMs] = useState(() => Date.now());
+  const [revealedInStream, setRevealedInStream] = useState<boolean>(false);
+  const [shareFormat, setShareFormat] = useState<string>("web");
+  const [copiedValue, setCopiedValue] = useState<boolean>(false);
+  const [selectedDuration, setSelectedDuration] = useState<string>("24h");
+  const [showLegacyCreate, setShowLegacyCreate] = useState<boolean>(false);
+  const [busyAction, setBusyAction] = useState<"generate" | "revoke" | "rotate" | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [rotateConfirmOpen, setRotateConfirmOpen] = useState<boolean>(false);
+  const [rotationSuccess, setRotationSuccess] = useState<boolean>(false);
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
 
   useEffect(() => {
     const timer = setInterval(() => setNowMs(Date.now()), 30000);
@@ -69,9 +102,9 @@ export default function ServerInviteTab({
   const activeInvite = server?.activeInvite || null;
   const hasManagedInvite = Boolean(activeInvite && activeInvite.inviteSecret);
   const isExpired = Boolean(
-    hasManagedInvite && activeInvite.expiresAt && nowMs >= Number(activeInvite.expiresAt)
+    hasManagedInvite && activeInvite?.expiresAt && nowMs >= Number(activeInvite.expiresAt)
   );
-  const isRevoked = Boolean(hasManagedInvite && activeInvite.revoked);
+  const isRevoked = Boolean(hasManagedInvite && activeInvite?.revoked);
   const isManagedInviteValid = Boolean(hasManagedInvite && !isRevoked && !isExpired);
 
   // Use the single active expiring invite when valid; only fall back to legacy roomSecret if no managed invite has been created yet
@@ -80,17 +113,17 @@ export default function ServerInviteTab({
   const isShowingCreate = !canShareInvite || showLegacyCreate;
 
   const inviteToken = isManagedInviteValid
-    ? formatManagedInviteToken(roomCode, activeInvite.inviteSecret)
+    ? formatManagedInviteToken(roomCode, activeInvite?.inviteSecret)
     : showFallbackSecretInvite
       ? formatInviteToken(roomCode, roomSecret)
       : "";
   const webLink = isManagedInviteValid
-    ? getWebInviteUrl(roomCode, serverName, activeInvite.inviteSecret, { isManagedInvite: true })
+    ? getWebInviteUrl(roomCode, serverName, activeInvite?.inviteSecret, { isManagedInvite: true })
     : showFallbackSecretInvite
       ? getWebInviteUrl(roomCode, serverName, roomSecret)
       : "";
   const deepLink = isManagedInviteValid
-    ? getNativeDeepLink(roomCode, activeInvite.inviteSecret, { isManagedInvite: true })
+    ? getNativeDeepLink(roomCode, activeInvite?.inviteSecret, { isManagedInvite: true })
     : showFallbackSecretInvite
       ? getNativeDeepLink(roomCode, roomSecret)
       : "";
@@ -138,7 +171,7 @@ export default function ServerInviteTab({
 
   const refreshServerFromStore = async () => {
     if (onServerUpdated && window.electronAPI?.listServers) {
-      const list = await window.electronAPI.listServers();
+      const list = (await window.electronAPI.listServers()) as unknown as ServerLike[] | null | undefined;
       const refreshed = list?.find((s) => s.roomCode === roomCode);
       if (refreshed) onServerUpdated(refreshed);
     }
@@ -159,8 +192,8 @@ export default function ServerInviteTab({
     }
   };
 
-  const formatGovernanceError = (err) => {
-    const msg = String(err?.message || "");
+  const formatGovernanceError = (err: unknown): string => {
+    const msg = String((err as { message?: string } | null | undefined)?.message || "");
     if (msg.includes("ADMIN_KEY_NOT_REGISTERED")) {
       return t(
         "serverSettings.invites.adminKeyPending",
@@ -247,9 +280,10 @@ export default function ServerInviteTab({
 
   const activeExpirySubtitle = useMemo(() => {
     if (isManagedInviteValid) {
-      return activeInvite.expiresAt
-        ? t("serverSettings.invites.expiresIn", "Expira en {{time}}", {
+      return activeInvite?.expiresAt
+        ? t("serverSettings.invites.expiresIn", {
             time: formatRemainingTime(activeInvite.expiresAt, nowMs, t),
+            defaultValue: "Expira en {{time}}",
           })
         : t("serverSettings.invites.neverExpires", "Sin vencimiento");
     }
@@ -283,7 +317,7 @@ export default function ServerInviteTab({
                 size="sm"
                 value={shareFormat}
                 onChange={(val) => {
-                  setShareFormat(val);
+                  if (val !== undefined) setShareFormat(val);
                   setCopiedValue(false);
                 }}
                 options={formatOptions}
@@ -398,7 +432,9 @@ export default function ServerInviteTab({
                       itemClassName="px-1"
                       disabled={Boolean(busyAction)}
                       value={selectedDuration}
-                      onChange={setSelectedDuration}
+                      onChange={(val) => {
+                        if (val !== undefined) setSelectedDuration(val);
+                      }}
                       options={durationOptions}
                       ariaLabel={t("serverSettings.invites.durationLabel", "Duración de la invitación")}
                     />
@@ -448,8 +484,9 @@ export default function ServerInviteTab({
               </div>
 
               <p className="text-xs text-onicord-muted">
-                {t("serverSettings.invites.epochStatus", "Época actual: #{{epoch}}", {
+                {t("serverSettings.invites.epochStatus", {
                   epoch: currentEpoch,
+                  defaultValue: "Época actual: #{{epoch}}",
                 })}
                 {lastRotationText && (
                   <> · {t("serverSettings.invites.lastRotation", "Última rotación:")} {lastRotationText}</>
@@ -542,8 +579,9 @@ export default function ServerInviteTab({
 
                 {isManagedInviteValid && activeInvite?.expiresAt && (
                   <p className="text-xs text-onicord-muted select-none mb-4">
-                    {t("serverSettings.invites.expiresIn", "Expira en {{time}}", {
+                    {t("serverSettings.invites.expiresIn", {
                       time: formatRemainingTime(activeInvite.expiresAt, nowMs, t),
+                      defaultValue: "Expira en {{time}}",
                     })}
                   </p>
                 )}
@@ -584,14 +622,15 @@ export default function ServerInviteTab({
 
       {rotateConfirmOpen && (
         <ConfirmDialogModal
+          isOpen={rotateConfirmOpen}
           title={t("serverSettings.invites.rotateConfirmTitle", "¿Rotar clave de cifrado del servidor?")}
-          message={t(
-            "serverSettings.invites.rotateConfirmMessage",
-            "Se creará una nueva época de cifrado (#{{nextEpoch}}). Todos los mensajes nuevos usarán la clave nueva; los miembros autorizados seguirán leyendo el historial anterior automáticamente.",
-            { nextEpoch: currentEpoch + 1 }
-          )}
-          confirmText={t("serverSettings.invites.rotateKeyBtn", "Rotar clave de cifrado")}
-          variant="warning"
+          message={t("serverSettings.invites.rotateConfirmMessage", {
+            nextEpoch: currentEpoch + 1,
+            defaultValue:
+              "Se creará una nueva época de cifrado (#{{nextEpoch}}). Todos los mensajes nuevos usarán la clave nueva; los miembros autorizados seguirán leyendo el historial anterior automáticamente.",
+          })}
+          confirmLabel={t("serverSettings.invites.rotateKeyBtn", "Rotar clave de cifrado")}
+          type="warning"
           onConfirm={handleConfirmRotateKey}
           onCancel={() => setRotateConfirmOpen(false)}
         />

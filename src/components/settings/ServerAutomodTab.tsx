@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from "react";
+import React, { useState, useMemo, type Dispatch, type SetStateAction } from "react";
 import { useTranslation } from "react-i18next";
 import MaterialIcon from "../icons/MaterialIcon";
 import Select from "../ui/Select";
@@ -7,7 +7,33 @@ import { ModalInput, ModalButton } from "../ui/ModalShell";
 import { soundEngine } from "../../lib/soundEngine";
 import { mergeAutomodDefaults } from "../../lib/automod/automodEngine";
 
-function ToggleSwitch({ checked, onChange, ariaLabel }) {
+type AutomodConfig = ReturnType<typeof mergeAutomodDefaults>;
+
+interface RoleItem {
+  id: string;
+  name?: string;
+}
+
+interface ChannelItem {
+  id: string;
+  name?: string;
+  type?: string;
+}
+
+interface ToggleSwitchProps {
+  checked: boolean;
+  onChange: (next: boolean) => void;
+  ariaLabel?: string;
+}
+
+interface ServerAutomodTabProps {
+  automodSettings: Partial<AutomodConfig> | null | undefined;
+  setAutomodSettings: Dispatch<SetStateAction<AutomodConfig>>;
+  roles?: RoleItem[];
+  channels?: ChannelItem[];
+}
+
+function ToggleSwitch({ checked, onChange, ariaLabel }: ToggleSwitchProps) {
   return (
     <label className="relative inline-flex items-center select-none shrink-0 cursor-pointer">
       <input
@@ -31,11 +57,11 @@ export default function ServerAutomodTab({
   setAutomodSettings,
   roles = [],
   channels = [],
-}) {
+}: ServerAutomodTabProps) {
   const { t } = useTranslation();
   const cfg = useMemo(() => mergeAutomodDefaults(automodSettings), [automodSettings]);
-  const [newWord, setNewWord] = useState("");
-  const [newDomain, setNewDomain] = useState("");
+  const [newWord, setNewWord] = useState<string>("");
+  const [newDomain, setNewDomain] = useState<string>("");
 
   const actionOptions = useMemo(
     () => [
@@ -67,14 +93,17 @@ export default function ServerAutomodTab({
     [t]
   );
 
-  const updateCfg = (updater) => {
+  const updateCfg = (updater: Partial<AutomodConfig> | ((base: AutomodConfig) => AutomodConfig)) => {
     setAutomodSettings((prev) => {
       const base = mergeAutomodDefaults(prev);
       return typeof updater === "function" ? updater(base) : { ...base, ...updater };
     });
   };
 
-  const updateRule = (ruleKey, patch) => {
+  const updateRule = <K extends keyof AutomodConfig["rules"]>(
+    ruleKey: K,
+    patch: Partial<AutomodConfig["rules"][K]>
+  ) => {
     updateCfg((base) => ({
       ...base,
       rules: {
@@ -101,7 +130,7 @@ export default function ServerAutomodTab({
     setNewWord("");
   };
 
-  const handleRemoveWord = (word) => {
+  const handleRemoveWord = (word: string) => {
     soundEngine.playNav("toggle-off");
     updateCfg((base) => ({
       ...base,
@@ -124,14 +153,14 @@ export default function ServerAutomodTab({
     setNewDomain("");
   };
 
-  const handleRemoveDomain = (domain) => {
+  const handleRemoveDomain = (domain: string) => {
     soundEngine.playNav("toggle-off");
     updateRule("links", {
       domains: (cfg.rules.links.domains || []).filter((d) => d !== domain),
     });
   };
 
-  const toggleExempt = (field, id) => {
+  const toggleExempt = (field: "exemptRoleIds" | "exemptChannelIds", id: string) => {
     updateCfg((base) => {
       const list = base[field] || [];
       const active = list.includes(id);
@@ -216,7 +245,7 @@ export default function ServerAutomodTab({
                   <Select
                     value={cfg.rules.words.action}
                     options={actionOptions}
-                    onChange={(e) => updateRule("words", { action: e.target.value })}
+                    onChange={(e) => updateRule("words", { action: String(e.target.value) as AutomodConfig["rules"]["words"]["action"] })}
                     align="right"
                     className="w-[170px] shrink-0"
                   />
@@ -282,7 +311,7 @@ export default function ServerAutomodTab({
                       )}
                       className="flex-1"
                     />
-                    <ModalButton variant="primary" size="sm" onClick={handleAddWord}>
+                    <ModalButton variant="primary" onClick={handleAddWord}>
                       {t("common.add", "Agregar")}
                     </ModalButton>
                   </div>
@@ -342,7 +371,7 @@ export default function ServerAutomodTab({
                   <Select
                     value={cfg.rules.spam.action}
                     options={actionOptions}
-                    onChange={(e) => updateRule("spam", { action: e.target.value })}
+                    onChange={(e) => updateRule("spam", { action: String(e.target.value) as AutomodConfig["rules"]["spam"]["action"] })}
                     align="right"
                     className="w-[170px] shrink-0"
                   />
@@ -431,7 +460,7 @@ export default function ServerAutomodTab({
                   <Select
                     value={cfg.rules.links.action}
                     options={actionOptions}
-                    onChange={(e) => updateRule("links", { action: e.target.value })}
+                    onChange={(e) => updateRule("links", { action: String(e.target.value) as AutomodConfig["rules"]["links"]["action"] })}
                     align="right"
                     className="w-[170px] shrink-0"
                   />
@@ -442,7 +471,7 @@ export default function ServerAutomodTab({
                   playSound
                   value={cfg.rules.links.mode}
                   options={linkModeOptions}
-                  onChange={(mode) => updateRule("links", { mode })}
+                  onChange={(mode) => updateRule("links", { mode: mode as AutomodConfig["rules"]["links"]["mode"] })}
                 />
 
                 {cfg.rules.links.mode !== "all" && (
@@ -460,7 +489,7 @@ export default function ServerAutomodTab({
                         placeholder={t("automod.domainPlaceholder", "example.com")}
                         className="flex-1"
                       />
-                      <ModalButton variant="primary" size="sm" onClick={handleAddDomain}>
+                      <ModalButton variant="primary" onClick={handleAddDomain}>
                         {t("common.add", "Agregar")}
                       </ModalButton>
                     </div>
@@ -540,7 +569,7 @@ export default function ServerAutomodTab({
                     <Select
                       value={cfg.rules.mentions.action}
                       options={actionOptions}
-                      onChange={(e) => updateRule("mentions", { action: e.target.value })}
+                      onChange={(e) => updateRule("mentions", { action: String(e.target.value) as AutomodConfig["rules"]["mentions"]["action"] })}
                       align="right"
                       className="w-full"
                     />
@@ -595,7 +624,7 @@ export default function ServerAutomodTab({
                     <Select
                       value={cfg.rules.caps.action}
                       options={actionOptions}
-                      onChange={(e) => updateRule("caps", { action: e.target.value })}
+                      onChange={(e) => updateRule("caps", { action: String(e.target.value) as AutomodConfig["rules"]["caps"]["action"] })}
                       align="right"
                       className="w-full"
                     />

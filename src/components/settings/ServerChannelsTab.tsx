@@ -1,9 +1,69 @@
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect, useRef, type Dispatch, type DragEvent, type SetStateAction } from "react";
 import { useTranslation } from "react-i18next";
 import { ModalInput } from "../ui/ModalShell";
 import MaterialIcon from "../icons/MaterialIcon";
 
-function hexToRgba(hex, alpha = 0.25) {
+interface RoleItem {
+  id: string;
+  name?: string;
+  color?: string;
+}
+
+interface ChannelItem {
+  id: string;
+  name?: string;
+  type?: string;
+  parentId?: string | null;
+  isPrivate?: boolean;
+  nsfw?: boolean;
+  allowedRoles?: string[];
+  hasSpeakRestrictions?: boolean;
+  disallowedSpeakRoles?: string[];
+  [key: string]: unknown;
+}
+
+interface AfkSettings {
+  channelId?: string | null;
+  timeout?: number;
+}
+
+interface AfkTimeoutOption {
+  value: number;
+  label: string;
+}
+
+interface ServerChannelsTabProps {
+  channels: ChannelItem[];
+  roles?: RoleItem[];
+  updateChannelById: (id: string, field: string, value: unknown) => void;
+  removeChannelById: (id: string) => void;
+  addChannel: (type: string) => void;
+  handleDragStart: (e: DragEvent<HTMLElement>, type: string, id: string) => void;
+  handleDragOver: (e: DragEvent<HTMLElement>) => void;
+  handleDropChannel: (e: DragEvent<HTMLElement>, parentCategoryId: string | null, targetId: string | null) => void;
+  handleDropCategory: (e: DragEvent<HTMLElement>, targetCategoryId: string) => void;
+  afkSettings?: AfkSettings;
+  setAfkSettings?: Dispatch<SetStateAction<AfkSettings>>;
+  readOnly?: boolean;
+}
+
+interface ChannelGroupEditorProps {
+  title?: string;
+  channels: ChannelItem[];
+  parentCategoryId: string | null;
+  roles?: RoleItem[];
+  afkChannelId?: string | null;
+  afkSettings?: AfkSettings | null;
+  setAfkSettings?: Dispatch<SetStateAction<AfkSettings>> | null;
+  afkTimeoutOptions?: AfkTimeoutOption[];
+  onUpdate: (id: string, field: string, value: unknown) => void;
+  onRemove: (id: string) => void;
+  onDragStart: (e: DragEvent<HTMLElement>, type: string, id: string) => void;
+  onDropChannel: (e: DragEvent<HTMLElement>, parentCategoryId: string | null, targetId: string | null) => void;
+  onDragOver: (e: DragEvent<HTMLElement>) => void;
+}
+
+function hexToRgba(hex: string | undefined, alpha = 0.25): string {
   if (!hex) return `rgb(var(--onicord-tint-rgb) / ${alpha})`;
   if (hex.startsWith("rgba") || hex.startsWith("rgb")) return hex;
   let c = hex.replace("#", "");
@@ -27,10 +87,10 @@ export default function ServerChannelsTab({
   handleDropCategory,
   afkSettings = { channelId: null, timeout: 300 },
   setAfkSettings,
-  readOnly = false,
-}) {
+  readOnly: _readOnly = false,
+}: ServerChannelsTabProps) {
   const { t } = useTranslation();
-  const isCategoryNode = (c) =>
+  const isCategoryNode = (c: ChannelItem) =>
     c.type === "category" || String(c.id).startsWith("cat-");
   const categories = channels.filter(isCategoryNode);
   const orphans = channels.filter((c) => !isCategoryNode(c) && !c.parentId);
@@ -227,17 +287,17 @@ function ChannelGroupEditor({
   onDragStart,
   onDropChannel,
   onDragOver,
-}) {
+}: ChannelGroupEditorProps) {
   const { t } = useTranslation();
-  const [activeRoleMenuId, setActiveRoleMenuId] = useState(null);
-  const [activeSpeakMenuId, setActiveSpeakMenuId] = useState(null);
-  const [openAfkChannelId, setOpenAfkChannelId] = useState(null);
-  const menuRef = useRef(null);
+  const [activeRoleMenuId, setActiveRoleMenuId] = useState<string | null>(null);
+  const [activeSpeakMenuId, setActiveSpeakMenuId] = useState<string | null>(null);
+  const [openAfkChannelId, setOpenAfkChannelId] = useState<string | null>(null);
+  const menuRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     if (activeRoleMenuId === null && activeSpeakMenuId === null) return;
-    const handleClickOutside = (e) => {
-      if (menuRef.current && !menuRef.current.contains(e.target)) {
+    const handleClickOutside = (e: MouseEvent) => {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
         setActiveRoleMenuId(null);
         setActiveSpeakMenuId(null);
       }
@@ -275,9 +335,10 @@ function ChannelGroupEditor({
               key={ch.id}
               draggable
               onDragStart={(e) => {
+                const target = e.target as HTMLElement;
                 if (
-                  e.target.closest("input, button, select, .onicord-range-input") ||
-                  e.target.tagName === "INPUT"
+                  target.closest("input, button, select, .onicord-range-input") ||
+                  target.tagName === "INPUT"
                 ) {
                   e.preventDefault();
                   return;

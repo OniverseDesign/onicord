@@ -1,4 +1,11 @@
-import React, { useState, useEffect, useRef } from "react";
+import React, {
+  useState,
+  useEffect,
+  useRef,
+  type DragEvent,
+  type Dispatch,
+  type SetStateAction,
+} from "react";
 import { useTranslation } from "react-i18next";
 import { ModalInput, ModalButton } from "../ui/ModalShell";
 import MaterialIcon from "../icons/MaterialIcon";
@@ -13,6 +20,40 @@ const ROLE_COLOR_PRESETS = Object.values(APP_COLORS)
     hex: rgbStringToHex(c.rawRgb),
     name: c.name,
   }));
+
+export interface ServerRoleItem {
+  id: string;
+  name: string;
+  color?: string;
+  permissions?: Record<string, boolean>;
+  [key: string]: unknown;
+}
+
+export interface DefaultRoleSettings {
+  enabled?: boolean;
+  roleId?: string | null;
+}
+
+export interface ServerRolesTabProps {
+  nuevoRoleName: string;
+  setNuevoRoleName: (val: string) => void;
+  handleAddRole: () => void;
+  roles: ServerRoleItem[];
+  handleRoleDragStart: (e: DragEvent<HTMLLIElement>, type: string, id: string) => void;
+  handleDragOver: (e: DragEvent<HTMLElement>) => void;
+  handleRoleDrop: (e: DragEvent<HTMLElement>, targetId: string | null) => void;
+  handleUpdateRole: (id: string, field: string, value: unknown) => void;
+  handleRemoveRole: (id: string) => void;
+  todosLosMiembros?: unknown[];
+  userRoles?: Record<string, string[]>;
+  handleAssignRole?: (...args: unknown[]) => void;
+  handleRemoveUserRole?: (...args: unknown[]) => void;
+  profile?: { id?: string; [key: string]: unknown } | null;
+  ownerId?: string | null;
+  hasAdmin?: boolean;
+  defaultRoleSettings?: DefaultRoleSettings;
+  setDefaultRoleSettings?: Dispatch<SetStateAction<DefaultRoleSettings>>;
+}
 
 export default function ServerRolesTab({
   nuevoRoleName,
@@ -33,16 +74,17 @@ export default function ServerRolesTab({
   hasAdmin = false,
   defaultRoleSettings = { enabled: false, roleId: null },
   setDefaultRoleSettings,
-}) {
+}: ServerRolesTabProps) {
   const { t } = useTranslation();
-  const [activeMemberMenuId, setActiveMemberMenuId] = useState(null);
-  const [expandedRoleId, setExpandedRoleId] = useState(null);
-  const menuRef = useRef(null);
+  const [activeMemberMenuId, setActiveMemberMenuId] = useState<string | null>(null);
+  const [expandedRoleId, setExpandedRoleId] = useState<string | null>(null);
+  const menuRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     if (activeMemberMenuId === null) return;
-    const handleClickOutside = (e) => {
-      if (menuRef.current && !menuRef.current.contains(e.target)) {
+    const handleClickOutside = (e: MouseEvent) => {
+      const target = e.target as Node | null;
+      if (menuRef.current && target && !menuRef.current.contains(target)) {
         setActiveMemberMenuId(null);
       }
     };
@@ -386,7 +428,7 @@ export default function ServerRolesTab({
                 onChange={(e) =>
                   setDefaultRoleSettings?.((prev) => ({
                     ...(prev || {}),
-                    roleId: e.target.value || null,
+                    roleId: String(e.target.value || "") || null,
                   }))
                 }
                 className="min-w-[220px]"

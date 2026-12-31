@@ -8,20 +8,69 @@ import {
   getScopeBadgeInfo,
 } from "../../lib/pluginUtils";
 
-export default function ServerPluginsTab({ server, onUpdateServer, onCloseSettings }) {
+interface PluginConfigSchemaField {
+  key: string;
+  label?: string;
+  type?: string;
+  default?: unknown;
+  [key: string]: unknown;
+}
+
+interface PluginItem {
+  id: string;
+  dirName?: string;
+  name?: string;
+  description?: string;
+  version?: string;
+  icon?: string | null;
+  enabled?: boolean;
+  defaultConfig?: Record<string, unknown>;
+  config?: Record<string, unknown>;
+  configSchema?: PluginConfigSchemaField[];
+  [key: string]: unknown;
+}
+
+interface ServerLike {
+  id?: string;
+  roomCode?: string;
+  plugins?: PluginItem[];
+  [key: string]: unknown;
+}
+
+interface StatusMessage {
+  type: "success" | "error" | "info";
+  text: string;
+}
+
+interface PluginToUnlink {
+  id: string;
+  name: string;
+}
+
+interface ServerPluginsTabProps {
+  server: ServerLike;
+  onUpdateServer: (updated: ServerLike) => void;
+  onCloseSettings?: () => void;
+}
+
+export default function ServerPluginsTab({
+  server,
+  onUpdateServer,
+  onCloseSettings,
+}: ServerPluginsTabProps) {
   const { t, i18n } = useTranslation();
-  const [installedPlugins, setInstalledPlugins] = useState([]);
-  const [loadingLocal, setLoadingLocal] = useState(true);
-  const [expandedPluginId, setExpandedPluginId] = useState(null);
-  const [statusMessage, setStatusMessage] = useState(null);
-  const [pluginToUnlink, setPluginToUnlink] = useState(null);
+  const [installedPlugins, setInstalledPlugins] = useState<PluginItem[]>([]);
+  const [, setLoadingLocal] = useState<boolean>(true);
+  const [expandedPluginId, setExpandedPluginId] = useState<string | null>(null);
+  const [statusMessage, setStatusMessage] = useState<StatusMessage | null>(null);
+  const [pluginToUnlink, setPluginToUnlink] = useState<PluginToUnlink | null>(null);
 
   const refreshInstalledPlugins = async () => {
     setLoadingLocal(true);
     try {
       if (window.electronAPI?.listPlugins) {
         const list = await window.electronAPI.listPlugins();
-        setInstalledPlugins(list || []);
+        setInstalledPlugins((list as PluginItem[]) || []);
       }
     } catch (e) {
       console.error("Error cargando complementos locales:", e);
@@ -34,21 +83,21 @@ export default function ServerPluginsTab({ server, onUpdateServer, onCloseSettin
     refreshInstalledPlugins();
   }, []);
 
-  const serverPlugins = server?.plugins || [];
+  const serverPlugins: PluginItem[] = server?.plugins || [];
   const availableLocalPlugins = installedPlugins.filter(
     (lp) => !serverPlugins.some((sp) => sp.id === lp.id || sp.id === lp.dirName)
   );
 
-  const saveAndSyncPlugins = async (newPlugins) => {
+  const saveAndSyncPlugins = async (newPlugins: PluginItem[]) => {
     onUpdateServer({ ...server, plugins: newPlugins });
     const targetId = server.roomCode || server.id;
     if (window.electronAPI?.updateServerSettings && targetId) {
       try {
         const updated = await window.electronAPI.updateServerSettings(targetId, {
           plugins: newPlugins,
-        });
+        } as never);
         if (updated) {
-          onUpdateServer(updated);
+          onUpdateServer(updated as unknown as ServerLike);
         }
       } catch (e) {
         console.error("Error al persistir complementos del servidor en Electron:", e);
@@ -56,11 +105,11 @@ export default function ServerPluginsTab({ server, onUpdateServer, onCloseSettin
     }
   };
 
-  const handleAddLocalPluginToServer = async (plugin) => {
-    const pluginId = plugin.id || plugin.dirName;
-    if (serverPlugins.some((sp) => sp.id === pluginId)) return;
+  const handleAddLocalPluginToServer = async (plugin: PluginItem) => {
+    const pluginId = plugin.id || plugin.dirName || "";
+    if (!pluginId || serverPlugins.some((sp) => sp.id === pluginId)) return;
 
-    const updatedPlugins = [
+    const updatedPlugins: PluginItem[] = [
       ...serverPlugins,
       {
         id: pluginId,
@@ -74,35 +123,33 @@ export default function ServerPluginsTab({ server, onUpdateServer, onCloseSettin
     await saveAndSyncPlugins(updatedPlugins);
     setStatusMessage({
       type: "success",
-      text: t(
-        "serverSettings.plugins.pluginLinkedSuccess",
-        "Complemento '{{name}}' vinculado al servidor con éxito.",
-        { name: plugin.name }
-      ),
+      text: t("serverSettings.plugins.pluginLinkedSuccess", {
+        name: plugin.name,
+        defaultValue: "Complemento '{{name}}' vinculado al servidor con éxito.",
+      }),
     });
   };
 
-  const handleToggleServerPlugin = (pluginId, currentEnabled) => {
+  const handleToggleServerPlugin = (pluginId: string, currentEnabled: boolean) => {
     const updatedPlugins = serverPlugins.map((sp) =>
       sp.id === pluginId ? { ...sp, enabled: !currentEnabled } : sp
     );
     saveAndSyncPlugins(updatedPlugins);
   };
 
-  const handleUnlinkServerPlugin = (pluginId, pluginName) => {
+  const handleUnlinkServerPlugin = (pluginId: string, pluginName: string) => {
     const updatedPlugins = serverPlugins.filter((sp) => sp.id !== pluginId);
     saveAndSyncPlugins(updatedPlugins);
     setStatusMessage({
       type: "info",
-      text: t(
-        "serverSettings.plugins.pluginUnlinkedNotice",
-        "Complemento '{{name}}' desvinculado de este servidor.",
-        { name: pluginName }
-      ),
+      text: t("serverSettings.plugins.pluginUnlinkedNotice", {
+        name: pluginName,
+        defaultValue: "Complemento '{{name}}' desvinculado de este servidor.",
+      }),
     });
   };
 
-  const handleUpdatePluginConfig = (pluginId, key, value) => {
+  const handleUpdatePluginConfig = (pluginId: string, key: string, value: unknown) => {
     const updatedPlugins = serverPlugins.map((sp) => {
       if (sp.id === pluginId) {
         return {
@@ -162,8 +209,9 @@ export default function ServerPluginsTab({ server, onUpdateServer, onCloseSettin
         <div className="flex items-center justify-between mb-3">
           <h3 className="onicord-settings-section-title mb-0 flex items-center gap-2">
             <span>
-              {t("serverSettings.plugins.title", "Complementos del Servidor ({{count}})", {
+              {t("serverSettings.plugins.title", {
                 count: serverPlugins.length,
+                defaultValue: "Complementos del Servidor ({{count}})",
               })}
             </span>
           </h3>
@@ -189,16 +237,16 @@ export default function ServerPluginsTab({ server, onUpdateServer, onCloseSettin
         ) : (
           <ul className="space-y-2">
             {serverPlugins.map((sp) => {
-              const installedMeta =
+              const installedMeta: Partial<PluginItem> =
                 installedPlugins.find((p) => p.id === sp.id || p.dirName === sp.id) || {};
               const pluginObj = { ...installedMeta, ...sp };
-              const meta = getPluginLocalizedMeta(pluginObj, i18n.language);
+              const meta = getPluginLocalizedMeta(pluginObj as never, i18n.language);
               const name = meta.name || sp.id;
               const description =
                 meta.description || t("common.noDescription", "Sin descripción disponible.");
               const isExpanded = expandedPluginId === sp.id;
 
-              const scope = getPluginScope(pluginObj);
+              const scope = getPluginScope(pluginObj as never);
               const scopeInfo = getScopeBadgeInfo(scope, t);
               const customSchema = installedMeta.configSchema || [];
 
@@ -212,7 +260,7 @@ export default function ServerPluginsTab({ server, onUpdateServer, onCloseSettin
                     <div className="w-8 h-8 rounded-full bg-onicord-accent/10 text-onicord-accent flex items-center justify-center shrink-0 overflow-hidden">
                       {sp.icon || installedMeta.icon ? (
                         <img
-                          src={sp.icon || installedMeta.icon}
+                          src={sp.icon || installedMeta.icon || undefined}
                           alt=""
                           className="w-full h-full object-cover rounded-xl"
                         />
@@ -287,7 +335,7 @@ export default function ServerPluginsTab({ server, onUpdateServer, onCloseSettin
                       <div className="flex items-center justify-between pb-2 border-b border-onicord-border">
                         <p className="font-bold text-onicord-accent uppercase tracking-wider text-2xs flex items-center gap-1.5">
                           <MaterialIcon name="tune" size={14} />
-                          <span>{t("serverSettings.plugins.settingsFor", "Ajustes: {{name}}", { name })}</span>
+                          <span>{t("serverSettings.plugins.settingsFor", { name, defaultValue: "Ajustes: {{name}}" })}</span>
                         </p>
                         <span className="text-2xs text-onicord-muted font-mono">
                           ID: {sp.id}
@@ -358,7 +406,7 @@ export default function ServerPluginsTab({ server, onUpdateServer, onCloseSettin
                               </div>
                               <input
                                 type={field.type === "number" ? "number" : "text"}
-                                value={val}
+                                value={String(val ?? "")}
                                 onChange={(e) =>
                                   handleUpdatePluginConfig(
                                     sp.id,
@@ -405,8 +453,8 @@ export default function ServerPluginsTab({ server, onUpdateServer, onCloseSettin
 
           <ul className="space-y-2">
             {availableLocalPlugins.map((plugin) => {
-              const meta = getPluginLocalizedMeta(plugin, i18n.language);
-              const scope = getPluginScope(plugin);
+              const meta = getPluginLocalizedMeta(plugin as never, i18n.language);
+              const scope = getPluginScope(plugin as never);
               const scopeInfo = getScopeBadgeInfo(scope, t);
 
               return (
@@ -497,11 +545,11 @@ export default function ServerPluginsTab({ server, onUpdateServer, onCloseSettin
         <ConfirmDialogModal
           isOpen={Boolean(pluginToUnlink)}
           title={t("serverSettings.plugins.unlinkTitle", "Desvincular Complemento")}
-          message={t(
-            "serverSettings.plugins.unlinkConfirm",
-            "¿Estás seguro de que deseas desvincular el complemento \"{{name}}\" de este servidor? Permanecerá intacto en tu equipo para su uso en otros servidores o de forma personal.",
-            { name: pluginToUnlink.name }
-          )}
+          message={t("serverSettings.plugins.unlinkConfirm", {
+            name: pluginToUnlink.name,
+            defaultValue:
+              '¿Estás seguro de que deseas desvincular el complemento "{{name}}" de este servidor? Permanecerá intacto en tu equipo para su uso en otros servidores o de forma personal.',
+          })}
           confirmLabel={t("serverSettings.plugins.unlinkAction", "Desvincular")}
           cancelLabel={t("common.cancel", "Cancelar")}
           onCancel={() => setPluginToUnlink(null)}

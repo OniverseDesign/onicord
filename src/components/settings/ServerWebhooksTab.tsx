@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from "react";
+import React, { useState, useEffect, useMemo, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import MaterialIcon from "../icons/MaterialIcon";
 import { ModalInput } from "../ui/ModalShell";
@@ -6,31 +6,78 @@ import ConfirmDialogModal from "../modals/ConfirmDialogModal";
 import Select from "../ui/Select";
 import { copyTextToClipboard } from "../../lib/clipboard";
 
-export default function ServerWebhooksTab({ server, onUpdateServer, profile }) {
+interface ChannelItem {
+  id: string;
+  name?: string;
+  type?: string;
+}
+
+interface WebhookItem {
+  id: string;
+  name?: string;
+  channelId?: string;
+  avatar?: string | null;
+  type?: string;
+  targetUrl?: string | null;
+  urlTemplate?: string;
+  intervalSeconds?: number;
+  createdAt?: number | string;
+  [key: string]: unknown;
+}
+
+interface StatusMessage {
+  type: "success" | "error";
+  text: string;
+}
+
+interface TokenInfo {
+  name?: string;
+  rawToken?: string;
+  fullUrl: string;
+}
+
+interface ServerLike {
+  id?: string;
+  roomCode?: string;
+  channels?: ChannelItem[];
+  [key: string]: unknown;
+}
+
+interface ServerWebhooksTabProps {
+  server: ServerLike;
+  onUpdateServer?: (updated: unknown) => void;
+  profile?: unknown;
+}
+
+export default function ServerWebhooksTab({
+  server,
+  onUpdateServer: _onUpdateServer,
+  profile: _profile,
+}: ServerWebhooksTabProps) {
   const { t } = useTranslation();
   const roomCode = server?.roomCode || server?.id;
 
-  const [webhooks, setWebhooks] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [statusMsg, setStatusMsg] = useState(null);
-  const [newWebhookTokenInfo, setNewWebhookTokenInfo] = useState(null);
-  const [copiedUrlId, setCopiedUrlId] = useState(null);
-  const [testingId, setTestingId] = useState(null);
-  const [testSuccessId, setTestSuccessId] = useState(null);
-  const [pollingId, setPollingId] = useState(null);
-  const [pollSuccessId, setPollSuccessId] = useState(null);
+  const [webhooks, setWebhooks] = useState<WebhookItem[]>([]);
+  const [loading, setLoading] = useState<boolean>(true);
+  const [statusMsg, setStatusMsg] = useState<StatusMessage | null>(null);
+  const [newWebhookTokenInfo, setNewWebhookTokenInfo] = useState<TokenInfo | null>(null);
+  const [copiedUrlId, setCopiedUrlId] = useState<string | null>(null);
+  const [testingId, setTestingId] = useState<string | null>(null);
+  const [testSuccessId, setTestSuccessId] = useState<string | null>(null);
+  const [pollingId, setPollingId] = useState<string | null>(null);
+  const [pollSuccessId, setPollSuccessId] = useState<string | null>(null);
 
   // Form state for creating or editing inline
-  const [editingWebhook, setEditingWebhook] = useState(null);
-  const [webhookToDelete, setWebhookToDelete] = useState(null);
-  const [webhookToRegenerate, setWebhookToRegenerate] = useState(null);
+  const [editingWebhook, setEditingWebhook] = useState<WebhookItem | null>(null);
+  const [webhookToDelete, setWebhookToDelete] = useState<WebhookItem | null>(null);
+  const [webhookToRegenerate, setWebhookToRegenerate] = useState<WebhookItem | null>(null);
 
-  const [formName, setFormName] = useState("");
-  const [formChannelId, setFormChannelId] = useState("");
-  const [formAvatar, setFormAvatar] = useState("");
-  const [formType, setFormType] = useState("incoming");
-  const [formTargetUrl, setFormTargetUrl] = useState("");
-  const [formInterval, setFormInterval] = useState(300);
+  const [formName, setFormName] = useState<string>("");
+  const [formChannelId, setFormChannelId] = useState<string>("");
+  const [formAvatar, setFormAvatar] = useState<string>("");
+  const [formType, setFormType] = useState<string>("incoming");
+  const [formTargetUrl, setFormTargetUrl] = useState<string>("");
+  const [formInterval, setFormInterval] = useState<number | string>(300);
 
   const textChannels = useMemo(() => {
     return (server?.channels || []).filter(
@@ -53,7 +100,7 @@ export default function ServerWebhooksTab({ server, onUpdateServer, profile }) {
     setLoading(true);
     try {
       const list = await window.electronAPI.listWebhooks(roomCode);
-      setWebhooks(list || []);
+      setWebhooks((list as WebhookItem[]) || []);
     } catch (err) {
       console.error("[ServerWebhooksTab] Error loading webhooks:", err);
     } finally {
@@ -75,7 +122,7 @@ export default function ServerWebhooksTab({ server, onUpdateServer, profile }) {
     setFormInterval(300);
   };
 
-  const startEditing = (wh) => {
+  const startEditing = (wh: WebhookItem) => {
     setEditingWebhook(wh);
     setFormName(wh.name || "");
     setFormChannelId(wh.channelId || textChannels[0]?.id || "general");
@@ -85,9 +132,9 @@ export default function ServerWebhooksTab({ server, onUpdateServer, profile }) {
     setFormInterval(wh.intervalSeconds || 300);
   };
 
-  const handleSaveWebhook = async (e) => {
+  const handleSaveWebhook = async (e?: FormEvent) => {
     e?.preventDefault();
-    if (!formName.trim()) return;
+    if (!formName.trim() || !roomCode || !window.electronAPI) return;
 
     try {
       if (editingWebhook) {
@@ -97,7 +144,7 @@ export default function ServerWebhooksTab({ server, onUpdateServer, profile }) {
           avatar: formAvatar.trim() || null,
           type: formType,
           targetUrl: formTargetUrl.trim() || null,
-          intervalSeconds: parseInt(formInterval, 10) || 300,
+          intervalSeconds: parseInt(String(formInterval), 10) || 300,
         });
         setStatusMsg({
           type: "success",
@@ -105,21 +152,21 @@ export default function ServerWebhooksTab({ server, onUpdateServer, profile }) {
         });
         resetForm();
       } else {
-        const res = await window.electronAPI.createWebhook(roomCode, {
+        const res = (await window.electronAPI.createWebhook(roomCode, {
           name: formName.trim(),
           channelId: formChannelId,
           avatar: formAvatar.trim() || null,
           type: formType,
           targetUrl: formTargetUrl.trim() || null,
-          intervalSeconds: parseInt(formInterval, 10) || 300,
-        });
+          intervalSeconds: parseInt(String(formInterval), 10) || 300,
+        })) as { success?: boolean; webhook?: WebhookItem; rawToken?: string; fullUrl?: string } | null;
 
-        if (res?.success) {
+        if (res?.success && res.webhook) {
           if (formType === "incoming") {
             setNewWebhookTokenInfo({
               name: res.webhook.name,
               rawToken: res.rawToken,
-              fullUrl: res.fullUrl,
+              fullUrl: res.fullUrl || "",
             });
             setStatusMsg({
               type: "success",
@@ -145,16 +192,21 @@ export default function ServerWebhooksTab({ server, onUpdateServer, profile }) {
       console.error("[ServerWebhooksTab] Error saving webhook:", err);
       setStatusMsg({
         type: "error",
-        text: t("serverSettings.webhooks.saveError", "Error al guardar webhook: ") + err.message,
+        text: t("serverSettings.webhooks.saveError", "Error al guardar webhook: ") + ((err as Error)?.message || ""),
       });
     }
     setTimeout(() => setStatusMsg(null), 4000);
   };
 
-  const handlePollNow = async (wh) => {
+  const handlePollNow = async (wh: WebhookItem) => {
+    if (!roomCode || !window.electronAPI) return;
     setPollingId(wh.id);
     try {
-      const res = await window.electronAPI.pollWebhookNow(roomCode, wh.id);
+      const res = (await window.electronAPI.pollWebhookNow(roomCode, wh.id)) as {
+        success?: boolean;
+        seeded?: boolean;
+        error?: string;
+      } | null;
       if (res?.success) {
         setPollSuccessId(wh.id);
         setTimeout(() => setPollSuccessId(null), 3000);
@@ -162,15 +214,18 @@ export default function ServerWebhooksTab({ server, onUpdateServer, profile }) {
         setStatusMsg({
           type: "success",
           text: res.seeded
-            ? t("serverSettings.webhooks.feedSeeded", 'Feed "{{name}}" indexado con éxito.', { name: wh.name })
-            : t("serverSettings.webhooks.feedChecked", 'Feed comprobado con éxito. Si había novedades, se publicaron en #{{channel}}.', { channel: targetChan?.name || "canal" }),
+            ? t("serverSettings.webhooks.feedSeeded", { name: wh.name, defaultValue: 'Feed "{{name}}" indexado con éxito.' })
+            : t("serverSettings.webhooks.feedChecked", {
+                channel: targetChan?.name || "canal",
+                defaultValue: "Feed comprobado con éxito. Si había novedades, se publicaron en #{{channel}}.",
+              }),
         });
       } else {
         setStatusMsg({ type: "error", text: "Error: " + (res?.error || "Desconocido") });
       }
     } catch (err) {
       console.error("[ServerWebhooksTab] Error polling feed:", err);
-      setStatusMsg({ type: "error", text: "Error: " + err.message });
+      setStatusMsg({ type: "error", text: "Error: " + ((err as Error)?.message || "") });
     } finally {
       setPollingId(null);
       setTimeout(() => setStatusMsg(null), 4000);
@@ -178,7 +233,7 @@ export default function ServerWebhooksTab({ server, onUpdateServer, profile }) {
   };
 
   const handleDeleteConfirm = async () => {
-    if (!webhookToDelete) return;
+    if (!webhookToDelete || !roomCode || !window.electronAPI) return;
     try {
       await window.electronAPI.deleteWebhook(roomCode, webhookToDelete.id);
       if (editingWebhook?.id === webhookToDelete.id) {
@@ -192,21 +247,24 @@ export default function ServerWebhooksTab({ server, onUpdateServer, profile }) {
       await loadWebhooks();
     } catch (err) {
       console.error("[ServerWebhooksTab] Error deleting webhook:", err);
-      setStatusMsg({ type: "error", text: "Error: " + err.message });
+      setStatusMsg({ type: "error", text: "Error: " + ((err as Error)?.message || "") });
     }
     setTimeout(() => setStatusMsg(null), 4000);
   };
 
   const handleRegenerateConfirm = async () => {
-    if (!webhookToRegenerate) return;
+    if (!webhookToRegenerate || !roomCode || !window.electronAPI) return;
     try {
-      const res = await window.electronAPI.regenerateWebhookToken(roomCode, webhookToRegenerate.id);
+      const res = (await window.electronAPI.regenerateWebhookToken(
+        roomCode,
+        webhookToRegenerate.id
+      )) as { success?: boolean; webhook?: WebhookItem; rawToken?: string; fullUrl?: string } | null;
       setWebhookToRegenerate(null);
-      if (res?.success) {
+      if (res?.success && res.webhook) {
         setNewWebhookTokenInfo({
           name: res.webhook.name,
           rawToken: res.rawToken,
-          fullUrl: res.fullUrl,
+          fullUrl: res.fullUrl || "",
         });
         setStatusMsg({
           type: "success",
@@ -216,12 +274,12 @@ export default function ServerWebhooksTab({ server, onUpdateServer, profile }) {
       await loadWebhooks();
     } catch (err) {
       console.error("[ServerWebhooksTab] Error regenerating token:", err);
-      setStatusMsg({ type: "error", text: "Error: " + err.message });
+      setStatusMsg({ type: "error", text: "Error: " + ((err as Error)?.message || "") });
     }
     setTimeout(() => setStatusMsg(null), 4000);
   };
 
-  const handleCopy = async (text, id) => {
+  const handleCopy = async (text: string, id: string) => {
     const ok = await copyTextToClipboard(text);
     if (ok) {
       setCopiedUrlId(id);
@@ -229,15 +287,16 @@ export default function ServerWebhooksTab({ server, onUpdateServer, profile }) {
     }
   };
 
-  const handleTestWebhook = async (wh) => {
+  const handleTestWebhook = async (wh: WebhookItem) => {
+    if (!roomCode || !window.electronAPI) return;
     setTestingId(wh.id);
     try {
-      await window.electronAPI.testWebhook(roomCode, wh.id);
+      await window.electronAPI.testWebhook(roomCode, wh.id, {});
       setTestSuccessId(wh.id);
       setTimeout(() => setTestSuccessId(null), 3000);
     } catch (err) {
       console.error("[ServerWebhooksTab] Error testing webhook:", err);
-      setStatusMsg({ type: "error", text: "Error: " + err.message });
+      setStatusMsg({ type: "error", text: "Error: " + ((err as Error)?.message || "") });
       setTimeout(() => setStatusMsg(null), 4000);
     } finally {
       setTestingId(null);
@@ -279,8 +338,9 @@ export default function ServerWebhooksTab({ server, onUpdateServer, profile }) {
             <div className="flex items-center gap-2">
               <MaterialIcon name="key" size={18} className="text-onicord-warning" />
               <span className="font-bold text-xs text-onicord-warning">
-                {t("serverSettings.webhooks.tokenGeneratedTitle", 'URL de Webhook generada para "{{name}}"', {
+                {t("serverSettings.webhooks.tokenGeneratedTitle", {
                   name: newWebhookTokenInfo.name,
+                  defaultValue: 'URL de Webhook generada para "{{name}}"',
                 })}
               </span>
             </div>
@@ -325,7 +385,14 @@ export default function ServerWebhooksTab({ server, onUpdateServer, profile }) {
         <div className="flex items-center justify-between pb-1">
           <div className="flex items-center gap-2">
             <h3 className="onicord-settings-section-title !mb-0">
-              <span>{editingWebhook ? t("serverSettings.webhooks.editTitle", "Editar Webhook: {{name}}", { name: editingWebhook.name }) : t("serverSettings.webhooks.createTitle", "Crear Nuevo Webhook")}</span>
+              <span>
+                {editingWebhook
+                  ? t("serverSettings.webhooks.editTitle", {
+                      name: editingWebhook.name,
+                      defaultValue: "Editar Webhook: {{name}}",
+                    })
+                  : t("serverSettings.webhooks.createTitle", "Crear Nuevo Webhook")}
+              </span>
             </h3>
           </div>
           {editingWebhook && (
@@ -361,7 +428,7 @@ export default function ServerWebhooksTab({ server, onUpdateServer, profile }) {
               </label>
               <Select
                 value={formChannelId}
-                onChange={(e) => setFormChannelId(e.target.value)}
+                onChange={(e) => setFormChannelId(String(e.target.value))}
                 className="w-full"
                 placeholder={t("serverSettings.webhooks.selectChannelPlaceholder", "Seleccionar canal...")}
                 options={textChannels.map((c) => ({
@@ -379,7 +446,7 @@ export default function ServerWebhooksTab({ server, onUpdateServer, profile }) {
               </label>
               <Select
                 value={formType}
-                onChange={(e) => setFormType(e.target.value)}
+                onChange={(e) => setFormType(String(e.target.value))}
                 className="w-full"
                 options={[
                   {
@@ -466,7 +533,7 @@ export default function ServerWebhooksTab({ server, onUpdateServer, profile }) {
       <div className="onicord-settings-card">
         <div className="flex items-center justify-between mb-2">
           <h3 className="onicord-settings-section-title mb-0 flex items-center gap-2">
-            <span>{t("serverSettings.webhooks.titleCount", "Webhooks del Servidor ({{count}})", { count: webhooks.length })}</span>
+            <span>{t("serverSettings.webhooks.titleCount", { count: webhooks.length, defaultValue: "Webhooks del Servidor ({{count}})" })}</span>
           </h3>
         </div>
 
@@ -525,7 +592,12 @@ export default function ServerWebhooksTab({ server, onUpdateServer, profile }) {
                           {wh.name}
                         </span>
                         <span className="px-1.5 py-0.5 rounded text-2xs font-bold uppercase tracking-wider bg-onicord-surface text-onicord-muted border border-onicord-border">
-                          {wh.type === "pull_poller" ? t("serverSettings.webhooks.p2pPoller", "Sondeo P2P ({{minutes}}m)", { minutes: Math.round((wh.intervalSeconds || 300) / 60) }) : t("serverSettings.webhooks.httpIngress", "Ingress HTTP")}
+                          {wh.type === "pull_poller"
+                            ? t("serverSettings.webhooks.p2pPoller", {
+                                minutes: Math.round((wh.intervalSeconds || 300) / 60),
+                                defaultValue: "Sondeo P2P ({{minutes}}m)",
+                              })
+                            : t("serverSettings.webhooks.httpIngress", "Ingress HTTP")}
                         </span>
                         {isCurrentlyEditing && (
                           <span className="px-1.5 py-0.5 rounded text-2xs font-bold text-onicord-accent bg-onicord-accent/20 border border-onicord-accent/30">
@@ -658,9 +730,13 @@ export default function ServerWebhooksTab({ server, onUpdateServer, profile }) {
         <ConfirmDialogModal
           isOpen={true}
           title={t("serverSettings.webhooks.deleteConfirmTitle", "Eliminar Webhook")}
-          message={t("serverSettings.webhooks.deleteConfirmMsg", '¿Estás seguro de que deseas eliminar el webhook "{{name}}"? Los servicios externos que envíen peticiones a esta URL dejarán de funcionar.', { name: webhookToDelete.name })}
-          confirmText={t("common.delete", "Eliminar")}
-          confirmStyle="danger"
+          message={t("serverSettings.webhooks.deleteConfirmMsg", {
+            name: webhookToDelete.name,
+            defaultValue:
+              '¿Estás seguro de que deseas eliminar el webhook "{{name}}"? Los servicios externos que envíen peticiones a esta URL dejarán de funcionar.',
+          })}
+          confirmLabel={t("common.delete", "Eliminar")}
+          type="danger"
           onConfirm={handleDeleteConfirm}
           onCancel={() => setWebhookToDelete(null)}
         />
@@ -671,9 +747,12 @@ export default function ServerWebhooksTab({ server, onUpdateServer, profile }) {
         <ConfirmDialogModal
           isOpen={true}
           title={t("serverSettings.webhooks.regenerateConfirmTitle", "Regenerar Token de Webhook")}
-          message={t("serverSettings.webhooks.regenerateConfirmMsg", '¿Deseas regenerar el token para "{{name}}"? El token anterior quedará invalidado inmediatamente.', { name: webhookToRegenerate.name })}
-          confirmText={t("serverSettings.webhooks.regenerateToken", "Regenerar")}
-          confirmStyle="primary"
+          message={t("serverSettings.webhooks.regenerateConfirmMsg", {
+            name: webhookToRegenerate.name,
+            defaultValue: '¿Deseas regenerar el token para "{{name}}"? El token anterior quedará invalidado inmediatamente.',
+          })}
+          confirmLabel={t("serverSettings.webhooks.regenerateToken", "Regenerar")}
+          type="warning"
           onConfirm={handleRegenerateConfirm}
           onCancel={() => setWebhookToRegenerate(null)}
         />

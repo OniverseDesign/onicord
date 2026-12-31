@@ -3,9 +3,39 @@ import { useTranslation } from "react-i18next";
 import MaterialIcon from "../icons/MaterialIcon";
 import { getEffectiveProfile } from "../../lib/profileUtils";
 
-export default function ServerAuditTab({ server, profile = null }) {
+interface AuditLogEntry {
+  id: string | number;
+  action: string;
+  userId?: string;
+  nickname?: string;
+  userName?: string;
+  avatar?: string | null;
+  target?: string;
+  details?: string;
+  timestamp: number | string;
+}
+
+interface AuditServerLike {
+  id?: string;
+  roomCode?: string;
+  auditLog?: AuditLogEntry[];
+  savedMembers?: Record<string, { nickname?: string; avatar?: string | null }>;
+  [key: string]: unknown;
+}
+
+interface AuditProfileLike {
+  id?: string;
+  [key: string]: unknown;
+}
+
+export interface ServerAuditTabProps {
+  server?: AuditServerLike | null;
+  profile?: AuditProfileLike | null;
+}
+
+export default function ServerAuditTab({ server, profile = null }: ServerAuditTabProps) {
   const { t } = useTranslation();
-  const [auditLog, setAuditLog] = useState(
+  const [auditLog, setAuditLog] = useState<AuditLogEntry[]>(
     Array.isArray(server?.auditLog) ? server.auditLog : []
   );
   const [loading, setLoading] = useState(false);
@@ -22,7 +52,7 @@ export default function ServerAuditTab({ server, profile = null }) {
       setLoading(true);
       const logs = await window.electronAPI.getServerAuditLog(codeOrId);
       if (Array.isArray(logs)) {
-        setAuditLog(logs);
+        setAuditLog(logs as AuditLogEntry[]);
       }
     } catch (err) {
       console.error("[ServerAuditTab] Error fetching audit log:", err);
@@ -55,7 +85,7 @@ export default function ServerAuditTab({ server, profile = null }) {
     return () => unsub?.();
   }, [fetchAuditLogs, server?.id, server?.roomCode]);
 
-  const getActionBadgeStyle = (action) => {
+  const getActionBadgeStyle = (action: string) => {
     switch (action) {
       case "create_channel":
         return {
@@ -110,7 +140,7 @@ export default function ServerAuditTab({ server, profile = null }) {
     }
   };
 
-  const formatActionName = (action) => {
+  const formatActionName = (action: string) => {
     switch (action) {
       case "create_channel":
         return t("serverSettings.audit.action.createChannel", "Canal Creado");
@@ -241,7 +271,7 @@ export default function ServerAuditTab({ server, profile = null }) {
                       <div className="relative w-8 h-8 rounded-full bg-onicord-accent overflow-hidden flex items-center justify-center shrink-0 border border-onicord-border-strong shadow-sm">
                         {avatarUrl ? (
                           <img
-                            src={avatarUrl}
+                            src={String(avatarUrl)}
                             alt=""
                             className="w-full h-full object-cover"
                           />
@@ -255,7 +285,7 @@ export default function ServerAuditTab({ server, profile = null }) {
                       <div className="flex flex-col min-w-0">
                         <div className="flex items-center gap-1.5 flex-wrap">
                           <span className="text-xs font-bold text-onicord-text truncate">
-                            {displayName}
+                            {String(displayName)}
                           </span>
 
                           <div

@@ -6,6 +6,24 @@ import Select from "../ui/Select";
 import { copyTextToClipboard } from "../../lib/clipboard";
 import { getWebDirectInviteUrl } from "../../lib/inviteUtils";
 
+interface IceServerEntry {
+  urls: string;
+  username?: string;
+  credential?: string;
+}
+
+export interface ServerNetworkTabProps {
+  iceServers?: IceServerEntry[];
+  setIceServers: (servers: IceServerEntry[]) => void;
+  directConnectionEnabled: boolean;
+  setDirectConnectionEnabled: (enabled: boolean) => void;
+  directIP: string;
+  setDirectIP: (ip: string) => void;
+  directPort: string | number;
+  setDirectPort: (port: string | number) => void;
+  roomCode?: string;
+}
+
 export default function ServerNetworkTab({
   iceServers = [],
   setIceServers,
@@ -16,20 +34,20 @@ export default function ServerNetworkTab({
   directPort,
   setDirectPort,
   roomCode = "",
-}) {
+}: ServerNetworkTabProps) {
   const { t } = useTranslation();
   const [newUrl, setNewUrl] = useState("");
   const [newType, setNewType] = useState("stun");
   const [newUsername, setNewUsername] = useState("");
   const [newCredential, setNewCredential] = useState("");
-  const [error, setError] = useState(null);
+  const [error, setError] = useState<string | null>(null);
 
-  const [portStatus, setPortStatus] = useState("unchecked"); // "unchecked" | "checking" | "open" | "closed"
-  const [checkingError, setCheckingError] = useState(null);
+  const [portStatus, setPortStatus] = useState<"unchecked" | "checking" | "open" | "closed">("unchecked"); // "unchecked" | "checking" | "open" | "closed"
+  const [checkingError, setCheckingError] = useState<string | null>(null);
   const [copiedLink, setCopiedLink] = useState(false);
 
   const directInviteLink = directIP && directPort && roomCode
-    ? getWebDirectInviteUrl(directIP, directPort, roomCode)
+    ? getWebDirectInviteUrl(directIP, Number(directPort), roomCode)
     : null;
 
   const handleCheckPort = async () => {
@@ -37,16 +55,19 @@ export default function ServerNetworkTab({
     setPortStatus("checking");
     setCheckingError(null);
     try {
-      const res = await window.electronAPI.checkDirectPort(directPort);
+      const res = (await window.electronAPI?.checkDirectPort?.(Number(directPort))) as {
+        open?: boolean;
+        error?: string;
+      } | null | undefined;
       if (res && res.open) {
         setPortStatus("open");
       } else {
         setPortStatus("closed");
-        if (res.error) setCheckingError(res.error);
+        if (res?.error) setCheckingError(res.error);
       }
-    } catch (err) {
+    } catch (err: unknown) {
       setPortStatus("closed");
-      setCheckingError(err.message);
+      setCheckingError(err instanceof Error ? err.message : String(err));
     }
   };
 
@@ -67,7 +88,7 @@ export default function ServerNetworkTab({
       return;
     }
 
-    const newEntry = { urls: urlStr };
+    const newEntry: IceServerEntry = { urls: urlStr };
     if (newType === "turn") {
       if (newUsername.trim()) newEntry.username = newUsername.trim();
       if (newCredential.trim()) newEntry.credential = newCredential.trim();
@@ -79,12 +100,12 @@ export default function ServerNetworkTab({
     setNewCredential("");
   };
 
-  const handleRemove = (index) => {
+  const handleRemove = (index: number) => {
     setIceServers(iceServers.filter((_, idx) => idx !== index));
   };
 
   // Helper validation for privileged ports
-  const isPrivilegedPort = directPort && parseInt(directPort, 10) < 1024;
+  const isPrivilegedPort = directPort && parseInt(String(directPort), 10) < 1024;
   const hasCustomTurn = iceServers.some((srv) => {
     const urls = Array.isArray(srv?.urls) ? srv.urls : [srv?.urls];
     return urls.some(
@@ -344,7 +365,7 @@ export default function ServerNetworkTab({
               </label>
               <Select
                 value={newType}
-                onChange={(e) => setNewType(e.target.value)}
+                onChange={(e) => setNewType(String(e.target.value))}
                 className="w-full"
                 options={[
                   { value: "stun", label: t("serverSettings.network.optionStun", "STUN (Solo Detección de IP)") },
