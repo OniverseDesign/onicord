@@ -21,9 +21,10 @@ interface KnockRequest {
   [key: string]: unknown;
 }
 
-interface DiscoverConfig {
+export interface DiscoverConfig {
   enabled?: boolean;
   accessMode?: string;
+  category?: string;
   description?: string;
   tags?: string[];
   pendingRequests?: KnockRequest[];
@@ -35,7 +36,7 @@ interface ServerLike {
   name?: string;
   icon?: string | null;
   banner?: string | null;
-  savedMembers?: Record<string, unknown>;
+  savedMembers?: Record<string, unknown> | unknown[];
   [key: string]: unknown;
 }
 

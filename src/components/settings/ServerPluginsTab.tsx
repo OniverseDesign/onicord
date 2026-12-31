@@ -16,7 +16,7 @@ interface PluginConfigSchemaField {
   [key: string]: unknown;
 }
 
-interface PluginItem {
+export interface PluginItem {
   id: string;
   dirName?: string;
   name?: string;
@@ -95,7 +95,7 @@ export default function ServerPluginsTab({
       try {
         const updated = await window.electronAPI.updateServerSettings(targetId, {
           plugins: newPlugins,
-        } as never);
+        });
         if (updated) {
           onUpdateServer(updated as unknown as ServerLike);
         }
@@ -240,13 +240,13 @@ export default function ServerPluginsTab({
               const installedMeta: Partial<PluginItem> =
                 installedPlugins.find((p) => p.id === sp.id || p.dirName === sp.id) || {};
               const pluginObj = { ...installedMeta, ...sp };
-              const meta = getPluginLocalizedMeta(pluginObj as never, i18n.language);
+              const meta = getPluginLocalizedMeta(pluginObj, i18n.language);
               const name = meta.name || sp.id;
               const description =
                 meta.description || t("common.noDescription", "Sin descripción disponible.");
               const isExpanded = expandedPluginId === sp.id;
 
-              const scope = getPluginScope(pluginObj as never);
+              const scope = getPluginScope(pluginObj);
               const scopeInfo = getScopeBadgeInfo(scope, t);
               const customSchema = installedMeta.configSchema || [];
 
@@ -453,8 +453,8 @@ export default function ServerPluginsTab({
 
           <ul className="space-y-2">
             {availableLocalPlugins.map((plugin) => {
-              const meta = getPluginLocalizedMeta(plugin as never, i18n.language);
-              const scope = getPluginScope(plugin as never);
+              const meta = getPluginLocalizedMeta(plugin, i18n.language);
+              const scope = getPluginScope(plugin);
               const scopeInfo = getScopeBadgeInfo(scope, t);
 
               return (

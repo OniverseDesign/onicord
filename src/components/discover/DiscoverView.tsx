@@ -18,7 +18,7 @@ interface DiscoverConfigMeta {
 }
 
 interface DiscoverServerItem {
-  roomCode: string;
+  roomCode?: string;
   id?: string;
   name?: string;
   icon?: string | null;
@@ -328,7 +328,7 @@ export default function DiscoverView({
   const handleSendKnock = async () => {
     if (!knockingServer?.server || !profile) return;
     const { server, onSentCallback } = knockingServer;
-    setBusyServerCode(server.roomCode);
+    setBusyServerCode(server.roomCode || null);
 
     try {
       const api = window.electronAPI;

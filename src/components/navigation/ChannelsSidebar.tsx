@@ -11,6 +11,7 @@ import MaterialIcon from "../icons/MaterialIcon";
 import { hasChannelAccess, checkPermission } from "../../lib/permissionsHelper";
 import { getEffectiveProfile } from "../../lib/profileUtils";
 import { useGamingSessionStore } from "../../stores/useGamingSessionStore";
+import type { WebcamStreamCompositor } from "../../lib/voice/webcamCompositor";
 
 interface ChannelNode {
   id: string;
@@ -23,16 +24,16 @@ interface ChannelNode {
 
 interface VoiceMemberDisplay {
   id?: string;
-  peerId?: string;
-  channelId?: string;
-  nickname?: string;
+  peerId?: string | null;
+  channelId?: string | null;
+  nickname?: string | null;
   avatar?: string | null;
   muted?: boolean;
   deafened?: boolean;
   isSelf?: boolean;
   isSpeaking?: boolean;
   isStreaming?: boolean;
-  activity?: unknown;
+  activity?: { name?: string | null; cover?: string | null; [key: string]: unknown } | null;
   connectionType?: string;
   [key: string]: unknown;
 }
@@ -503,13 +504,12 @@ function CollapsibleCategorySection({
   );
 }
 
-interface MusicStateLike {
+export interface MusicStateLike {
   currentTrack?: { title?: string; [key: string]: unknown } | null;
   hasJoinedMusic?: boolean | "ignored";
   activeMusicByChannel?: Record<string, { currentTrack?: { title?: string } | null }>;
   joinMusic?: () => void;
   requestAutoJoinChannel?: (channelId: string) => void;
-  [key: string]: unknown;
 }
 
 interface GlobalVoiceLike {
@@ -554,7 +554,7 @@ interface ChannelsSidebarProps {
     toggleDeafen?: () => void;
     getRemoteStream?: (peerId: string) => MediaStream | null | undefined;
     setIsStreaming?: (streaming: boolean) => void;
-    setLocalVideoStream?: (stream: MediaStream | null, options?: unknown) => void;
+    setLocalVideoStream?: (stream: MediaStream | null, options?: Record<string, unknown>) => void;
     networkTopology?: string;
     sfuHostId?: string | null;
     localPeerId?: string | null;
@@ -569,12 +569,12 @@ interface ChannelsSidebarProps {
   musicState?: MusicStateLike | null;
   activeGame?: unknown;
   globalVoice: GlobalVoiceLike;
-  resolvedVoiceChannelName?: string;
+  resolvedVoiceChannelName?: string | null;
   handleDisconnectVoice?: () => void;
   onOpenAppSettings?: () => void;
   localStream?: MediaStream | null;
   setLocalStream: (stream: MediaStream | null) => void;
-  onStartLocalStream?: (stream: MediaStream | null, streamOptions?: Record<string, unknown>, compositor?: unknown) => Promise<void> | void;
+  onStartLocalStream?: (stream: MediaStream | null, streamOptions?: Record<string, unknown>, compositor?: WebcamStreamCompositor | null) => Promise<void> | void;
   onProfileChange?: (profile: unknown) => void;
   handleStopScreenShare: () => void;
 }
@@ -960,9 +960,9 @@ export default function ChannelsSidebar({
                 <VoiceUserItem
                   key={`${m.id || "self"}-${m.peerId || "local"}`}
                   userId={m.id}
-                  peerId={m.peerId}
+                  peerId={m.peerId ?? undefined}
                   channelId={ch.id}
-                  nickname={m.nickname}
+                  nickname={m.nickname ?? undefined}
                   avatar={m.avatar}
                   muted={m.muted}
                   deafened={m.deafened}
@@ -1218,7 +1218,7 @@ export default function ChannelsSidebar({
           typeof globalVoice.currentVoiceChannelId === "string" &&
           globalVoice.currentVoiceChannelId.startsWith("follow:")
             ? t("voice.followChannelName", "Esquina privada")
-            : resolvedVoiceChannelName
+            : resolvedVoiceChannelName || undefined
         }
         onToggleMute={voice.toggleMute}
         onToggleDeafen={voice.toggleDeafen}

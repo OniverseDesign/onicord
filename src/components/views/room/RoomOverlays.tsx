@@ -16,11 +16,12 @@ type ContextMenuEntry = ComponentProps<typeof ContextMenu>["items"][number];
 interface MemberLike {
   id?: string;
   userId?: string;
-  peerId?: string;
-  nickname?: string;
+  peerId?: string | null;
+  nickname?: string | null;
   isSelf?: boolean;
   channelId?: string | null;
-  verificationStatus?: string;
+  verificationStatus?: string | null;
+  joinedAt?: number | null;
   [key: string]: unknown;
 }
 
@@ -107,7 +108,7 @@ export interface RoomOverlaysProps {
   sanitizedMembersList?: MemberLike[];
   contextMenu?: RoomContextMenuState | null;
   setContextMenu: Dispatch<SetStateAction<RoomContextMenuState | null>>;
-  handleUserClick: (e: unknown, user: MemberLike) => void;
+  handleUserClick: (e: React.MouseEvent<HTMLElement> | null, user: MemberLike) => void;
   handleMessageUser: (user: MemberLike) => void;
   markChannelAsRead?: (roomCode: string | undefined, channelId: string) => void;
   moderationConfirm?: ModerationConfirmState | null;
@@ -203,7 +204,7 @@ export default function RoomOverlays({
         <Suspense fallback={null}>
           <ServerSettingsModal
             server={server}
-            peers={peers as never}
+            peers={peers}
             profile={profile}
             servers={servers}
             onClose={() => setShowSettings(false)}
@@ -212,7 +213,7 @@ export default function RoomOverlays({
             onLeave={onLeave}
             onRefreshServers={onRefreshServers}
             onProfileChange={onProfileChange}
-            sanitizedMembersList={sanitizedMembersList as never}
+            sanitizedMembersList={sanitizedMembersList}
           />
         </Suspense>
       )}
@@ -293,7 +294,7 @@ export default function RoomOverlays({
                     onClick: () => {
                       const followKey = targetUser.peerId || targetId;
                       if (followKey) {
-                        voice?.sendFollowInvite?.(followKey, targetUser.nickname);
+                        voice?.sendFollowInvite?.(followKey, targetUser.nickname ?? undefined);
                       }
                       setContextMenu(null);
                     },
@@ -434,14 +435,14 @@ export default function RoomOverlays({
                 currentKicked[targetId] = Date.now();
                 const updated = await window.electronAPI.updateServerSettings(server.id, {
                   kickedUsers: currentKicked,
-                } as never);
+                });
                 if (updated) onServerUpdated?.(updated as unknown as ServerLike);
                 soundEngine.playCue("disconnect");
               } else if (type === "ban") {
                 const currentBanned = Array.from(new Set([...(server.bannedUsers || []), targetId]));
                 const updated = await window.electronAPI.updateServerSettings(server.id, {
                   bannedUsers: currentBanned,
-                } as never);
+                });
                 if (updated) onServerUpdated?.(updated as unknown as ServerLike);
                 soundEngine.playCue("disconnect");
               }

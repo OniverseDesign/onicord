@@ -6,13 +6,14 @@ import PluginIsland from "../../plugins/PluginIsland";
 import ContextMenu, { type ContextMenuActionItem } from "../../ui/ContextMenu";
 import Tooltip from "../../ui/Tooltip";
 import MaterialIcon from "../../icons/MaterialIcon";
+import type { AppMember } from "../../../types/domain";
 import { useGamingSessionStore } from "../../../stores/useGamingSessionStore";
 import { copyTextToClipboard } from "../../../lib/clipboard";
 import { notificationManager } from "../../../lib/notificationManager";
 import { soundEngine } from "../../../lib/soundEngine";
 
 interface DisplayGameInfo {
-  name?: string;
+  name?: string | null;
   cover?: string | null;
   smallCover?: string | null;
   startTime?: number | null;
@@ -51,13 +52,13 @@ export interface RoomRightSidebarProps {
   sanitizedMembersList?: unknown[];
   voiceMembersDisplay?: RightSidebarVoiceMember[];
   voice?: unknown;
-  handleMemberContextMenu?: (e: MouseEvent<HTMLElement>, member: unknown) => void;
-  handleUserClick?: (e: MouseEvent<HTMLElement>, member: unknown) => void;
+  handleMemberContextMenu?: (e: MouseEvent<HTMLElement>, member: AppMember) => void;
+  handleUserClick?: (e: MouseEvent<HTMLElement>, member: AppMember) => void;
   profile?: Record<string, unknown> | null;
   server: RightSidebarServer;
   onOpenAppSettings?: (tab?: string, extra?: Record<string, unknown>) => void;
   getChannelUnreadCount?: (roomCode: string | undefined, channelId: string) => number;
-  handleMessageUser?: (member: unknown) => void;
+  handleMessageUser?: (target: string | AppMember | null | undefined) => void;
 }
 
 export default function RoomRightSidebar({

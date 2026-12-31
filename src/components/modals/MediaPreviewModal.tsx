@@ -10,6 +10,7 @@ import { useInternalClose } from "../../hooks/useAnimatedMount";
 import { applyServerProfileImageFromUrl } from "../../lib/profileUtils";
 import { notificationManager } from "../../lib/notificationManager";
 import { soundEngine } from "../../lib/soundEngine";
+import type { AppProfile } from "../../types/domain";
 
 interface MediaPreviewFileItem {
   localPath?: string;
@@ -57,7 +58,7 @@ export interface MediaPreviewModalProps {
   onNavigate?: ((index: number) => void) | null;
   server?: MediaPreviewServerLike | null;
   roomCode?: string | null;
-  profile?: unknown;
+  profile?: AppProfile | null;
   onProfileChange?: ((updated: unknown) => void) | null;
 }
 
@@ -119,7 +120,7 @@ export default function MediaPreviewModal({
         server,
         roomCode,
         field,
-        currentProfile: profile as never,
+        currentProfile: profile,
       });
       soundEngine.playCue("success");
       onProfileChange?.(saved);
@@ -128,7 +129,7 @@ export default function MediaPreviewModal({
           ? t("mediaPreview.serverAvatarUpdated", "Imagen de perfil del servidor actualizada")
           : t("mediaPreview.serverBannerUpdated", "Banner del servidor actualizado"),
         server?.name || serverScopeKey,
-        { type: "success" } as never
+        "success"
       );
     } catch (err) {
       const errMsg = err instanceof Error ? err.message : "";
@@ -138,7 +139,7 @@ export default function MediaPreviewModal({
       } else if (errMsg === "UNSUPPORTED_IMAGE") {
         msg = t("mediaPreview.unsupportedImage", "Formato de imagen no soportado.");
       }
-      notificationManager.showToast(msg, "", { type: "error" } as never);
+      notificationManager.showToast(msg, "", "error");
     } finally {
       setIsUpdatingProfile(false);
     }

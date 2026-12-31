@@ -12,8 +12,8 @@ import { cn } from "../../lib/cn";
 interface PeerSecurityMember {
   id?: string;
   userId?: string;
-  peerId?: string;
-  nickname?: string;
+  peerId?: string | null;
+  nickname?: string | null;
 }
 
 interface PeerVerificationResult {

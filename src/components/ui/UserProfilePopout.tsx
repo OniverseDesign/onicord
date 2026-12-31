@@ -28,8 +28,8 @@ interface ProfileActivity {
 
 export interface ProfilePopoutMember {
   id?: string;
-  nickname?: string;
-  globalNickname?: string;
+  nickname?: string | null;
+  globalNickname?: string | null;
   avatar?: string | null;
   banner?: string | null;
   profileColor?: string | null;
@@ -40,7 +40,7 @@ export interface ProfilePopoutMember {
   flame?: Record<string, unknown> | null;
   activity?: ProfileActivity | null;
   isSelf?: boolean;
-  verificationStatus?: string;
+  verificationStatus?: string | null;
   [key: string]: unknown;
 }
 

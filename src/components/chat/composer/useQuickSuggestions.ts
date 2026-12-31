@@ -91,7 +91,7 @@ interface SuggestionMessageLike {
 }
 
 interface SuggestionPeerLike {
-  nickname?: string;
+  nickname?: string | null;
 }
 
 interface SuggestionProfileLike {

@@ -23,12 +23,12 @@ interface MemberItem {
   id: string;
   nickname?: string;
   avatar?: string | null;
-  joinedAt?: number;
+  joinedAt?: number | null;
   [key: string]: unknown;
 }
 
 interface SavedMemberMeta {
-  nickname?: string;
+  nickname?: string | null;
   avatar?: string | null;
   [key: string]: unknown;
 }
@@ -36,7 +36,7 @@ interface SavedMemberMeta {
 interface ServerLike {
   id?: string;
   ownerId?: string;
-  savedMembers?: Record<string, SavedMemberMeta>;
+  savedMembers?: Record<string, SavedMemberMeta> | unknown[];
   [key: string]: unknown;
 }
 
@@ -55,7 +55,7 @@ interface ServerMembersTabProps {
   server: ServerLike;
   roles?: RoleItem[];
   todosLosMiembros?: MemberItem[];
-  userRoles?: Record<string, string[]>;
+  userRoles?: Record<string, string | string[]>;
   handleAssignRole: (userId: string, roleId: string) => void;
   handleRemoveUserRole: (userId: string, roleId: string) => void;
   profile?: ProfileLike | null;
@@ -171,7 +171,7 @@ export default function ServerMembersTab({
       try {
         const updated = await window.electronAPI.updateServerSettings(server.id, {
           bannedUsers: nextBanned,
-        } as never);
+        });
         if (updated) onUpdateServer?.(updated as unknown as ServerLike);
       } catch (err) {
         console.error("[ServerMembersTab] Error unbanning member:", err);
@@ -421,7 +421,10 @@ export default function ServerMembersTab({
 
           <div className="space-y-2 pt-1">
             {bannedUsers.map((bannedId) => {
-              const savedMember = server.savedMembers?.[bannedId] || bannedMetaCache[bannedId];
+              const savedMember =
+                (server.savedMembers && !Array.isArray(server.savedMembers)
+                  ? server.savedMembers[bannedId]
+                  : undefined) || bannedMetaCache[bannedId];
               const nickname = savedMember?.nickname || bannedId;
               const avatar = savedMember?.avatar;
 
@@ -498,14 +501,18 @@ export default function ServerMembersTab({
                 try {
                   const updated = await window.electronAPI.updateServerSettings(server.id, {
                     kickedUsers: nextKicked,
-                  } as never);
+                  });
                   if (updated) onUpdateServer?.(updated as unknown as ServerLike);
                 } catch (err) {
                   console.error("[ServerMembersTab] Error kicking member:", err);
                 }
               }
             } else if (type === "ban") {
-              const targetObj = todosLosMiembros.find((m) => m.id === userId) || server?.savedMembers?.[userId];
+              const targetObj =
+                todosLosMiembros.find((m) => m.id === userId) ||
+                (server?.savedMembers && !Array.isArray(server.savedMembers)
+                  ? server.savedMembers[userId]
+                  : undefined);
               setBannedMetaCache((prev) => ({
                 ...prev,
                 [userId]: {
@@ -519,7 +526,7 @@ export default function ServerMembersTab({
                 try {
                   const updated = await window.electronAPI.updateServerSettings(server.id, {
                     bannedUsers: nextBanned,
-                  } as never);
+                  });
                   if (updated) onUpdateServer?.(updated as unknown as ServerLike);
                 } catch (err) {
                   console.error("[ServerMembersTab] Error banning member:", err);

@@ -32,13 +32,13 @@ interface ServerLike {
   activeInvite?: InviteMeta | null;
   currentKeyEpoch?: number;
   lastKeyRotationAt?: number | string | null;
-  savedMembers?: Record<string, unknown>;
+  savedMembers?: Record<string, unknown> | unknown[];
   membersCount?: number;
   members?: unknown[];
   [key: string]: unknown;
 }
 
-interface ServerInviteTabProps {
+export interface ServerInviteTabProps {
   server: ServerLike;
   copyCode?: () => void;
   copied?: boolean;

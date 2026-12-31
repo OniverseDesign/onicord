@@ -35,9 +35,9 @@ import { useChatComposer } from "../composer/useChatComposer";
 import { useQuickSuggestions } from "../composer/useQuickSuggestions";
 import { buildInputContextMenuItems } from "../../../lib/inputContextMenu";
 import { replaceShortcodesInText } from "../../../lib/emojiData";
-import type { AppMember, AppProfile, AppServer } from "../../../types/domain";
+import type { AppMember, AppProfile, AppServer, ChatReplyRef } from "../../../types/domain";
 
-interface ThreadMessageLike {
+export interface ThreadMessageLike {
   id: string;
   authorId?: string;
   authorName?: string;
@@ -104,7 +104,7 @@ interface ThreadSidePanelProps {
   server?: AppServer | null;
   searchQuery?: string;
   onClose: () => void;
-  onSendThreadReply?: (parentId: string, text: string, replyTo?: unknown) => Promise<void> | void;
+  onSendThreadReply?: (parentId: string, text: string, replyTo?: ChatReplyRef | null) => Promise<void> | void;
   onToggleReaction?: (messageId: string, emoji: string) => void;
   isForum?: boolean;
   loading?: boolean;

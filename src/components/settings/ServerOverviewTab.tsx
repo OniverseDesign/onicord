@@ -6,7 +6,7 @@ import AvatarPicker from "../ui/AvatarPicker";
 import MaterialIcon from "../icons/MaterialIcon";
 import Select from "../ui/Select";
 import FlameBadge from "../ui/FlameBadge";
-import { evaluateServerFlame } from "../../lib/flameService";
+import { evaluateServerFlame, type FlameDataInput, type FlameRecord } from "../../lib/flameService";
 import { isDefaultWelcomeTemplate } from "../../lib/welcomeUtils";
 
 interface ChannelItem {
@@ -17,10 +17,10 @@ interface ChannelItem {
   [key: string]: unknown;
 }
 
-interface WelcomeSettings {
-  enabled?: boolean;
-  channelId?: string | null;
-  template?: string;
+export interface WelcomeSettings {
+  enabled: boolean;
+  channelId: string | null;
+  template: string;
 }
 
 interface AfkSettings {
@@ -29,8 +29,11 @@ interface AfkSettings {
 }
 
 interface ServerLike {
-  savedMembers?: Record<string, unknown>;
+  savedMembers?:
+    | Record<string, { flame?: FlameDataInput; [key: string]: unknown }>
+    | Array<{ flame?: FlameDataInput; [key: string]: unknown }>;
   afkSettings?: AfkSettings | null;
+  flame?: FlameRecord;
   [key: string]: unknown;
 }
 
@@ -83,7 +86,7 @@ export default function ServerOverviewTab({
   const rawMembers = server?.savedMembers
     ? Object.values(server.savedMembers)
     : [];
-  const serverFlame = evaluateServerFlame((server || {}) as never, rawMembers as never[]);
+  const serverFlame = evaluateServerFlame(server || {}, rawMembers);
   const realStreak = serverFlame?.serverStreak || 0;
 
   const handleBanner = (e: ChangeEvent<HTMLInputElement>) => {

@@ -53,17 +53,17 @@ interface MentionCandidate {
 }
 
 interface CopilotRoomContext {
-  channelId?: string;
-  channelName?: string;
-  profile?: { id?: string; [key: string]: unknown };
+  channelId?: string | null;
+  channelName?: string | null;
+  profile?: { id?: string; [key: string]: unknown } | null;
   getRecentMessages?: (limit?: number) => Array<{
-    id: string;
+    id?: string;
     isSystemMessage?: boolean;
     authorId?: string;
     [key: string]: unknown;
   }>;
   getMentionCandidates?: () => {
-    channels?: Array<{ id: string; name: string; type: string }>;
+    channels?: Array<{ id: string; name?: string; type: string }>;
     members?: Array<{ id: string; nickname: string; rolesText?: string }>;
   };
   [key: string]: unknown;

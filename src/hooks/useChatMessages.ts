@@ -19,6 +19,8 @@ export {
   matchParsedSearchQuery,
 };
 
+import type { ChatReplyRef } from "../types/domain";
+
 interface ChatMessageLike {
   id: string;
   roomCode?: string;
@@ -33,6 +35,7 @@ interface ChatMessageLike {
   isOptimistic?: boolean;
   isEphemeral?: boolean;
   expiresAt?: number;
+  replyTo?: ChatReplyRef | null;
   isComplement?: boolean;
   complementId?: string;
   complementName?: string;

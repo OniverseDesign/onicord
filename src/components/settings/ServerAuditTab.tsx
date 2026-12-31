@@ -19,7 +19,7 @@ interface AuditServerLike {
   id?: string;
   roomCode?: string;
   auditLog?: AuditLogEntry[];
-  savedMembers?: Record<string, { nickname?: string; avatar?: string | null }>;
+  savedMembers?: Record<string, { nickname?: string | null; avatar?: string | null }> | unknown[];
   [key: string]: unknown;
 }
 
@@ -247,7 +247,10 @@ export default function ServerAuditTab({ server, profile = null }: ServerAuditTa
               {auditLog.map((log) => {
                 const badge = getActionBadgeStyle(log.action);
                 const isSelf = Boolean(profile?.id && log.userId === profile.id);
-                const savedMember = log.userId ? server?.savedMembers?.[log.userId] : null;
+                const savedMember =
+                  log.userId && server?.savedMembers && !Array.isArray(server.savedMembers)
+                    ? server.savedMembers[log.userId]
+                    : null;
                 const displayName =
                   (isSelf ? effectiveSelfProfile?.nickname : null) ||
                   savedMember?.nickname ||

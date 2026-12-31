@@ -30,7 +30,7 @@ export interface ServerRefLike {
   id?: string;
   roomCode?: string;
   code?: string;
-  savedMembers?: Record<string, { nickname?: string; avatar?: string | null } | undefined>;
+  savedMembers?: Record<string, { nickname?: string | null; avatar?: string | null } | undefined>;
   [key: string]: unknown;
 }
 
@@ -45,7 +45,7 @@ export interface PeerLike {
 }
 
 export interface AuthorFallbackLike {
-  authorId?: string;
+  authorId?: string | null;
   authorNickname?: string;
   authorName?: string;
   authorAvatar?: string | null;
@@ -54,7 +54,7 @@ export interface AuthorFallbackLike {
   webhookName?: string;
   isWebhook?: boolean;
   isComplement?: boolean;
-  complementName?: string;
+  complementName?: string | null;
   addonName?: string;
   userId?: string;
   user?: { id?: string; nickname?: string; avatar?: string | null };
@@ -426,7 +426,7 @@ export async function applyServerProfileImageFromUrl({
   server?: ServerRefLike | null;
   roomCode?: string | null;
   field?: "avatar" | "banner";
-  currentProfile?: (UserProfile & ProfileLike) | null;
+  currentProfile?: ProfileLike | null;
 }): Promise<UserProfile> {
   if (field !== "avatar" && field !== "banner") {
     throw new Error("UNSUPPORTED_FIELD");

@@ -4,6 +4,8 @@ export interface FileAttachmentMeta {
   [key: string]: unknown;
 }
 
+import type { ChatReplyRef } from "../../types/domain";
+
 export interface ChatMessageLike {
   id?: string;
   text?: string;
@@ -13,7 +15,7 @@ export interface ChatMessageLike {
   authorName?: string;
   channelId?: string;
   timestamp?: number;
-  replyTo?: unknown;
+  replyTo?: ChatReplyRef | null;
   threadParentId?: string | null;
   title?: string | null;
   tags?: string[] | null;

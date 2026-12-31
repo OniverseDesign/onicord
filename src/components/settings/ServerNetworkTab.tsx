@@ -6,7 +6,7 @@ import Select from "../ui/Select";
 import { copyTextToClipboard } from "../../lib/clipboard";
 import { getWebDirectInviteUrl } from "../../lib/inviteUtils";
 
-interface IceServerEntry {
+export interface IceServerEntry {
   urls: string;
   username?: string;
   credential?: string;

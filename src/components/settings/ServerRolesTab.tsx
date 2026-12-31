@@ -23,15 +23,15 @@ const ROLE_COLOR_PRESETS = Object.values(APP_COLORS)
 
 export interface ServerRoleItem {
   id: string;
-  name: string;
+  name?: string;
   color?: string;
   permissions?: Record<string, boolean>;
   [key: string]: unknown;
 }
 
 export interface DefaultRoleSettings {
-  enabled?: boolean;
-  roleId?: string | null;
+  enabled: boolean;
+  roleId: string | null;
 }
 
 export interface ServerRolesTabProps {
@@ -45,9 +45,9 @@ export interface ServerRolesTabProps {
   handleUpdateRole: (id: string, field: string, value: unknown) => void;
   handleRemoveRole: (id: string) => void;
   todosLosMiembros?: unknown[];
-  userRoles?: Record<string, string[]>;
-  handleAssignRole?: (...args: unknown[]) => void;
-  handleRemoveUserRole?: (...args: unknown[]) => void;
+  userRoles?: Record<string, string | string[]>;
+  handleAssignRole?: (userId: string, roleId: string) => void;
+  handleRemoveUserRole?: (userId: string, roleId: string) => void;
   profile?: { id?: string; [key: string]: unknown } | null;
   ownerId?: string | null;
   hasAdmin?: boolean;

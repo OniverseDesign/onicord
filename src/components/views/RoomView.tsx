@@ -33,6 +33,8 @@ import { createAiCopilotRoomContext } from "../../lib/aiCopilotRoomBridge";
 import ForumTagsBar from "../chat/subcomponents/ForumTagsBar";
 import { notificationManager } from "../../lib/notificationManager";
 import type { FlameDataInput } from "../../lib/flameService";
+import type { ThreadMessageLike as PanelThreadMessage } from "../chat/subcomponents/ThreadSidePanel";
+import type { AppChatMessage, ChatReplyRef, ServerProfileOverride } from "../../types/domain";
 import {
   evaluateServerFlame,
   triggerServerFlameInteraction,
@@ -45,7 +47,7 @@ import {
 import { buildPeerLookup, getEffectiveProfile } from "../../lib/profileUtils";
 
 import { useRoomResizers } from "../../hooks/useRoomResizers";
-import ChannelsSidebar from "../navigation/ChannelsSidebar";
+import ChannelsSidebar, { type MusicStateLike } from "../navigation/ChannelsSidebar";
 const RoomStreamStage = lazy(() => import("../voice/RoomStreamStage"));
 const AddonStageHost = lazy(() => import("../voice/AddonStageHost"));
 const WatchPartyStage = lazy(() => import("../voice/WatchPartyStage"));
@@ -60,6 +62,7 @@ import { cn } from "../../lib/cn";
 import {
   WebcamStreamCompositor,
   acquireWebcamStream,
+  type PipPosition,
 } from "../../lib/voice/webcamCompositor";
 
 interface ChannelItem {
@@ -79,14 +82,14 @@ interface RoleItem {
 interface MemberItem {
   id?: string;
   userId?: string;
-  peerId?: string;
-  nickname?: string;
+  peerId?: string | null;
+  nickname?: string | null;
   globalNickname?: string | null;
   avatar?: string | null;
   banner?: string | null;
-  customLink?: string;
-  profileColor?: string;
-  customStatus?: string;
+  customLink?: string | null;
+  profileColor?: string | null;
+  customStatus?: string | null;
   status?: string;
   online?: boolean;
   isSelf?: boolean;
@@ -94,11 +97,11 @@ interface MemberItem {
   isStreaming?: boolean;
   channelId?: string | null;
   roomCode?: string | null;
-  joinedAt?: number;
-  flame?: unknown;
+  joinedAt?: number | null;
+  flame?: FlameDataInput | null;
   activity?: { name?: string | null; cover?: string | null; [key: string]: unknown } | null;
-  verificationStatus?: string;
-  serverProfiles?: Record<string, Record<string, unknown>>;
+  verificationStatus?: string | null;
+  serverProfiles?: Record<string, ServerProfileOverride | undefined>;
   [key: string]: unknown;
 }
 
@@ -112,7 +115,7 @@ interface ServerLike {
   roles?: RoleItem[];
   userRoles?: Record<string, string | string[]>;
   savedMembers?: Record<string, MemberItem>;
-  plugins?: unknown[];
+  plugins?: Array<string | { id?: string; [key: string]: unknown }>;
   [key: string]: unknown;
 }
 
@@ -168,14 +171,10 @@ interface AddonStageDef {
   [key: string]: unknown;
 }
 
-interface ThreadMessageLike {
-  id?: string;
-  channelId?: string;
-  [key: string]: unknown;
-}
+type ThreadMessageLike = AppChatMessage;
 
 interface PinnedDataState {
-  pinnedMessages: unknown[];
+  pinnedMessages: AppChatMessage[];
   unpin: ((id: string) => void) | null;
 }
 
@@ -219,7 +218,7 @@ export interface RoomViewProps {
   onRefreshServers?: () => unknown;
   onServerUpdated?: (updated: ServerLike) => void;
   onProfileChange?: (updated: unknown) => void;
-  musicState?: unknown;
+  musicState?: MusicStateLike | null;
   onOpenAppSettings?: (section?: string, context?: { serverId?: string | null }) => void;
   getChannelUnreadCount?: (roomCode: string | undefined, channelId: string) => number;
   markChannelAsRead?: (roomCode: string | undefined, channelId: string) => void;
@@ -243,7 +242,7 @@ export default function RoomView({
 }: RoomViewProps) {
   const { t } = useTranslation();
   const [peers, setPeers] = useState<MemberItem[]>([]);
-  const peersLookup = useMemo(() => buildPeerLookup(peers as never), [peers]);
+  const peersLookup = useMemo(() => buildPeerLookup(peers), [peers]);
   const [showSettings, setShowSettings] = useState(false);
   const [contextMenu, setContextMenu] = useState<RoomContextMenuState | null>(null);
   const [moderationConfirm, setModerationConfirm] = useState<ModerationConfirmState | null>(null);
@@ -357,8 +356,8 @@ export default function RoomView({
     Boolean(displayedSidePanel) &&
     (displayedSidePanel !== "thread" || Boolean(displayedThreadMsg));
 
-  const roomMessagesRef = useRef<unknown[]>([]);
-  const [threadMessages, setThreadMessages] = useState<unknown[]>([]);
+  const roomMessagesRef = useRef<AppChatMessage[]>([]);
+  const [threadMessages, setThreadMessages] = useState<AppChatMessage[]>([]);
   const toggleReactionRef = useRef<((messageId: string, emoji: string, targetChannelId?: string) => void) | null>(null);
   const centralContainerRef = useRef<HTMLDivElement>(null);
 
@@ -378,7 +377,7 @@ export default function RoomView({
     }
   }, [shouldRenderSidePanel]);
 
-  const [channelMessages, setChannelMessages] = useState<unknown[]>([]);
+  const [channelMessages, setChannelMessages] = useState<AppChatMessage[]>([]);
   const [selectedTagFilter, setSelectedTagFilter] = useState<string | null>(null);
   const isForumChannelRef = useRef(false);
 
@@ -387,7 +386,7 @@ export default function RoomView({
     setChannelMessages([]);
   }, [textChannelId]);
 
-  const handleMessagesUpdate = useCallback((msgs: unknown[]) => {
+  const handleMessagesUpdate = useCallback((msgs: AppChatMessage[]) => {
     roomMessagesRef.current = msgs;
     if (isForumChannelRef.current) {
       setChannelMessages(msgs);
@@ -533,7 +532,7 @@ export default function RoomView({
   }, [server.roomCode, textChannelId]);
 
   const handleSendThreadReply = useCallback(
-    async (parentMsgId: string, replyText: string, replyData: unknown = null) => {
+    async (parentMsgId: string, replyText: string, replyData: ChatReplyRef | null = null) => {
       if (
         !parentMsgId ||
         !replyText.trim() ||
@@ -591,7 +590,7 @@ export default function RoomView({
           textChannelId,
           threadPayload,
         );
-        triggerServerFlameInteraction(profile as never, server as never, onProfileChange);
+        triggerServerFlameInteraction(profile, server, onProfileChange);
       } catch (err) {
         console.error("Error sending thread reply:", err);
       }
@@ -719,9 +718,9 @@ export default function RoomView({
   });
   const [localStreamMode, setLocalStreamMode] = useState("screen");
   const [isLocalWebcamActive, setIsLocalWebcamActive] = useState(false);
-  const [webcamPosition, setWebcamPosition] = useState(() => {
+  const [webcamPosition, setWebcamPosition] = useState<PipPosition>(() => {
     return (
-      localStorage.getItem("onicord_stream_webcam_position") || "bottom-right"
+      (localStorage.getItem("onicord_stream_webcam_position") as PipPosition | null) || "bottom-right"
     );
   });
   const [webcamMirror, setWebcamMirror] = useState(() => {
@@ -851,7 +850,7 @@ export default function RoomView({
     startResizeThread,
   } = useRoomResizers({
     activeThreadMessage,
-    setActiveThreadMessage: setActiveThreadMessage as never,
+    setActiveThreadMessage,
   });
 
   const isCategoryNode = (c: ChannelItem) =>
@@ -918,7 +917,7 @@ export default function RoomView({
         "Voice Lounge",
       );
     }
-    return activeVoiceChannel.name || "";
+    return String(activeVoiceChannel.name || "");
   }, [activeVoiceChannel, globalVoice.currentVoiceChannelId, t]);
 
   const voice = globalVoice;
@@ -990,9 +989,9 @@ export default function RoomView({
       buildSanitizedMembersList({
         profile,
         localEffective,
-        peers: peers as never,
-        server: server as never,
-        activeGame: activeGame as never,
+        peers,
+        server,
+        activeGame,
         getHighestRoleForUser,
         youLabel: t("common.you"),
       }),
@@ -1299,9 +1298,10 @@ export default function RoomView({
           id: entryId,
           peerId: entryId,
           stream: streamObj,
-          authorName: m.isSelf
-            ? (localEffective?.nickname ?? profile?.nickname ?? t("common.you"))
-            : m.nickname,
+          authorName:
+            (m.isSelf
+              ? (localEffective?.nickname ?? profile?.nickname ?? t("common.you"))
+              : m.nickname) || undefined,
           avatar: m.avatar,
           isLocal: Boolean(m.isSelf),
         };
@@ -1346,7 +1346,7 @@ export default function RoomView({
   ]);
 
   const serverFlame = useMemo(() => {
-    return evaluateServerFlame(server || {}, sanitizedMembersList as never);
+    return evaluateServerFlame(server || {}, sanitizedMembersList);
   }, [server, sanitizedMembersList]);
 
   const voiceStartTimesRef = useRef<Record<string, number>>({});
@@ -1488,7 +1488,7 @@ export default function RoomView({
               (updatedPeer.online === false ? "offline" : "online");
             updated.push({
               ...updatedPeer,
-              id: updatedPeer.userId || updatedPeer.id || updatedPeer.peerId,
+              id: updatedPeer.userId || updatedPeer.id || updatedPeer.peerId || undefined,
               status: nextStatus,
               online:
                 nextStatus !== "invisible" &&
@@ -1497,7 +1497,7 @@ export default function RoomView({
             });
           }
 
-          const uniqueMap = new Map();
+          const uniqueMap = new Map<string, MemberItem>();
           updated.forEach((p) => {
             const uid = p.userId || p.id || p.peerId;
             if (!uid) return;
@@ -1523,7 +1523,7 @@ export default function RoomView({
         return;
       }
       setPeers((prev) => {
-        const uid = peer.userId || peer.id || peer.peerId;
+        const uid = peer.userId || peer.id || peer.peerId || undefined;
         const peerStatus =
           peer.status || (peer.online === false ? "offline" : "online");
         const peerOnline =
@@ -1903,7 +1903,8 @@ export default function RoomView({
   };
 
   const handleStartLocalStream = useCallback(
-    async (stream: MediaStream, streamOptions: Record<string, unknown> = {}, compositor: WebcamStreamCompositor | null = null) => {
+    async (stream: MediaStream | null, streamOptions: Record<string, unknown> = {}, compositor: WebcamStreamCompositor | null = null) => {
+      if (!stream) return;
       if (
         streamCompositorRef.current &&
         streamCompositorRef.current !== compositor
@@ -1962,7 +1963,7 @@ export default function RoomView({
 
       setLocalStreamMode(mode);
       setIsLocalWebcamActive(camActive);
-      setWebcamPosition(pos);
+      setWebcamPosition(pos as PipPosition);
       setWebcamMirror(mirror);
 
       await window.electronAPI?.setStreaming?.(true);
@@ -2013,7 +2014,7 @@ export default function RoomView({
         const baseScreen = rawScreenStreamRef.current || localStreamRef.current;
         const compositor = new WebcamStreamCompositor(baseScreen, camStream, {
           mode: "screen",
-          position: webcamPosition as never,
+          position: webcamPosition,
           mirror: webcamMirror,
           gameMode: Boolean(settings.gameMode),
         });
@@ -2052,9 +2053,10 @@ export default function RoomView({
   ]);
 
   const handleChangeWebcamPosition = useCallback((nextPos: string) => {
-    setWebcamPosition(nextPos);
-    localStorage.setItem("onicord_stream_webcam_position", nextPos);
-    streamCompositorRef.current?.setPosition(nextPos as never);
+    const pos = nextPos as PipPosition;
+    setWebcamPosition(pos);
+    localStorage.setItem("onicord_stream_webcam_position", pos);
+    streamCompositorRef.current?.setPosition(pos);
   }, []);
 
   const handleToggleWebcamMirror = useCallback(() => {
@@ -2237,12 +2239,12 @@ export default function RoomView({
         selectVoiceChannel={selectVoiceChannel}
         collapsedCategories={collapsedCategories}
         toggleCategory={toggleCategory}
-        voiceMembersDisplay={voiceMembersDisplay as never}
+        voiceMembersDisplay={voiceMembersDisplay}
         voiceStartTimesRef={voiceStartTimesRef}
         serverFlame={serverFlame}
         getChannelUnreadCount={getChannelUnreadCount}
         handleChannelContextMenu={handleChannelContextMenu}
-        handleMemberContextMenu={handleMemberContextMenu as never}
+        handleMemberContextMenu={handleMemberContextMenu}
         setShowSettings={setShowSettings}
         activeStreamUserIdRef={activeStreamUserIdRef}
         setActiveStreamUserId={setActiveStreamUserId}
@@ -2250,16 +2252,16 @@ export default function RoomView({
         setIsStreamFloating={setIsStreamFloating}
         setIsMultiStreamMode={setIsMultiStreamMode}
         onOpenMultiStream={handleOpenMultiStream}
-        voice={voice as never}
-        musicState={musicState as never}
+        voice={voice}
+        musicState={musicState}
         activeGame={activeGame}
-        globalVoice={globalVoice as never}
-        resolvedVoiceChannelName={resolvedVoiceChannelName as never}
+        globalVoice={globalVoice}
+        resolvedVoiceChannelName={resolvedVoiceChannelName}
         handleDisconnectVoice={handleDisconnectVoice}
         onOpenAppSettings={onOpenAppSettings}
         localStream={localStream}
         setLocalStream={setLocalStream}
-        onStartLocalStream={handleStartLocalStream as never}
+        onStartLocalStream={handleStartLocalStream}
         onProfileChange={onProfileChange}
         handleStopScreenShare={handleStopScreenShare}
       />
@@ -2273,7 +2275,7 @@ export default function RoomView({
         style={{ gap: "calc(var(--gap) + 3px)" }}
       >
         <RoomHeader
-          resolvedDmUser={resolvedDmUser as never}
+          resolvedDmUser={resolvedDmUser}
           activeTextChannel={activeTextChannel}
           inputValue={inputValue}
           setInputValue={setInputValue}
@@ -2281,7 +2283,7 @@ export default function RoomView({
           isSearchFocused={isSearchFocused}
           setIsSearchFocused={setIsSearchFocused}
           searchInputRef={searchInputRef}
-          onOpenPeerSecurity={setSecurityModalPeer as never}
+          onOpenPeerSecurity={setSecurityModalPeer}
           showAiCopilotButton={Boolean(aiConfig?.enabled)}
           isAiCopilotOpen={isCopilotActiveInRoom}
           onToggleAiCopilot={handleToggleAiCopilot}
@@ -2291,7 +2293,7 @@ export default function RoomView({
         {activeTextChannel?.type === "forum" && (
           <div className="w-full px-1">
             <ForumTagsBar
-              messages={channelMessages as never}
+              messages={channelMessages}
               activeTag={selectedTagFilter}
               onSelectTag={(tag) =>
                 setSelectedTagFilter((prev) => (prev === tag ? null : tag))
@@ -2318,7 +2320,7 @@ export default function RoomView({
                   : "flex"
               }`}
             >
-              <PluginBannerNotice serverPlugins={server?.plugins as never} />
+              <PluginBannerNotice serverPlugins={server?.plugins} />
               {activeTextChannel?.type === "whiteboard" && !resolvedDmUser ? (
                 <Suspense
                   fallback={
@@ -2338,8 +2340,8 @@ export default function RoomView({
                     )}
                     onFlameInteraction={() =>
                       triggerServerFlameInteraction(
-                        profile as never,
-                        server as never,
+                        profile,
+                        server,
                         onProfileChange,
                       )
                     }
@@ -2361,7 +2363,7 @@ export default function RoomView({
                         : activeTextChannel?.name || "General"
                   }
                   profile={profile}
-                  peers={sanitizedMembersList as never}
+                  peers={sanitizedMembersList}
                   server={server}
                   onProfileChange={onProfileChange}
                   searchQuery={searchQuery}
@@ -2390,7 +2392,7 @@ export default function RoomView({
               isStreamFullscreen={isStreamFullscreen}
               setIsStreamFloating={setIsStreamFloating}
               setIsStreamFullscreen={setIsStreamFullscreen}
-              voiceMembersDisplay={voiceMembersDisplay as never}
+              voiceMembersDisplay={voiceMembersDisplay}
               onStopScreenShare={handleStopScreenShare}
               localStreamMode={localStreamMode}
               isLocalWebcamActive={isLocalWebcamActive}
@@ -2620,8 +2622,8 @@ export default function RoomView({
               <Suspense fallback={null}>
                 {displayedSidePanel === "thread" && displayedThreadMsg && (
                   <ThreadSidePanel
-                    parentMessage={displayedThreadMsg as never}
-                    messages={threadMessages as never}
+                    parentMessage={displayedThreadMsg as PanelThreadMessage}
+                    messages={threadMessages as PanelThreadMessage[]}
                     currentUserId={profile?.id}
                     profile={profile}
                     peers={sanitizedMembersList}
@@ -2644,7 +2646,7 @@ export default function RoomView({
                 )}
                 {displayedSidePanel === "pinned" && (
                   <PinnedMessagesSidePanel
-                    pinnedMessages={pinnedData.pinnedMessages as never}
+                    pinnedMessages={pinnedData.pinnedMessages}
                     onUnpinMessage={(id) => pinnedData.unpin?.(id)}
                     onClose={() => {
                       soundEngine.playNav("close");
@@ -2659,19 +2661,19 @@ export default function RoomView({
                   <AiCopilotSidePanel
                     scopeKey={`${server.roomCode}:${textChannelId}`}
                     roomContext={createAiCopilotRoomContext({
-                      server: server as never,
+                      server,
                       textChannelId,
                       activeTextChannel,
-                      resolvedDmUser: resolvedDmUser as never,
+                      resolvedDmUser,
                       profile,
-                      sanitizedMembersList: sanitizedMembersList as never,
+                      sanitizedMembersList,
                       voiceMembersDisplay,
                       voice,
                       selectedVoiceChannelId,
                       onSelectVoiceChannel: selectVoiceChannel,
                       onSelectTextChannel: selectTextChannel,
                       onSendThreadReply: handleSendThreadReply,
-                      roomMessagesRef: roomMessagesRef as never,
+                      roomMessagesRef,
                       onSendChatMessage: (text) =>
                         window.electronAPI?.sendChatMessage?.(
                           server.roomCode || "",
@@ -2685,7 +2687,7 @@ export default function RoomView({
                           textChannelId,
                         ),
                       onProfileChange,
-                    }) as never}
+                    })}
                     onOpenSettings={() => onOpenAppSettings?.("aiCopilot")}
                   />
                 )}
@@ -2705,17 +2707,17 @@ export default function RoomView({
       <RoomRightSidebar
         rightWidth={rightWidth}
         hasActiveGame={hasActiveGame}
-        displayGame={displayGame as never}
+        displayGame={displayGame}
         sanitizedMembersList={sanitizedMembersList}
-        voiceMembersDisplay={voiceMembersDisplay as never}
+        voiceMembersDisplay={voiceMembersDisplay}
         voice={voice}
-        handleMemberContextMenu={handleMemberContextMenu as never}
-        handleUserClick={handleUserClick as never}
+        handleMemberContextMenu={handleMemberContextMenu}
+        handleUserClick={handleUserClick}
         profile={profile}
         server={server}
         onOpenAppSettings={onOpenAppSettings}
         getChannelUnreadCount={getChannelUnreadCount}
-        handleMessageUser={handleMessageUser as never}
+        handleMessageUser={handleMessageUser}
       />
 
       {/* Modales, Menús Contextuales y Popouts */}
@@ -2735,10 +2737,10 @@ export default function RoomView({
         onLeave={onLeave}
         onRefreshServers={onRefreshServers}
         onProfileChange={onProfileChange}
-        sanitizedMembersList={sanitizedMembersList as never}
+        sanitizedMembersList={sanitizedMembersList}
         contextMenu={contextMenu}
         setContextMenu={setContextMenu}
-        handleUserClick={handleUserClick as never}
+        handleUserClick={handleUserClick}
         handleMessageUser={handleMessageUser}
         markChannelAsRead={markChannelAsRead}
         moderationConfirm={moderationConfirm}
