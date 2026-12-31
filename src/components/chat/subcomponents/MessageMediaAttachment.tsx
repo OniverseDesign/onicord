@@ -5,6 +5,7 @@ import ConfirmDialogModal from "../../modals/ConfirmDialogModal";
 import { getMediaUrl, formatBytes } from "../../../lib/media";
 export { formatBytes };
 import { refreshCustomEmojis } from "../../../lib/emojiData";
+import type { AppChatMessage, AppProfile, AppServer, FileProgressMap } from "../../../types/domain";
 
 export interface AttachmentFileData {
   id: string;
@@ -40,11 +41,11 @@ export interface AttachmentPreviewPayload {
 
 export interface MessageMediaAttachmentProps {
   fileData?: AttachmentFileData | null;
-  msg: AttachmentMessage;
+  msg: AppChatMessage;
   isMyMessage?: boolean;
-  profile?: { general?: { blurNsfwContent?: boolean }; [key: string]: unknown } | null;
-  server?: { allowExecutableFiles?: boolean; [key: string]: unknown } | null;
-  fileProgress?: Record<string, AttachmentProgressEntry>;
+  profile?: AppProfile | null;
+  server?: AppServer | null;
+  fileProgress?: FileProgressMap;
   onDownloadFile?: (fileId: string, name?: string, size?: number) => void;
   onCancelDownload?: (fileId: string) => void;
   onOpenPreview?: (payload: AttachmentPreviewPayload) => void;

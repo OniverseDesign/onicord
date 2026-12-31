@@ -1577,7 +1577,7 @@ export default function ChatPanel({
   );
 
   const handleJumpToMessage = useCallback(
-    (targetChannelId: string | null | undefined, targetMsgId: string) => {
+    (targetChannelId: string | null | undefined, targetMsgId?: string | null) => {
       if (!targetMsgId) return;
 
       const performScroll = () => {
@@ -1724,17 +1724,17 @@ export default function ChatPanel({
         isScrollingUpLoading={isScrollingUpLoading}
         showScrollBottom={showScrollBottom}
         onScrollToBottom={isForum ? scrollToTop : scrollToBottom}
-        onDownloadFile={handleDownloadFile as never}
-        onCancelDownload={handleCancelDownload as never}
-        onOpenDeleteModal={handleOpenDeleteModal as never}
-        onContextMenu={handleMessageContextMenu as never}
-        onShowAlert={handleShowAlert as never}
-        onOpenPreview={handleOpenPreview as never}
-        onToggleReaction={handleToggleReaction as never}
+        onDownloadFile={handleDownloadFile}
+        onCancelDownload={handleCancelDownload}
+        onOpenDeleteModal={handleOpenDeleteModal}
+        onContextMenu={handleMessageContextMenu}
+        onShowAlert={handleShowAlert}
+        onOpenPreview={handleOpenPreview}
+        onToggleReaction={handleToggleReaction}
         onForwardClick={(msgToForward) => setForwardModalMsg(msgToForward as ChatMessageLike)}
         onOpenThread={(msgForThread) => onOpenThread?.(msgForThread as ChatMessageLike)}
-        onJumpToMessage={handleJumpToMessage as never}
-        onPluginAction={handlePluginAction as never}
+        onJumpToMessage={handleJumpToMessage}
+        onPluginAction={handlePluginAction}
         onReplyClick={(target) => {
           soundEngine.playCue("press");
           setReplyTarget(target as ChatMessageLike);
@@ -1806,11 +1806,11 @@ export default function ChatPanel({
           replyTarget,
           setReplyTarget,
           typingUsers: typingUsers as never,
-          visibleSuggestions: visibleSuggestions as never,
+          visibleSuggestions,
           selection,
           isInputFocused,
           setIsInputFocused,
-          applyFormatting: applyFormatting as never,
+          applyFormatting,
           detectedLinkUrl,
           isLinkPreviewDismissed,
           onDismissLinkPreview: (url) => setDismissedLinkUrl(url),
@@ -1820,8 +1820,8 @@ export default function ChatPanel({
           setShowCommandsPopup,
           showMentionsPopup,
           setShowMentionsPopup,
-          emojiQuery: emojiQuery as never,
-          setEmojiQuery: setEmojiQuery as never,
+          emojiQuery,
+          setEmojiQuery,
           emojisTargetRect,
           setEmojisTargetRect,
           stickersTargetRect,
@@ -1831,14 +1831,14 @@ export default function ChatPanel({
         refs={{ tyrannyInputRef, fileInputRef, emojiButtonRef, stickerButtonRef }}
         handlers={{
           handleSend,
-          handleInputChange: handleInputChange as never,
+          handleInputChange,
           handleKeyDown,
           handlePaste,
           handleInputSelection,
-          handleFileInputChange: handleFileInputChange as never,
+          handleFileInputChange,
           handleAttachFileClick,
           handleSelectEmoji,
-          onSelectSticker: ((stk: { id?: string; name?: string; ext?: string }) => {
+          onSelectSticker: (stk: { id?: string; name?: string; ext?: string }) => {
             if (window.electronAPI?.sendChatMessage) {
               const payloadSticker = JSON.stringify({
                 type: "sticker",
@@ -1859,8 +1859,8 @@ export default function ChatPanel({
               triggerServerFlameInteraction(profile, server, onProfileChange);
             }
             setStickersTargetRect(null);
-          }) as never,
-          onSharePackDirect: (async (packInfo: { fileId?: string; name?: string; size?: number }) => {
+          },
+          onSharePackDirect: async (packInfo: { fileId?: string; name?: string; size?: number }) => {
             const basePack = `[FILE_ATTACHMENT]:${JSON.stringify({
               id: packInfo.fileId,
               name: packInfo.name,
@@ -1884,8 +1884,8 @@ export default function ChatPanel({
               triggerServerFlameInteraction(profile, server, onProfileChange);
             }
             setStickersTargetRect(null);
-          }) as never,
-          setContextMenu: setContextMenu as never,
+          },
+          setContextMenu,
         }}
       />
 

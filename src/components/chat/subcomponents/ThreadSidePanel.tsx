@@ -35,6 +35,7 @@ import { useChatComposer } from "../composer/useChatComposer";
 import { useQuickSuggestions } from "../composer/useQuickSuggestions";
 import { buildInputContextMenuItems } from "../../../lib/inputContextMenu";
 import { replaceShortcodesInText } from "../../../lib/emojiData";
+import type { AppMember, AppProfile, AppServer } from "../../../types/domain";
 
 interface ThreadMessageLike {
   id: string;
@@ -98,9 +99,9 @@ interface ThreadSidePanelProps {
   parentMessage: ThreadMessageLike | null | undefined;
   messages?: ThreadMessageLike[];
   currentUserId?: string;
-  profile?: { id?: string; [key: string]: unknown } | null;
-  peers?: unknown[];
-  server?: ThreadServerLike | null;
+  profile?: AppProfile | null;
+  peers?: AppMember[];
+  server?: AppServer | null;
   searchQuery?: string;
   onClose: () => void;
   onSendThreadReply?: (parentId: string, text: string, replyTo?: unknown) => Promise<void> | void;
@@ -895,11 +896,11 @@ export default function ThreadSidePanel({
                       server={server}
                       nameColor={getNameColor(activeRootMessage.authorId)}
                       disableThreadAction={true}
-                      onContextMenu={handleMessageContextMenu as never}
+                      onContextMenu={handleMessageContextMenu}
                       onToggleReaction={handleToggleReaction}
                       onJumpToMessage={handleJumpToMessage}
-                      onOpenPreview={handleOpenPreview as never}
-                      onReplyClick={handleReplyClick as never}
+                      onOpenPreview={handleOpenPreview}
+                      onReplyClick={handleReplyClick}
                     />
                   </>
                 )}
@@ -929,11 +930,11 @@ export default function ThreadSidePanel({
                   server={server}
                   nameColor={getNameColor(replyMsg.authorId)}
                   disableThreadAction={true}
-                  onContextMenu={handleMessageContextMenu as never}
+                  onContextMenu={handleMessageContextMenu}
                   onToggleReaction={handleToggleReaction}
                   onJumpToMessage={handleJumpToMessage}
-                  onOpenPreview={handleOpenPreview as never}
-                  onReplyClick={handleReplyClick as never}
+                  onOpenPreview={handleOpenPreview}
+                  onReplyClick={handleReplyClick}
                 />
               ))}
 
@@ -962,21 +963,21 @@ export default function ThreadSidePanel({
           previewUrl: null,
           setPreviewUrl: () => {},
           replyTarget,
-          setReplyTarget: setReplyTarget as never,
+          setReplyTarget,
           typingUsers: {},
-          visibleSuggestions: visibleSuggestions as never,
+          visibleSuggestions,
           selection,
           isInputFocused,
           setIsInputFocused,
-          applyFormatting: applyFormatting as never,
+          applyFormatting,
         }}
         popovers={{
           showCommandsPopup,
           setShowCommandsPopup,
           showMentionsPopup,
           setShowMentionsPopup,
-          emojiQuery: emojiQuery as never,
-          setEmojiQuery: setEmojiQuery as never,
+          emojiQuery,
+          setEmojiQuery,
           emojisTargetRect,
           setEmojisTargetRect,
           stickersTargetRect,
@@ -990,16 +991,16 @@ export default function ThreadSidePanel({
           stickerButtonRef: stickersBtnRef,
         }}
         handlers={{
-          handleSend: handleSend as never,
-          handleInputChange: handleInputChange as never,
+          handleSend,
+          handleInputChange,
           handleKeyDown,
           handlePaste,
           handleInputSelection,
-          handleFileInputChange: handleFileChange as never,
+          handleFileInputChange: handleFileChange,
           handleAttachFileClick: () => fileInputRef.current?.click(),
           handleSelectEmoji,
-          onSelectSticker: handleSendSticker as never,
-          setContextMenu: setContextMenu as never,
+          onSelectSticker: handleSendSticker,
+          setContextMenu,
         }}
       />
 

@@ -5,9 +5,9 @@ export interface ServerProfileOverride {
   nickname?: string | null;
   avatar?: string | null;
   banner?: string | null;
-  customLink?: string;
-  profileColor?: string;
-  customStatus?: string;
+  customLink?: string | null;
+  profileColor?: string | null;
+  customStatus?: string | null;
   updatedAt?: number;
   [key: string]: unknown;
 }
@@ -17,9 +17,9 @@ export interface ProfileLike {
   nickname?: string;
   avatar?: string | null;
   banner?: string | null;
-  customLink?: string;
-  profileColor?: string;
-  customStatus?: string;
+  customLink?: string | null;
+  profileColor?: string | null;
+  customStatus?: string | null;
   serverProfiles?: Record<string, ServerProfileOverride | undefined>;
   isServerProfile?: boolean;
   serverProfileRoomCode?: string;
@@ -37,8 +37,8 @@ export interface ServerRefLike {
 export interface PeerLike {
   id?: string;
   userId?: string;
-  peerId?: string;
-  nickname?: string;
+  peerId?: string | null;
+  nickname?: string | null;
   avatar?: string | null;
   serverProfiles?: Record<string, ServerProfileOverride | undefined>;
   [key: string]: unknown;

@@ -30,7 +30,7 @@ export interface WebhookEmbed {
 }
 
 export interface MessageWebhookEmbedProps {
-  embeds?: WebhookEmbed[];
+  embeds?: Array<WebhookEmbed | unknown>;
 }
 
 function formatEmbedColor(color: string | number | null | undefined): string | null {
@@ -193,9 +193,10 @@ const MessageWebhookEmbed = memo(function MessageWebhookEmbed({
 
   return (
     <div className="flex flex-col gap-1.5 w-full">
-      {embeds.map((embed, idx) => (
-        <SingleWebhookEmbed key={embed.id || idx} embed={embed} />
-      ))}
+      {embeds.map((embed, idx) => {
+        const typedEmbed = embed as WebhookEmbed;
+        return <SingleWebhookEmbed key={typedEmbed.id || idx} embed={typedEmbed} />;
+      })}
     </div>
   );
 });

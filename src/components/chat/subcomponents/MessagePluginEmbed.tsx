@@ -1,6 +1,7 @@
 import React, { useMemo } from "react";
 import { resolveAuthorDisplay } from "../../../lib/profileUtils";
 import ActivityInviteCard, { type ActivityInviteData } from "./ActivityInviteCard";
+import type { AppProfile, AppServer } from "../../../types/domain";
 
 interface PollVoter {
   id?: string;
@@ -26,23 +27,12 @@ interface PluginEmbedPayload {
   data?: ActivityInviteData & PollData;
 }
 
-interface ProfileLike {
-  id?: string;
-  [key: string]: unknown;
-}
-
-interface ServerLike {
-  id?: string;
-  roomCode?: string;
-  [key: string]: unknown;
-}
-
 export interface MessagePluginEmbedProps {
   rawText?: string | null;
   msgId?: string;
-  profile?: ProfileLike | null;
+  profile?: AppProfile | null;
   peers?: unknown;
-  server?: ServerLike | null;
+  server?: AppServer | null;
   onPluginAction?: (
     msgId: string | undefined,
     pluginId: string | undefined,

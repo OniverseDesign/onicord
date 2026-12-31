@@ -2,19 +2,15 @@ import { useTranslation } from "react-i18next";
 import MaterialIcon from "../../icons/MaterialIcon";
 import ChatMessageItem from "../ChatMessageItem";
 import Tooltip from "../../ui/Tooltip";
-
-interface PinnedMessageLike {
-  id: string;
-  [key: string]: unknown;
-}
+import type { AppChatMessage, AppMember, AppProfile, AppServer } from "../../../types/domain";
 
 interface PinnedMessagesSidePanelProps {
-  pinnedMessages?: PinnedMessageLike[];
+  pinnedMessages?: AppChatMessage[];
   onUnpinMessage?: (msgId: string) => void;
   onClose: () => void;
-  profile?: unknown;
-  peers?: unknown;
-  server?: unknown;
+  profile?: AppProfile | null;
+  peers?: AppMember[];
+  server?: AppServer | null;
 }
 
 export default function PinnedMessagesSidePanel({
@@ -78,12 +74,12 @@ export default function PinnedMessagesSidePanel({
             >
               <div className="flex-1 min-w-0 pointer-events-none">
                 <ChatMessageItem
-                  msg={msg as never}
+                  msg={msg}
                   isReplyPreview={true}
                   disableThreadAction={true}
-                  profile={profile as never}
-                  peers={peers as never}
-                  server={server as never}
+                  profile={profile}
+                  peers={peers}
+                  server={server}
                 />
               </div>
               <Tooltip content={t("chat.unpin", "Desfijar")} side="bottom">
@@ -91,7 +87,7 @@ export default function PinnedMessagesSidePanel({
                   type="button"
                   onClick={(e) => {
                     e.stopPropagation();
-                    onUnpinMessage?.(msg.id);
+                    if (msg.id) onUnpinMessage?.(msg.id);
                   }}
                   className="w-8 h-8 flex items-center justify-center rounded-onicord-button text-onicord-danger hover:bg-onicord-danger hover:text-onicord-text opacity-70 hover:opacity-100 transition-all cursor-pointer shrink-0 mt-1"
                   aria-label={t("chat.unpin", "Desfijar")}

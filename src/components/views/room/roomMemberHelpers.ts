@@ -1,3 +1,5 @@
+import type { FlameDataInput } from "../../../lib/flameService";
+
 export interface MemberRole {
   id: string | number;
   [key: string]: unknown;
@@ -17,7 +19,7 @@ export interface MemberRecord {
   status?: string;
   online?: boolean;
   isSelf?: boolean;
-  flame?: unknown;
+  flame?: FlameDataInput | null;
   activity?: { name?: string; [key: string]: unknown } | null;
   showRichPresence?: boolean;
   role?: MemberRole | null;

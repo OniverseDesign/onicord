@@ -20,6 +20,7 @@ import {
 import { getReadableSuggestionText } from "../composer/useQuickSuggestions";
 import { formatBytes } from "../../../lib/media";
 import ComposerLinkPreview from "./ComposerLinkPreview";
+import type { AppChatMessage, AppMember, AppProfile, AppServer } from "../../../types/domain";
 
 interface PopoverKeyHandle {
   handleKeyDown?: (e: ReactKeyboardEvent<HTMLElement>) => boolean;
@@ -75,14 +76,17 @@ interface ChatInputComposerProps {
   onTogglePendingFileSpoiler?: ((idx: number) => void) | null;
   previewUrl?: string | null;
   setPreviewUrl?: (url: string | null) => void;
-  replyTarget?: ReplyTargetLike | null;
-  setReplyTarget?: (target: ReplyTargetLike | null) => void;
+  replyTarget?: AppChatMessage | null;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  setReplyTarget?: (target: any) => void;
   typingUsers?: Record<string, TypingUserEntry>;
-  visibleSuggestions?: SuggestionItem[];
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  visibleSuggestions?: any[];
   selection?: unknown;
   isInputFocused?: boolean;
   setIsInputFocused?: (focused: boolean) => void;
-  applyFormatting?: (...args: unknown[]) => void;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  applyFormatting?: (...args: any[]) => void;
   detectedLinkUrl?: string | null;
   isLinkPreviewDismissed?: boolean;
   onDismissLinkPreview?: ((url: string) => void) | null;
@@ -93,8 +97,10 @@ interface ChatInputPopoversProps {
   setShowCommandsPopup?: (show: boolean) => void;
   showMentionsPopup?: boolean;
   setShowMentionsPopup?: (show: boolean) => void;
-  emojiQuery?: string | null;
-  setEmojiQuery?: (q: string | null) => void;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  emojiQuery?: any;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  setEmojiQuery?: (q: any) => void;
   emojisTargetRect?: DOMRect | null;
   setEmojisTargetRect?: (rect: DOMRect | null) => void;
   stickersTargetRect?: DOMRect | null;
@@ -102,9 +108,9 @@ interface ChatInputPopoversProps {
 }
 
 interface ChatInputContextProps {
-  profile?: unknown;
-  peers?: unknown;
-  server?: { plugins?: unknown[]; roles?: unknown[]; [key: string]: unknown } | null;
+  profile?: AppProfile | null;
+  peers?: AppMember[];
+  server?: AppServer | null;
 }
 
 interface ChatInputRefsProps {
@@ -115,17 +121,24 @@ interface ChatInputRefsProps {
 }
 
 interface ChatInputHandlersProps {
-  handleSend?: (e: FormEvent<HTMLFormElement>) => void;
-  handleInputChange?: (...args: unknown[]) => void;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  handleSend?: (e: any) => void;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  handleInputChange?: (...args: any[]) => void;
   handleKeyDown?: (e: ReactKeyboardEvent<HTMLElement>) => void;
   handlePaste?: (e: ClipboardEvent<HTMLDivElement>) => void;
-  handleInputSelection?: (...args: unknown[]) => void;
-  handleFileInputChange?: (...args: unknown[]) => void;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  handleInputSelection?: (...args: any[]) => void;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  handleFileInputChange?: (...args: any[]) => void;
   handleAttachFileClick?: () => void;
   handleSelectEmoji?: (emoji: string) => void;
-  onSelectSticker?: (...args: unknown[]) => void;
-  onSharePackDirect?: (...args: unknown[]) => void;
-  setContextMenu?: (menu: Record<string, unknown> | null) => void;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  onSelectSticker?: (...args: any[]) => void;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  onSharePackDirect?: (...args: any[]) => void;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  setContextMenu?: (menu: any) => void;
 }
 
 interface ChatInputAreaProps {
@@ -422,7 +435,7 @@ export default function ChatInputArea({
 
       <FloatingFormattingBar
         selection={selection as never}
-        applyFormatting={applyFormatting as never}
+        applyFormatting={applyFormatting || (() => {})}
         t={tCompat}
       />
 
@@ -438,10 +451,10 @@ export default function ChatInputArea({
         {displayReplyTarget && (() => {
           const usuarioCitado = resolveAuthorDisplay(
             displayReplyTarget.authorId,
-            profile as never,
+            profile,
             peers as never,
-            displayReplyTarget as never,
-            server as never,
+            displayReplyTarget,
+            server,
           );
           return (
             <div className="onicord-reply-bar !mx-0 !mb-0">
