@@ -1,4 +1,19 @@
-import { useState, useEffect, useRef, useCallback, useMemo, lazy, Suspense } from "react";
+import {
+  useState,
+  useEffect,
+  useRef,
+  useCallback,
+  useMemo,
+  lazy,
+  Suspense,
+  type ChangeEvent,
+  type ClipboardEvent,
+  type ComponentProps,
+  type DragEvent as ReactDragEvent,
+  type FormEvent,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type MouseEvent as ReactMouseEvent,
+} from "react";
 import { useTranslation } from "react-i18next";
 const DeleteMessageModal = lazy(() => import("../modals/DeleteMessageModal"));
 import MaterialIcon from "../icons/MaterialIcon";
@@ -42,12 +57,184 @@ import {
 } from "../../lib/unreadDividerUtils";
 import { formatBytes } from "../../lib/media";
 
+type ContextMenuEntry = ComponentProps<typeof ContextMenu>["items"][number];
+
+interface ChannelLike {
+  id: string;
+  type?: string;
+  name?: string;
+  nsfw?: boolean;
+  [key: string]: unknown;
+}
+
+interface AutomodSettingsLike {
+  enabled?: boolean;
+  [key: string]: unknown;
+}
+
+interface ServerLike {
+  id?: string;
+  code?: string;
+  roomCode?: string;
+  roomSecret?: string;
+  name?: string;
+  channels?: ChannelLike[];
+  userRoles?: Record<string, string | string[]>;
+  automodSettings?: AutomodSettingsLike | null;
+  allowExecutableFiles?: boolean;
+  enforceV2Encryption?: boolean;
+  [key: string]: unknown;
+}
+
+interface ProfileLike {
+  id?: string;
+  nickname?: string;
+  name?: string;
+  avatar?: string | null;
+  [key: string]: unknown;
+}
+
+interface PeerLike {
+  id?: string;
+  userId?: string;
+  peerId?: string;
+  nickname?: string;
+  online?: boolean;
+  protocolVersion?: number;
+  [key: string]: unknown;
+}
+
+interface ChatMessageUser {
+  nickname?: string;
+  avatar?: string | null;
+}
+
+interface ChatMessageLike {
+  id?: string;
+  clientTempId?: string;
+  authorId?: string;
+  userId?: string;
+  senderId?: string;
+  senderName?: string;
+  sender?: string;
+  authorNickname?: string;
+  authorAvatar?: string | null;
+  avatar?: string | null;
+  complementName?: string;
+  isComplement?: boolean;
+  text?: string;
+  rawText?: string;
+  content?: string;
+  title?: string;
+  tags?: string[];
+  timestamp?: number;
+  system?: boolean;
+  edited?: boolean;
+  threadParentId?: string | null;
+  reactions?: Record<string, string[]>;
+  user?: ChatMessageUser;
+  [key: string]: unknown;
+}
+
+interface PendingFileEntry {
+  id?: string;
+  name?: string;
+  size?: number;
+  type?: string;
+  path?: string | null;
+  thumbnail?: string | null;
+  fileObj?: File;
+  previewUrl?: string | null;
+  isNsfw?: boolean;
+  isSpoiler?: boolean;
+  [key: string]: unknown;
+}
+
+interface UnreadAnchorState {
+  lastReadTimestamp: number;
+  lastReadMessageId: string | null;
+  unreadCount: number;
+}
+
+interface PreviewFileItem {
+  localPath?: string;
+  name?: string;
+  size?: number;
+  type?: string;
+  initialTime?: number;
+  [key: string]: unknown;
+}
+
+interface PreviewMediaState {
+  isOpen: boolean;
+  localPath?: string | null;
+  fileName?: string | null;
+  fileSize?: number | null;
+  isImage?: boolean;
+  isVideo?: boolean;
+  initialTime?: number;
+  filesList?: PreviewFileItem[];
+  currentIndex?: number;
+}
+
+interface AlertModalState {
+  isOpen: boolean;
+  title: string;
+  msg: string;
+}
+
+interface ExecSecurityModalState {
+  isOpen: boolean;
+  mode: "blocked" | "confirm";
+  file: File | null;
+  onConfirm: (() => void) | null;
+}
+
+interface MessageDeleteState {
+  msg: ChatMessageLike;
+  nickname?: string;
+  avatar?: string | null;
+}
+
+interface ChatContextMenuState {
+  type: "message" | "input" | "quick-suggestion" | string;
+  x: number;
+  y: number;
+  title?: string;
+  data?: unknown;
+}
+
+interface DmSecurityState {
+  status?: string;
+  supportsDmE2ee?: boolean;
+  [key: string]: unknown;
+}
+
+interface ChatPanelProps {
+  roomCode: string;
+  channelId: string;
+  channelName?: string;
+  profile?: ProfileLike | null;
+  peers?: PeerLike[];
+  server?: ServerLike | null;
+  onProfileChange?: (updated: unknown) => void;
+  searchQuery?: string;
+  tagFilter?: string | null;
+  onSelectTag?: (tag: string | null) => void;
+  onOpenThread?: (msg: ChatMessageLike) => void;
+  onMessagesUpdate?: (messages: ChatMessageLike[]) => void;
+  onPinnedChange?: (payload: { pinnedMessages: ChatMessageLike[]; unpin: (msgId: string) => void }) => void;
+  onSelectChannel?: (channelId: string) => void;
+  onToggleReactionReady?: (fn: (messageId: string, emoji: string, targetChannelId?: string) => void) => void;
+  isForum?: boolean;
+}
+
 export default function ChatPanel({
   roomCode,
   channelId,
   channelName,
   profile,
-  peers,
+  peers = [],
   server,
   onProfileChange,
   searchQuery = "",
@@ -59,8 +246,13 @@ export default function ChatPanel({
   onSelectChannel,
   onToggleReactionReady,
   isForum: isForumProp,
-}) {
+}: ChatPanelProps) {
   const { t } = useTranslation();
+  const tCompat = useCallback(
+    (key: string, defaultValue?: string): string =>
+      defaultValue !== undefined ? t(key, { defaultValue }) : t(key),
+    [t],
+  );
   const { inVoice } = useVoiceChannelInfo();
   const {
     input,
@@ -95,11 +287,11 @@ export default function ChatPanel({
   const isForum = isForumProp !== undefined ? isForumProp : currentChannel?.type === "forum";
 
   const [visibleCount, setVisibleCount] = useState(40);
-  const [unreadAnchor, setUnreadAnchor] = useState(null);
-  const chatContainerRef = useRef(null);
-  const bottomRef = useRef(null);
+  const [unreadAnchor, setUnreadAnchor] = useState<UnreadAnchorState | null>(null);
+  const chatContainerRef = useRef<HTMLDivElement>(null);
+  const bottomRef = useRef<HTMLDivElement>(null);
   const messagesCountRef = useRef(0);
-  const virtualizerRef = useRef(null);
+  const virtualizerRef = useRef<null>(null);
   const prevStreamLengthRef = useRef(0);
 
   useEffect(() => {
@@ -245,7 +437,7 @@ export default function ChatPanel({
 
   // Update persisted watermark when scrolling to bottom or pressing Escape to clear divider
   useEffect(() => {
-    const handleKeyDown = (e) => {
+    const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape" && unreadAnchor && roomCode && channelId) {
         const latestMsg = mainStreamMessages[mainStreamMessages.length - 1];
         if (latestMsg) {
@@ -269,7 +461,7 @@ export default function ChatPanel({
     });
   }, [isForum, unreadAnchor, visibleMainStreamMessages, profile?.id]);
 
-  const [previewMedia, setPreviewMedia] = useState({
+  const [previewMedia, setPreviewMedia] = useState<PreviewMediaState>({
     isOpen: false,
     localPath: null,
     fileName: "",
@@ -278,21 +470,21 @@ export default function ChatPanel({
     isVideo: false,
   });
 
-  const handleOpenPreview = useCallback((data) => {
+  const handleOpenPreview = useCallback((data: Partial<PreviewMediaState>) => {
     setPreviewMedia({ isOpen: true, ...data });
   }, []);
 
-  const handleShowAlert = useCallback((title, msg) => {
+  const handleShowAlert = useCallback((title: string, msg: string) => {
     setAlertModal({ isOpen: true, title, msg });
   }, []);
 
-  const [alertModal, setAlertModal] = useState({
+  const [alertModal, setAlertModal] = useState<AlertModalState>({
     isOpen: false,
     title: "",
     msg: "",
   });
 
-  const [execSecurityModal, setExecSecurityModal] = useState({
+  const [execSecurityModal, setExecSecurityModal] = useState<ExecSecurityModalState>({
     isOpen: false,
     mode: "blocked",
     file: null,
@@ -317,7 +509,7 @@ export default function ChatPanel({
   const [sending, setSending] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
   const [isEphemeralMode, setIsEphemeralMode] = useState(false);
-  const [dismissedLinkUrl, setDismissedLinkUrl] = useState(null);
+  const [dismissedLinkUrl, setDismissedLinkUrl] = useState<string | null>(null);
   const detectedLinkUrl = useMemo(() => extractFirstPreviewableUrl(input), [input]);
   const isLinkPreviewDismissed = Boolean(detectedLinkUrl && dismissedLinkUrl === detectedLinkUrl);
 
@@ -326,10 +518,10 @@ export default function ChatPanel({
       setDismissedLinkUrl(null);
     }
   }, [detectedLinkUrl, dismissedLinkUrl]);
-  const [pendingFiles, setPendingFiles] = useState([]);
+  const [pendingFiles, setPendingFiles] = useState<PendingFileEntry[]>([]);
   const pendingFile = pendingFiles[0] || null;
   const previewUrl = pendingFiles[0]?.previewUrl || null;
-  const setPendingFile = useCallback((file) => {
+  const setPendingFile = useCallback((file: PendingFileEntry | null) => {
     if (!file) {
       setPendingFiles((prev) => {
         prev.forEach((pf) => {
@@ -343,7 +535,7 @@ export default function ChatPanel({
   }, []);
   const setPreviewUrl = useCallback(() => {}, []);
 
-  const removePendingFile = useCallback((indexToRemove) => {
+  const removePendingFile = useCallback((indexToRemove: number) => {
     setPendingFiles((prev) => {
       const target = prev[indexToRemove];
       if (target?.previewUrl) {
@@ -362,7 +554,7 @@ export default function ChatPanel({
     });
   }, []);
 
-  const togglePendingFileNsfw = useCallback((index) => {
+  const togglePendingFileNsfw = useCallback((index: number) => {
     if (!currentChannel?.nsfw) {
       setAlertModal({
         isOpen: true,
@@ -379,22 +571,22 @@ export default function ChatPanel({
     );
   }, [currentChannel?.nsfw, t]);
 
-  const togglePendingFileSpoiler = useCallback((index) => {
+  const togglePendingFileSpoiler = useCallback((index: number) => {
     setPendingFiles((prev) =>
       prev.map((pf, idx) => (idx === index ? { ...pf, isSpoiler: !pf.isSpoiler } : pf)),
     );
-  }, []); 
-  const fileInputRef = useRef(null); 
-  const [messageToDelete, setMessageToDelete] = useState(null);
-  const [replyTarget, setReplyTarget] = useState(null);
-  const [editingMsg, setEditingMsg] = useState(null);
+  }, []);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [messageToDelete, setMessageToDelete] = useState<MessageDeleteState | null>(null);
+  const [replyTarget, setReplyTarget] = useState<ChatMessageLike | null>(null);
+  const [editingMsg, setEditingMsg] = useState<ChatMessageLike | null>(null);
   const [editInputText, setEditInputText] = useState("");
-  const [forwardModalMsg, setForwardModalMsg] = useState(null);
-  const [contextMenu, setContextMenu] = useState(null);
+  const [forwardModalMsg, setForwardModalMsg] = useState<ChatMessageLike | null>(null);
+  const [contextMenu, setContextMenu] = useState<ChatContextMenuState | null>(null);
 
-  const emojiButtonRef = useRef(null);
-  const stickerButtonRef = useRef(null);
-  const focusTimeoutRef = useRef(null);
+  const emojiButtonRef = useRef<HTMLButtonElement>(null);
+  const stickerButtonRef = useRef<HTMLButtonElement>(null);
+  const focusTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastSentTypingRef = useRef(0);
 
   useEffect(() => {
@@ -406,7 +598,7 @@ export default function ChatPanel({
     }
   }, [visibleSuggestions.length, replyTarget, scrollToBottom, isAtBottomRef]);
 
-  const handleInputChange = (e) => {
+  const handleInputChange = (e: FormEvent<HTMLElement>) => {
     const rawVal = extractTextFromInput(e.currentTarget);
     const val = processComposerInput(rawVal);
 
@@ -433,7 +625,7 @@ export default function ChatPanel({
     }
   };
 
-  const handleKeyDown = (e) => {
+  const handleKeyDown = (e: ReactKeyboardEvent<HTMLElement>) => {
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
       handleSend(e);
@@ -458,7 +650,7 @@ export default function ChatPanel({
     }
   };
 
-  const handleSend = async (e) => {
+  const handleSend = async (e?: { preventDefault?: () => void }) => {
     e?.preventDefault?.();
     let text = input.trim();
 
@@ -472,8 +664,8 @@ export default function ChatPanel({
       if (comandoObjeto) {
         try {
           comandoObjeto.execute(argumentos, {
-            setMessages,
-            injectSystemMessage: (txt) => {
+            setMessages: setMessages as never,
+            injectSystemMessage: (txt: string) => {
               setMessages((prev) => [
                 ...prev,
                 {
@@ -493,7 +685,7 @@ export default function ChatPanel({
               setPendingFile(null);
               setReplyTarget(null);
             },
-            sendP2PMessage: async (payloadRendicion) => {
+            sendP2PMessage: async (payloadRendicion: string) => {
               if (window.electronAPI?.sendChatMessage) {
                 await window.electronAPI.sendChatMessage(
                   roomCode,
@@ -504,7 +696,7 @@ export default function ChatPanel({
               }
             },
             fullInput: text,
-          });
+          } as never);
         } catch (err) {
           console.error("Error al ejecutar comando interno:", err);
         } finally {
@@ -551,8 +743,8 @@ export default function ChatPanel({
       const selfRoleIds = rawRoles ? (Array.isArray(rawRoles) ? rawRoles : [rawRoles]) : [];
       const isSelfAdmin = selfId ? checkPermission(server, selfId, "admin") : false;
       const recentForSpam = (mainStreamMessages || []).slice(-15).map((m) => ({
-        authorId: m.userId || m.senderId || null,
-        text: m.text || m.content || "",
+        authorId: String(m.userId || m.senderId || "") || undefined,
+        text: String(m.text || m.content || ""),
         timestamp: Number(m.timestamp) || 0,
       }));
       const automodEval = evaluateMessage({
@@ -648,23 +840,23 @@ export default function ChatPanel({
           let pfThumb = pf.thumbnail || null;
 
           if (!finalFileId) {
-            let meta;
+            let meta: { id?: string; name?: string; size?: number; thumbnail?: string | null } | null | undefined;
             if (pf.path && window.electronAPI?.processDroppedMeta) {
-              meta = await window.electronAPI.processDroppedMeta(
+              meta = (await window.electronAPI.processDroppedMeta(
                 roomCode,
                 pf.path,
                 channelId,
-              );
+              )) as { id?: string; name?: string; size?: number; thumbnail?: string | null } | null | undefined;
             } else if (
               pf.fileObj &&
               window.electronAPI?.uploadClipboardImage
             ) {
               const arrayBuffer = await pf.fileObj.arrayBuffer();
-              meta = await window.electronAPI.uploadClipboardImage(
+              meta = (await window.electronAPI.uploadClipboardImage(
                 roomCode,
                 arrayBuffer,
                 channelId,
-              );
+              )) as { id?: string; name?: string; size?: number; thumbnail?: string | null } | null | undefined;
             }
 
             if (meta) {
@@ -718,11 +910,11 @@ export default function ChatPanel({
                 : fileContent;
           }
 
-          await window.electronAPI.sendChatMessage(
+          await window.electronAPI?.sendChatMessage?.(
             roomCode,
             channelId,
             payloadMensaje,
-            embedSuppressMeta,
+            embedSuppressMeta as never,
           );
         }
 
@@ -771,7 +963,7 @@ export default function ChatPanel({
           ...(embedSuppressMeta || {}),
         });
 
-        setMessages((prev) => [...prev, optimisticMsg]);
+        setMessages((prev) => [...prev, optimisticMsg as never]);
         setVisibleCount?.((v) => v + 1);
         requestAnimationFrame(() => {
           if (isForum) {
@@ -781,11 +973,11 @@ export default function ChatPanel({
           }
         });
 
-        await window.electronAPI.sendChatMessage(
+        await window.electronAPI?.sendChatMessage?.(
           roomCode,
           channelId,
           payloadMensaje,
-          embedSuppressMeta,
+          embedSuppressMeta as never,
         );
       }
 
@@ -794,7 +986,7 @@ export default function ChatPanel({
       triggerServerFlameInteraction(profile, server, onProfileChange);
     } catch (err) {
       console.error("Error al enviar mensaje:", err);
-      if (String(err?.message || "").includes("DM_PEER_KEY_REQUIRED")) {
+      if (String(err instanceof Error ? err.message : err || "").includes("DM_PEER_KEY_REQUIRED")) {
         handleShowAlert(
           t("security.statusUnavailableTitle", "Clave aún no disponible"),
           t(
@@ -813,8 +1005,16 @@ export default function ChatPanel({
   };
 
   useEffect(() => {
-    const handleAgentDraft = (e) => {
-      const detail = e?.detail;
+    const handleAgentDraft = (e: Event) => {
+      const detail = (e as CustomEvent<{
+        roomCode?: string;
+        channelId?: string;
+        text?: string;
+        tags?: string[];
+        mode?: string;
+        title?: string;
+        replyToMessageId?: string;
+      } | undefined>).detail;
       if (!detail) return;
       if (detail.roomCode && roomCode && String(detail.roomCode) !== String(roomCode)) return;
       if (detail.channelId && detail.channelId !== channelId) return;
@@ -857,16 +1057,24 @@ export default function ChatPanel({
       }, 20);
     };
 
-    const handleAgentDeleted = (e) => {
-      const detail = e?.detail;
+    const handleAgentDeleted = (e: Event) => {
+      const detail = (e as CustomEvent<{
+        roomCode?: string;
+        channelId?: string;
+        messageId?: string;
+      } | undefined>).detail;
       if (!detail || !detail.messageId) return;
       if (detail.roomCode && roomCode && String(detail.roomCode) !== String(roomCode)) return;
       if (detail.channelId && detail.channelId !== channelId) return;
       setMessages((prev) => prev.filter((m) => m && m.id !== detail.messageId));
     };
 
-    const handleAgentSendDraft = async (e) => {
-      const detail = e?.detail;
+    const handleAgentSendDraft = async (e: Event) => {
+      const detail = (e as CustomEvent<{
+        roomCode?: string;
+        channelId?: string;
+        resolve?: (res: unknown) => void;
+      } | undefined>).detail;
       if (!detail) return;
       if (detail.roomCode && roomCode && String(detail.roomCode) !== String(roomCode)) return;
       if (detail.channelId && detail.channelId !== channelId) return;
@@ -886,13 +1094,17 @@ export default function ChatPanel({
       } catch (err) {
         detail.resolve?.({
           ok: false,
-          error: err?.message || "Failed to send drafted message.",
+          error: err instanceof Error ? err.message : "Failed to send drafted message.",
         });
       }
     };
 
-    const handleAgentGetDraft = (e) => {
-      const detail = e?.detail;
+    const handleAgentGetDraft = (e: Event) => {
+      const detail = (e as CustomEvent<{
+        roomCode?: string;
+        channelId?: string;
+        resolve?: (res: unknown) => void;
+      } | undefined>).detail;
       if (!detail) return;
       if (detail.roomCode && roomCode && String(detail.roomCode) !== String(roomCode)) return;
       if (detail.channelId && detail.channelId !== channelId) return;
@@ -922,8 +1134,12 @@ export default function ChatPanel({
       });
     };
 
-    const handleAgentClearDraft = (e) => {
-      const detail = e?.detail;
+    const handleAgentClearDraft = (e: Event) => {
+      const detail = (e as CustomEvent<{
+        roomCode?: string;
+        channelId?: string;
+        resolve?: (res: unknown) => void;
+      } | undefined>).detail;
       if (!detail) return;
       if (detail.roomCode && roomCode && String(detail.roomCode) !== String(roomCode)) return;
       if (detail.channelId && detail.channelId !== channelId) return;
@@ -961,7 +1177,7 @@ export default function ChatPanel({
     };
   }, [roomCode, channelId, isForum, messages, input, postTitle, pendingFiles, replyTarget, handleSend, setInput, setPostTitle, setReplyTarget, clearPendingFiles, setMessages, tyrannyInputRef]);
 
-  const processSingleFile = async (file) => {
+  const processSingleFile = async (file: File & { path?: string }): Promise<PendingFileEntry> => {
     let preview = null;
     if (file.type?.startsWith("image/") || file.type?.startsWith("video/")) {
       preview = URL.createObjectURL(file);
@@ -985,7 +1201,7 @@ export default function ChatPanel({
     };
   };
 
-  const handleFilesSelection = async (fileList) => {
+  const handleFilesSelection = async (fileList: FileList | File[]) => {
     if (!fileList || fileList.length === 0) return;
     const filesArray = Array.from(fileList);
 
@@ -993,7 +1209,7 @@ export default function ChatPanel({
       ".exe", ".bat", ".cmd", ".ps1", ".vbs", ".js", ".cjs", ".mjs", ".sh", ".lnk", ".html"
     ];
 
-    const safeFiles = [];
+    const safeFiles: PendingFileEntry[] = [];
     for (const file of filesArray) {
       const fileExt = "." + (file.name?.split(".").pop()?.toLowerCase() || "");
       const isExecutable = executableBlacklist.includes(fileExt);
@@ -1019,11 +1235,11 @@ export default function ChatPanel({
     }
   };
 
-  const handleFileSelection = async (file) => {
+  const handleFileSelection = async (file: File | null | undefined) => {
     if (file) await handleFilesSelection([file]);
   };
 
-  const handleDragOver = (e) => {
+  const handleDragOver = (e: ReactDragEvent<HTMLDivElement>) => {
     const hasFiles = Array.from(e.dataTransfer.types || []).includes("Files");
     if (!hasFiles) return;
     e.preventDefault();
@@ -1031,13 +1247,13 @@ export default function ChatPanel({
     setIsDragging(true);
   };
 
-  const handleDragLeave = (e) => {
+  const handleDragLeave = (e: ReactDragEvent<HTMLDivElement>) => {
     e.preventDefault();
     e.stopPropagation();
     setIsDragging(false);
   };
 
-  const handleDrop = async (e) => {
+  const handleDrop = async (e: ReactDragEvent<HTMLDivElement>) => {
     const hasFiles = Array.from(e.dataTransfer.types || []).includes("Files");
     if (!hasFiles) return;
 
@@ -1057,12 +1273,12 @@ export default function ChatPanel({
     }, 50);
   };
 
-  const handlePaste = async (e) => {
+  const handlePaste = async (e: ClipboardEvent<HTMLDivElement>) => {
     const clipboardItems = e.clipboardData?.items;
     if (!clipboardItems) return;
 
-    const filesToUpload = [];
-    for (const item of clipboardItems) {
+    const filesToUpload: File[] = [];
+    for (const item of Array.from(clipboardItems)) {
       if (item.type.indexOf("image") !== -1) {
         const fileBlob = item.getAsFile();
         if (fileBlob) filesToUpload.push(fileBlob);
@@ -1076,7 +1292,8 @@ export default function ChatPanel({
       e.preventDefault();
       const text = e.clipboardData.getData("text/plain");
       const el = tyrannyInputRef.current;
-      if (el && el.contains(window.getSelection()?.anchorNode)) {
+      const anchorNode = window.getSelection()?.anchorNode;
+      if (el && anchorNode && el.contains(anchorNode)) {
         const { start, end } = getSelectionCharacterOffsets(el);
         const rawText = extractTextFromInput(el);
         const linked = tryBuildMarkdownLinkFromPaste(rawText, start, end, text);
@@ -1095,11 +1312,11 @@ export default function ChatPanel({
   };
 
   const handleAttachFileClick = () => {
-    if (window.__ONICORD_DEMO__) return;
+    if ((window as { __ONICORD_DEMO__?: unknown }).__ONICORD_DEMO__) return;
     fileInputRef.current?.click();
   };
 
-  const handleFileInputChange = async (e) => {
+  const handleFileInputChange = async (e: ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files;
     if (files && files.length > 0) {
       await handleFilesSelection(files);
@@ -1107,26 +1324,26 @@ export default function ChatPanel({
         tyrannyInputRef.current?.focus();
       }, 50);
     }
-    e.target.value = null; 
+    e.target.value = "";
   };
 
-  const handleDownloadFile = async (fileId, name, size) => {
+  const handleDownloadFile = async (fileId: string, name: string, size: number) => {
     if (!window.electronAPI?.downloadFile) return;
     try {
       setFileProgress((prev) => ({
         ...prev,
         [fileId]: { progress: 0, done: false, error: undefined },
       }));
-      await window.electronAPI.downloadFile(roomCode, fileId, name, size);
+      await (window.electronAPI.downloadFile as (r: string, id: string, n: string, s: number) => Promise<unknown>)(roomCode, fileId, name, size);
     } catch (err) {
       setFileProgress((prev) => ({
         ...prev,
-        [fileId]: { error: err.message, done: false },
+        [fileId]: { progress: 0, error: err instanceof Error ? err.message : String(err), done: false },
       }));
     }
   };
 
-  const handleCancelDownload = useCallback((fileId) => {
+  const handleCancelDownload = useCallback((fileId: string) => {
     if (window.electronAPI?.cancelDownload) {
       window.electronAPI.cancelDownload(fileId);
     }
@@ -1138,11 +1355,11 @@ export default function ChatPanel({
   }, [setFileProgress]);
 
   const handleMessageContextMenu = useCallback(
-    (e, msg, nickname, avatar, isMyMessage) => {
+    (e: ReactMouseEvent<HTMLElement>, msg: ChatMessageLike, nickname?: string, avatar?: string | null, isMyMessage?: boolean) => {
       const esUnSticker = msg.text?.startsWith('{"type":"sticker"');
 
-      const linkNode = e.target.closest("a");
-      let clickedUrl = linkNode ? linkNode.href : null;
+      const linkNode = e.target instanceof Element ? e.target.closest("a") : null;
+      let clickedUrl: string | null = linkNode ? linkNode.href : null;
 
       if (!clickedUrl && msg.text && !esUnSticker) {
         const urlRegex = /(https?:\/\/[^\s]+)/;
@@ -1164,9 +1381,9 @@ export default function ChatPanel({
   );
 
   const handleOpenDeleteModal = useCallback(
-    (e, msg, nickname, avatar) => {
+    (e: ReactMouseEvent<HTMLElement>, msg: ChatMessageLike, nickname?: string, avatar?: string | null) => {
       if (e.shiftKey) {
-        window.electronAPI?.deleteChatMessage?.(roomCode, channelId, msg.id);
+        if (msg.id) window.electronAPI?.deleteChatMessage?.(roomCode, channelId, msg.id);
         setMessages((prev) => prev.filter((m) => m.id !== msg.id));
       } else {
         setMessageToDelete({ msg, nickname, avatar });
@@ -1176,7 +1393,7 @@ export default function ChatPanel({
   );
 
   const handleToggleReaction = useCallback(
-    (messageId, emoji, targetChannelId = channelId) => {
+    (messageId: string, emoji: string, targetChannelId: string = channelId) => {
       const myId = profile?.id || "self";
       setMessages((prev) =>
         prev.map((msg) => {
@@ -1217,7 +1434,7 @@ export default function ChatPanel({
   }, [onToggleReactionReady, handleToggleReaction]);
 
   const handlePluginAction = useCallback(
-    (msgId, pluginId, action, data) => {
+    (msgId: string, pluginId: string, action: string, data: { pollId?: string; optionId?: string } | null | undefined) => {
       if (!msgId || !pluginId || !action || !data) return;
 
       const currentUserId = profile?.id || "self";
@@ -1250,7 +1467,7 @@ export default function ChatPanel({
               const { pollId, optionId } = data;
               if (embedPayload.data.pollId !== pollId) return m;
 
-              embedPayload.data.options = embedPayload.data.options.map((opt) => {
+              embedPayload.data.options = (embedPayload.data.options as Array<{ id?: string; voters?: Array<{ id?: string }> }>).map((opt) => {
                 const filteredVoters = (opt.voters || []).filter(
                   (v) =>
                     v.id !== currentUserId &&
@@ -1302,7 +1519,7 @@ export default function ChatPanel({
   );
 
   const handleSaveEditMessage = useCallback(
-    async (msgId, newText) => {
+    async (msgId: string, newText: string) => {
       if (!newText.trim() || !window.electronAPI?.sendChatMessage) return;
       try {
         const payload = `[EDIT_MESSAGE]:${JSON.stringify({ messageId: msgId, newText: newText.trim() })}`;
@@ -1320,7 +1537,7 @@ export default function ChatPanel({
   );
 
   const handleForwardMessageConfirm = useCallback(
-    async (originalMsg, targetChannelId) => {
+    async (originalMsg: ChatMessageLike, targetChannelId: string) => {
       if (!originalMsg || !targetChannelId || !window.electronAPI?.sendChatMessage) return;
       try {
         let cleanText = originalMsg.text || "";
@@ -1360,7 +1577,7 @@ export default function ChatPanel({
   );
 
   const handleJumpToMessage = useCallback(
-    (targetChannelId, targetMsgId) => {
+    (targetChannelId: string | null | undefined, targetMsgId: string) => {
       if (!targetMsgId) return;
 
       const performScroll = () => {
@@ -1404,7 +1621,7 @@ export default function ChatPanel({
   );
 
   const handleTogglePinMessage = useCallback(
-    (msgId) => {
+    (msgId: string) => {
       setPinnedMsgIds((prev) => {
         const isPinned = prev.includes(msgId);
         const next = isPinned ? prev.filter((id) => id !== msgId) : [...prev, msgId];
@@ -1430,8 +1647,8 @@ export default function ChatPanel({
   }, [messages, pinnedMsgIds, handleTogglePinMessage, onPinnedChange]);
 
   const hasSendMessages =
-    checkPermission(server, profile?.id, "send_messages") &&
-    canSpeakInChannel(server, currentChannel, profile?.id);
+    checkPermission(server, profile?.id || "", "send_messages") &&
+    canSpeakInChannel(server, currentChannel, profile?.id || "");
 
   const isDmChannel = Boolean(channelId && String(channelId).startsWith("dm_"));
   const dmRecipientId = useMemo(() => {
@@ -1449,7 +1666,7 @@ export default function ChatPanel({
     return null;
   }, [isDmChannel, channelId, profile?.id]);
 
-  const [dmSecurity, setDmSecurity] = useState(null);
+  const [dmSecurity, setDmSecurity] = useState<DmSecurityState | null>(null);
   useEffect(() => {
     let active = true;
     if (!isDmChannel || !dmRecipientId || !window.electronAPI?.getPeerVerification) {
@@ -1458,8 +1675,8 @@ export default function ChatPanel({
     }
     window.electronAPI
       .getPeerVerification({ userId: dmRecipientId })
-      .then((res) => {
-        if (active) setDmSecurity(res || null);
+      .then((res: unknown) => {
+        if (active) setDmSecurity((res as DmSecurityState | null) || null);
       })
       .catch(() => {
         if (active) setDmSecurity(null);
@@ -1507,20 +1724,20 @@ export default function ChatPanel({
         isScrollingUpLoading={isScrollingUpLoading}
         showScrollBottom={showScrollBottom}
         onScrollToBottom={isForum ? scrollToTop : scrollToBottom}
-        onDownloadFile={handleDownloadFile}
-        onCancelDownload={handleCancelDownload}
-        onOpenDeleteModal={handleOpenDeleteModal}
-        onContextMenu={handleMessageContextMenu}
-        onShowAlert={handleShowAlert}
-        onOpenPreview={handleOpenPreview}
-        onToggleReaction={handleToggleReaction}
-        onForwardClick={(msgToForward) => setForwardModalMsg(msgToForward)}
-        onOpenThread={(msgForThread) => onOpenThread?.(msgForThread)}
-        onJumpToMessage={handleJumpToMessage}
-        onPluginAction={handlePluginAction}
+        onDownloadFile={handleDownloadFile as never}
+        onCancelDownload={handleCancelDownload as never}
+        onOpenDeleteModal={handleOpenDeleteModal as never}
+        onContextMenu={handleMessageContextMenu as never}
+        onShowAlert={handleShowAlert as never}
+        onOpenPreview={handleOpenPreview as never}
+        onToggleReaction={handleToggleReaction as never}
+        onForwardClick={(msgToForward) => setForwardModalMsg(msgToForward as ChatMessageLike)}
+        onOpenThread={(msgForThread) => onOpenThread?.(msgForThread as ChatMessageLike)}
+        onJumpToMessage={handleJumpToMessage as never}
+        onPluginAction={handlePluginAction as never}
         onReplyClick={(target) => {
           soundEngine.playCue("press");
-          setReplyTarget(target);
+          setReplyTarget(target as ChatMessageLike);
           tyrannyInputRef.current?.focus();
         }}
         onSelectTag={onSelectTag}
@@ -1588,12 +1805,12 @@ export default function ChatPanel({
           setPreviewUrl,
           replyTarget,
           setReplyTarget,
-          typingUsers,
-          visibleSuggestions,
+          typingUsers: typingUsers as never,
+          visibleSuggestions: visibleSuggestions as never,
           selection,
           isInputFocused,
           setIsInputFocused,
-          applyFormatting,
+          applyFormatting: applyFormatting as never,
           detectedLinkUrl,
           isLinkPreviewDismissed,
           onDismissLinkPreview: (url) => setDismissedLinkUrl(url),
@@ -1603,8 +1820,8 @@ export default function ChatPanel({
           setShowCommandsPopup,
           showMentionsPopup,
           setShowMentionsPopup,
-          emojiQuery,
-          setEmojiQuery,
+          emojiQuery: emojiQuery as never,
+          setEmojiQuery: setEmojiQuery as never,
           emojisTargetRect,
           setEmojisTargetRect,
           stickersTargetRect,
@@ -1614,14 +1831,14 @@ export default function ChatPanel({
         refs={{ tyrannyInputRef, fileInputRef, emojiButtonRef, stickerButtonRef }}
         handlers={{
           handleSend,
-          handleInputChange,
+          handleInputChange: handleInputChange as never,
           handleKeyDown,
           handlePaste,
           handleInputSelection,
-          handleFileInputChange,
+          handleFileInputChange: handleFileInputChange as never,
           handleAttachFileClick,
           handleSelectEmoji,
-          onSelectSticker: (stk) => {
+          onSelectSticker: ((stk: { id?: string; name?: string; ext?: string }) => {
             if (window.electronAPI?.sendChatMessage) {
               const payloadSticker = JSON.stringify({
                 type: "sticker",
@@ -1642,8 +1859,8 @@ export default function ChatPanel({
               triggerServerFlameInteraction(profile, server, onProfileChange);
             }
             setStickersTargetRect(null);
-          },
-          onSharePackDirect: async (packInfo) => {
+          }) as never,
+          onSharePackDirect: (async (packInfo: { fileId?: string; name?: string; size?: number }) => {
             const basePack = `[FILE_ATTACHMENT]:${JSON.stringify({
               id: packInfo.fileId,
               name: packInfo.name,
@@ -1667,8 +1884,8 @@ export default function ChatPanel({
               triggerServerFlameInteraction(profile, server, onProfileChange);
             }
             setStickersTargetRect(null);
-          },
-          setContextMenu,
+          }) as never,
+          setContextMenu: setContextMenu as never,
         }}
       />
 
@@ -1743,7 +1960,7 @@ export default function ChatPanel({
               </button>
               <button
                 type="button"
-                onClick={() => handleSaveEditMessage(editingMsg.id, editInputText)}
+                onClick={() => editingMsg.id && handleSaveEditMessage(editingMsg.id, editInputText)}
                 className="onicord-btn-primary px-5 py-2 text-sm"
               >
                 {t("common.save", "Guardar")}
@@ -1755,9 +1972,9 @@ export default function ChatPanel({
 
       {contextMenu &&
         (() => {
-          let menuItems = [];
+          const menuItems: ContextMenuEntry[] = [];
 
-          if (contextMenu.type === "message") {
+          if (contextMenu.type === "message" && contextMenu.data) {
             const {
               msg,
               isMyMessage,
@@ -1765,11 +1982,18 @@ export default function ChatPanel({
               avatar,
               esUnSticker,
               clickedUrl,
-            } = contextMenu.data;
+            } = contextMenu.data as {
+              msg: ChatMessageLike;
+              isMyMessage?: boolean;
+              nickname?: string;
+              avatar?: string | null;
+              esUnSticker?: boolean;
+              clickedUrl?: string | null;
+            };
 
             if (esUnSticker) {
               try {
-                let parsedStk = JSON.parse(msg.text);
+                let parsedStk = JSON.parse(msg.text || "");
                 if (parsedStk && typeof parsedStk === "object" && parsedStk.body) {
                   if (typeof parsedStk.body === "string") {
                     try { parsedStk = JSON.parse(parsedStk.body); } catch (_) {}
@@ -1781,6 +2005,7 @@ export default function ChatPanel({
                   label: "Save Sticker",
                   icon: <MaterialIcon name="bookmark" size="base" />,
                   onClick: async () => {
+                    if (!window.electronAPI) return;
                     const yaExiste = await window.electronAPI.getStickerPath(
                       parsedStk.stickerId,
                     );
@@ -1831,11 +2056,11 @@ export default function ChatPanel({
 
             if (singleImageAttachments.length === 1) {
               const targetImage = singleImageAttachments[0];
-              const handleSetFromChatImage = async (field) => {
+              const handleSetFromChatImage = async (field: "avatar" | "banner") => {
                 try {
                   const diskPath = await resolveMessageImageLocalPath({
                     imageAtt: targetImage,
-                    msg,
+                    msg: msg as never,
                     isMyMessage,
                     fileProgress,
                   });
@@ -1843,7 +2068,7 @@ export default function ChatPanel({
                     notificationManager.showToast(
                       t("mediaPreview.imageNotDownloaded", "Descarga la imagen primero para usarla en tu perfil."),
                       "",
-                      { type: "warning" }
+                      "warning"
                     );
                     return;
                   }
@@ -1853,7 +2078,7 @@ export default function ChatPanel({
                     server,
                     roomCode,
                     field,
-                    currentProfile: profile,
+                    currentProfile: profile as never,
                   });
                   soundEngine.playCue("success");
                   onProfileChange?.(saved);
@@ -1862,16 +2087,17 @@ export default function ChatPanel({
                       ? t("mediaPreview.serverAvatarUpdated", "Imagen de perfil del servidor actualizada")
                       : t("mediaPreview.serverBannerUpdated", "Banner del servidor actualizado"),
                     server?.name || serverScopeKey,
-                    { type: "success" }
+                    "success"
                   );
                 } catch (err) {
+                  const eMsg = err instanceof Error ? err.message : "";
                   let errMsg = t("mediaPreview.updateServerProfileError", "No se pudo actualizar el perfil del servidor.");
-                  if (err?.message === "IMAGE_TOO_LARGE") {
+                  if (eMsg === "IMAGE_TOO_LARGE") {
                     errMsg = t("mediaPreview.imageTooLarge", "La imagen no debe superar los 8 MB.");
-                  } else if (err?.message === "UNSUPPORTED_IMAGE") {
+                  } else if (eMsg === "UNSUPPORTED_IMAGE") {
                     errMsg = t("mediaPreview.unsupportedImage", "Formato de imagen no soportado.");
                   }
-                  notificationManager.showToast(errMsg, "", { type: "error" });
+                  notificationManager.showToast(errMsg, "", "error");
                 }
               };
 
@@ -2000,12 +2226,12 @@ export default function ChatPanel({
                 });
               }
 
-            const isPinned = pinnedMsgIds.includes(msg.id);
+            const isPinned = Boolean(msg.id && pinnedMsgIds.includes(msg.id));
             menuItems.push({
               label: isPinned ? t("chat.unpinMessage", "Desfijar mensaje") : t("chat.pinMessage", "Fijar mensaje"),
               icon: <MaterialIcon name="push_pin" size={16} />,
               onClick: () => {
-                handleTogglePinMessage(msg.id);
+                if (msg.id) handleTogglePinMessage(msg.id);
               },
             });
 
@@ -2059,8 +2285,8 @@ export default function ChatPanel({
           if (contextMenu.type === "input") {
             menuItems.push(
               ...buildInputContextMenuItems({
-                t,
-                data: contextMenu.data,
+                t: tCompat,
+                data: contextMenu.data as never,
                 input,
                 setInput,
                 inputRef: tyrannyInputRef,
@@ -2069,7 +2295,7 @@ export default function ChatPanel({
           }
 
           if (contextMenu.type === "quick-suggestion" && contextMenu.data) {
-            const item = contextMenu.data;
+            const item = contextMenu.data as { kind?: string; isPinned?: boolean; normKey: string; [key: string]: unknown };
             if (item.kind === "phrase") {
               menuItems.push({
                 label: item.isPinned
@@ -2083,7 +2309,7 @@ export default function ChatPanel({
                 ),
                 onClick: () => {
                   if (item.isPinned) unpinSuggestion(item.normKey);
-                  else pinSuggestion(item);
+                  else pinSuggestion(item as never);
                 },
               });
             }
