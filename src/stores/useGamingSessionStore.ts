@@ -1,8 +1,65 @@
 import { create } from "zustand";
+import type { TFunction } from "i18next";
 import i18n from "../i18n/config";
 import { soundEngine } from "../lib/soundEngine";
+import type {
+  BinDownloadProgress,
+  GamingGlobalPermissions,
+  GamingRequirementsResult,
+  LanStatus,
+  RemotePlayStatus,
+} from "../types/electronAPI";
 
-const DEFAULT_LAN_STATUS = {
+export interface GamingChannelSessionEntry {
+  lan?: LanStatus;
+  lanOffer?: { gameName?: string; [key: string]: unknown };
+  remotePlay?: RemotePlayStatus;
+  remotePlayOffer?: { gameName?: string; [key: string]: unknown };
+}
+
+export interface GamingSetupModalState {
+  mode: "lan" | "remotePlay";
+  role: "host" | "guest";
+  payload: Record<string, unknown>;
+  requirements: GamingRequirementsResult;
+}
+
+export interface GamingActionOptions {
+  skipSetupCheck?: boolean;
+}
+
+export interface GamingSessionStoreState {
+  lanStatus: LanStatus;
+  remotePlayStatus: RemotePlayStatus;
+  lanBusy: boolean;
+  remotePlayBusy: boolean;
+  activeChannelSessions: Record<string, GamingChannelSessionEntry>;
+  currentVoiceChannelId: string | null;
+  stageOpen: boolean;
+  setupModal: GamingSetupModalState | null;
+  binDownload: Record<string, BinDownloadProgress>;
+  setCurrentVoiceChannelId: (channelId: string | null | undefined) => void;
+  closeSetupModal: () => void;
+  installSetupRequirement: (id: string) => Promise<GamingRequirementsResult | null>;
+  installAllSetupRequirements: () => Promise<GamingRequirementsResult | null>;
+  confirmSetupAndProceed: () => Promise<LanStatus | RemotePlayStatus | null>;
+  initListeners: () => void;
+  disposeListeners: () => void;
+  openStage: () => void;
+  closeStage: () => void;
+  notifyVoiceChannelJoined: (channelId: string | null | undefined) => void;
+  startLanHost: (payload: Record<string, unknown>, options?: GamingActionOptions) => Promise<LanStatus | null>;
+  joinLanSession: (payload: Record<string, unknown>, options?: GamingActionOptions) => Promise<LanStatus | null>;
+  leaveLanSession: (reason?: string) => Promise<LanStatus | null>;
+  startRemotePlayHost: (payload: Record<string, unknown>, options?: GamingActionOptions) => Promise<RemotePlayStatus | null>;
+  joinRemotePlaySession: (payload: Record<string, unknown>, options?: GamingActionOptions) => Promise<RemotePlayStatus | null>;
+  leaveRemotePlaySession: (reason?: string) => Promise<RemotePlayStatus | null>;
+  setGlobalPermissions: (perms: Partial<GamingGlobalPermissions>) => Promise<RemotePlayStatus | null>;
+  revokeAllInput: () => Promise<RemotePlayStatus | null>;
+  launchNativeMoonlight: (payload?: { hostIp?: string | null; appName?: string }) => Promise<unknown>;
+}
+
+const DEFAULT_LAN_STATUS: LanStatus = {
   active: false,
   sessionId: null,
   roomCode: null,
@@ -18,7 +75,7 @@ const DEFAULT_LAN_STATUS = {
   fallbackReason: null,
 };
 
-const DEFAULT_REMOTE_PLAY_STATUS = {
+const DEFAULT_REMOTE_PLAY_STATUS: RemotePlayStatus = {
   active: false,
   sessionId: null,
   roomCode: null,
@@ -34,8 +91,12 @@ const DEFAULT_REMOTE_PLAY_STATUS = {
   driver: null,
 };
 
-function updateChannelSessionsMap(prevMap, kind, status) {
-  const next = { ...prevMap };
+function updateChannelSessionsMap(
+  prevMap: Record<string, GamingChannelSessionEntry>,
+  kind: "lan" | "remotePlay",
+  status: LanStatus | RemotePlayStatus | null | undefined
+): Record<string, GamingChannelSessionEntry> {
+  const next: Record<string, GamingChannelSessionEntry> = { ...prevMap };
   for (const [chId, entry] of Object.entries(next)) {
     if (entry?.[kind] && (!status?.active || status.voiceChannelId !== chId)) {
       const updated = { ...entry };
@@ -48,15 +109,26 @@ function updateChannelSessionsMap(prevMap, kind, status) {
     }
   }
   if (status?.active && status.voiceChannelId) {
-    next[status.voiceChannelId] = {
-      ...(next[status.voiceChannelId] || {}),
+    const chId = status.voiceChannelId;
+    next[chId] = {
+      ...(next[chId] || {}),
       [kind]: status,
     };
   }
   return next;
 }
 
-export function dispatchGamingJoinToast({ type, gameName, onJoin, t }) {
+export function dispatchGamingJoinToast({
+  type,
+  gameName,
+  onJoin,
+  t,
+}: {
+  type: "lan" | "remotePlay";
+  gameName?: string | null;
+  onJoin: () => void;
+  t: TFunction;
+}): void {
   const label = type === "remotePlay" ? "Remote Play" : "LAN";
   window.dispatchEvent(
     new CustomEvent("onicord:toast", {
@@ -90,9 +162,9 @@ export function dispatchGamingJoinToast({ type, gameName, onJoin, t }) {
 }
 
 let listenersInitialized = false;
-let cleanupFns = [];
+let cleanupFns: Array<() => void> = [];
 
-export const useGamingSessionStore = create((set, get) => ({
+export const useGamingSessionStore = create<GamingSessionStoreState>()((set, get) => ({
   lanStatus: { ...DEFAULT_LAN_STATUS },
   remotePlayStatus: { ...DEFAULT_REMOTE_PLAY_STATUS },
   lanBusy: false,
@@ -120,14 +192,14 @@ export const useGamingSessionStore = create((set, get) => ({
         setupModal: state.setupModal ? { ...state.setupModal, requirements: req } : null,
       }));
     }
-    return req;
+    return req ?? null;
   },
 
   installAllSetupRequirements: async () => {
     const modal = get().setupModal;
     if (!modal) return null;
     const pending = (modal.requirements?.items || []).filter((i) => !i.ready);
-    let latest = modal.requirements;
+    let latest: GamingRequirementsResult | null = modal.requirements;
     for (const item of pending) {
       latest = await get().installSetupRequirement(item.id);
     }
@@ -355,7 +427,7 @@ export const useGamingSessionStore = create((set, get) => ({
       unsubBin,
       unsubP2p,
       () => window.removeEventListener("onicord:keybind:remote_play_revoke_input", handleRevokeKeybind),
-    ].filter(Boolean);
+    ].filter((fn): fn is () => void => typeof fn === "function");
   },
 
   disposeListeners: () => {
@@ -432,7 +504,9 @@ export const useGamingSessionStore = create((set, get) => ({
         }
       }
       // If the public offer omits networkSecret, ask coordinator privately first (S3)
-      const offer = payload?.offer;
+      const offer = payload?.offer as
+        | { networkName?: string; networkSecret?: string; coordinatorPeerId?: string; sessionId?: string }
+        | undefined;
       if (offer && (!offer.networkName || !offer.networkSecret) && offer.coordinatorPeerId && api.lanRequestJoinCredentials) {
         await api.lanRequestJoinCredentials({
           coordinatorPeerId: offer.coordinatorPeerId,

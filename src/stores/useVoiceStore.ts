@@ -1,10 +1,39 @@
 import { create } from "zustand";
 
+export interface SpeakingPeerState {
+  isSpeaking: boolean;
+  volume: number;
+}
+
+export interface VoiceFollowSession {
+  sessionId: string;
+  ephemeralChannelId: string;
+  originChannelId: string;
+  participants: string[];
+  pendingInvitees: string[];
+  [key: string]: unknown;
+}
+
+export interface VoiceStoreState {
+  speakingPeers: Record<string, SpeakingPeerState>;
+  activeVoiceChannelId: string | null;
+  isMuted: boolean;
+  isDeafened: boolean;
+  isScreenSharing: boolean;
+  followSession: VoiceFollowSession | null;
+  setPeerSpeaking: (peerId: string | null | undefined, isSpeaking: boolean, volume?: number) => void;
+  clearPeerSpeaking: (peerId: string | null | undefined) => void;
+  setVoiceState: (patch: Partial<VoiceStoreState>) => void;
+  setFollowSession: (followSession: VoiceFollowSession | null) => void;
+  clearFollowSession: () => void;
+  resetVoice: () => void;
+}
+
 /**
  * Atomic voice store for real-time speech telemetry and peripheral audio states.
  * Replaces monolithic VoiceContext re-renders with granular selectors.
  */
-export const useVoiceStore = create((set, get) => ({
+export const useVoiceStore = create<VoiceStoreState>()((set) => ({
   // Map of peerId -> { isSpeaking: boolean, volume: number }
   speakingPeers: {},
   activeVoiceChannelId: null,
@@ -67,15 +96,15 @@ export const useVoiceStore = create((set, get) => ({
  * Selective hook for a single peer's speaking state.
  * Only the specific avatar subscribing to this peerId re-renders when they speak.
  */
-export const usePeerIsSpeaking = (peerId) => {
-  return useVoiceStore((s) => Boolean(s.speakingPeers[peerId]?.isSpeaking));
+export const usePeerIsSpeaking = (peerId?: string | null): boolean => {
+  return useVoiceStore((s) => (peerId ? Boolean(s.speakingPeers[peerId]?.isSpeaking) : false));
 };
 
-export const usePeerSpeakingVolume = (peerId) => {
-  return useVoiceStore((s) => s.speakingPeers[peerId]?.volume || 0);
+export const usePeerSpeakingVolume = (peerId?: string | null): number => {
+  return useVoiceStore((s) => (peerId ? s.speakingPeers[peerId]?.volume || 0 : 0));
 };
 
-export const useActiveVoiceChannelId = () => {
+export const useActiveVoiceChannelId = (): string | null => {
   return useVoiceStore((s) => s.activeVoiceChannelId);
 };
 

@@ -15,7 +15,157 @@ import {
 
 export { COPILOT_TOOLS, shouldAutoApproveTool };
 
-export const AI_PROVIDER_PRESETS = {
+export interface AiProviderPreset {
+  id: string;
+  label: string;
+  shortLabel: string;
+  baseUrl: string;
+  requiresApiKey: boolean;
+  category: "local" | "cloud" | "custom";
+}
+
+export interface AiProviderProfile {
+  baseUrl?: string;
+  apiKey?: string;
+  model?: string;
+  models?: string[];
+  updatedAt?: number;
+}
+
+export interface AiAutoApproveTools {
+  read_channel_history: boolean;
+  send_chat_message: boolean;
+  react_to_message: boolean;
+  [key: string]: boolean;
+}
+
+export interface AiCopilotConfig {
+  enabled: boolean;
+  provider: string;
+  baseUrl: string;
+  apiKey: string;
+  model: string;
+  providerProfiles: Record<string, AiProviderProfile>;
+  systemPrompt: string;
+  temperature: number;
+  contextMessageLimit: number;
+  approvalMode: "auto" | "turbo" | "request";
+  autoApproveTools: AiAutoApproveTools;
+  [key: string]: unknown;
+}
+
+export interface AiContextChip {
+  id: string;
+  type: string;
+  messageId?: string;
+  channelId?: string | null;
+  authorId?: string | null;
+  label: string;
+  summary?: unknown;
+  attachment?: unknown;
+  [key: string]: unknown;
+}
+
+export interface AiToolCall {
+  id: string;
+  name: string;
+  arguments?: unknown;
+  [key: string]: unknown;
+}
+
+export interface AiPreparedContext {
+  textBlocks: string[];
+  imageParts: unknown[];
+}
+
+export interface AiChatMessage {
+  id: string;
+  role: "user" | "assistant" | "tool" | "system";
+  content: string;
+  reasoning?: string;
+  toolCalls?: AiToolCall[];
+  toolCallId?: string;
+  toolName?: string;
+  chips?: AiContextChip[];
+  warnings?: unknown[];
+  preparedContext?: AiPreparedContext;
+  status?: "streaming" | "done" | "aborted" | "error";
+  error?: string;
+  timestamp: number;
+}
+
+export interface AiChatSession {
+  id: string;
+  title: string;
+  scopeKey: string;
+  serverName?: string;
+  channelName?: string;
+  createdAt: number;
+  updatedAt: number;
+  messages: AiChatMessage[];
+}
+
+export interface AiPendingApproval {
+  scopeKey: string;
+  sessionId: string;
+  toolCall: AiToolCall;
+  status: "pending" | "approved" | "rejected";
+  result?: unknown;
+}
+
+export interface AiPendingBatch {
+  scopeKey: string;
+  depth: number;
+  toolCallIds: string[];
+}
+
+export interface AiRoomContext {
+  serverName?: string;
+  channelName?: string;
+  channelId?: string;
+  [key: string]: unknown;
+}
+
+export interface AiCopilotStoreState {
+  config: AiCopilotConfig;
+  isConfigLoaded: boolean;
+  isOpen: boolean;
+  includeChannelContext: boolean;
+  sessions: Record<string, AiChatSession>;
+  activeSessionByScope: Record<string, string>;
+  contextChipsByScope: Record<string, AiContextChip[]>;
+  isStreaming: boolean;
+  streamingScopeKey: string | null;
+  streamingSessionId: string | null;
+  activeRequestId: string | null;
+  pendingApprovals: Record<string, AiPendingApproval>;
+  pendingBatches: Record<string, AiPendingBatch>;
+  availableModels: string[];
+  isLoadingModels: boolean;
+  setOpen: (isOpen: boolean) => void;
+  toggleOpen: () => void;
+  setIncludeChannelContext: (include: boolean) => void;
+  addContextChip: (scopeKey: string, chip: AiContextChip) => void;
+  removeContextChip: (scopeKey: string, chipId: string) => void;
+  clearContextChips: (scopeKey: string) => void;
+  attachMessageAndOpen: (scopeKey: string, msg: { id?: string; authorId?: string | null; [key: string]: unknown }, channelId?: string | null) => void;
+  fetchAvailableModels: (targetProviderId?: string | null) => Promise<string[]>;
+  switchProviderModel: (providerId: string, modelId: string) => Promise<AiCopilotConfig>;
+  setModel: (model: string) => Promise<AiCopilotConfig>;
+  setApprovalMode: (mode: string) => Promise<AiCopilotConfig>;
+  loadConfig: () => Promise<AiCopilotConfig>;
+  saveConfig: (partial?: Partial<AiCopilotConfig> | null) => Promise<AiCopilotConfig>;
+  startNewSession: (scopeKey: string) => void;
+  selectSession: (scopeKey: string, sessionId: string) => void;
+  deleteSession: (sessionId: string) => void;
+  clearThread: (scopeKey: string) => void;
+  abortStreaming: () => Promise<void>;
+  sendMessage: (params: { scopeKey: string; prompt: string; roomContext?: AiRoomContext }) => Promise<void>;
+  resolveToolApproval: (params: { scopeKey: string; toolCallId: string; approved: boolean; roomContext?: AiRoomContext }) => Promise<void>;
+  _runModelTurn: (scopeKey: string, sessionId: string, roomContext?: AiRoomContext, depth?: number) => Promise<void>;
+}
+
+export const AI_PROVIDER_PRESETS: Record<string, AiProviderPreset> = {
   ollama: {
     id: "ollama",
     label: "Ollama (Local)",
@@ -130,7 +280,7 @@ export const AI_PROVIDER_PRESETS = {
   },
 };
 
-export const DEFAULT_AI_CONFIG = {
+export const DEFAULT_AI_CONFIG: AiCopilotConfig = {
   enabled: false,
   provider: "ollama",
   baseUrl: "http://127.0.0.1:11434/v1",
@@ -155,16 +305,16 @@ const MAX_SAVED_SESSIONS = 40;
 const MAX_MESSAGES_PER_SESSION = 120;
 let configListenerRegistered = false;
 
-function makeSessionTitle(text) {
+function makeSessionTitle(text: string): string {
   const collapsed = String(text || "").replace(/\s+/g, " ").trim();
   if (!collapsed) return i18n.t("aiCopilot.newChat", "New chat");
   if (collapsed.length <= 60) return collapsed;
   return `${collapsed.slice(0, 59).trimEnd()}…`;
 }
 
-function sanitizeMessageForStorage(msg) {
+function sanitizeMessageForStorage(msg: AiChatMessage | null | undefined): AiChatMessage | null {
   if (!msg || typeof msg !== "object") return null;
-  const cloned = { ...msg };
+  const cloned: AiChatMessage = { ...msg };
   if (cloned.status === "streaming") {
     cloned.status = "aborted";
   }
@@ -180,18 +330,22 @@ function sanitizeMessageForStorage(msg) {
   return cloned;
 }
 
-function buildCompactHistoryPayload(sessions, activeSessionByScope, maxSessions = MAX_SAVED_SESSIONS) {
+function buildCompactHistoryPayload(
+  sessions: Record<string, AiChatSession> | null | undefined,
+  activeSessionByScope: Record<string, string> | null | undefined,
+  maxSessions = MAX_SAVED_SESSIONS
+): { sessions: Record<string, AiChatSession>; activeSessionByScope: Record<string, string> } {
   const validEntries = Object.values(sessions || {})
-    .filter((s) => s && s.id && Array.isArray(s.messages) && s.messages.length > 0)
+    .filter((s): s is AiChatSession => Boolean(s && s.id && Array.isArray(s.messages) && s.messages.length > 0))
     .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))
     .slice(0, maxSessions);
 
-  const nextSessions = {};
+  const nextSessions: Record<string, AiChatSession> = {};
   for (const s of validEntries) {
     const sanitizedMessages = s.messages
       .slice(-MAX_MESSAGES_PER_SESSION)
       .map(sanitizeMessageForStorage)
-      .filter(Boolean);
+      .filter((m): m is AiChatMessage => m !== null);
     if (sanitizedMessages.length === 0) continue;
     nextSessions[s.id] = {
       ...s,
@@ -199,7 +353,7 @@ function buildCompactHistoryPayload(sessions, activeSessionByScope, maxSessions 
     };
   }
 
-  const nextActive = {};
+  const nextActive: Record<string, string> = {};
   for (const [scope, sid] of Object.entries(activeSessionByScope || {})) {
     if (sid && nextSessions[sid]) {
       nextActive[scope] = sid;
@@ -212,24 +366,33 @@ function buildCompactHistoryPayload(sessions, activeSessionByScope, maxSessions 
   };
 }
 
-function readHistoryFromStorage() {
+function readHistoryFromStorage(): {
+  sessions: Record<string, AiChatSession>;
+  activeSessionByScope: Record<string, string>;
+} {
   try {
     if (typeof localStorage === "undefined") {
       return { sessions: {}, activeSessionByScope: {} };
     }
     const raw = localStorage.getItem(LOCAL_STORAGE_AI_HISTORY_KEY);
     if (!raw) return { sessions: {}, activeSessionByScope: {} };
-    const parsed = JSON.parse(raw);
+    const parsed = JSON.parse(raw) as {
+      sessions?: Record<string, AiChatSession>;
+      activeSessionByScope?: Record<string, string>;
+    } | null;
     if (!parsed || typeof parsed !== "object") {
       return { sessions: {}, activeSessionByScope: {} };
     }
     return buildCompactHistoryPayload(parsed.sessions, parsed.activeSessionByScope, MAX_SAVED_SESSIONS);
-  } catch (_) {
+  } catch {
     return { sessions: {}, activeSessionByScope: {} };
   }
 }
 
-function writeHistoryToStorage(sessions, activeSessionByScope) {
+function writeHistoryToStorage(
+  sessions: Record<string, AiChatSession>,
+  activeSessionByScope: Record<string, string>
+): void {
   try {
     if (typeof localStorage === "undefined") return;
     let limit = MAX_SAVED_SESSIONS;
@@ -238,32 +401,32 @@ function writeHistoryToStorage(sessions, activeSessionByScope) {
       try {
         localStorage.setItem(LOCAL_STORAGE_AI_HISTORY_KEY, JSON.stringify(payload));
         return;
-      } catch (err) {
+      } catch {
         if (attempt >= 3 || limit <= 1) return;
         limit = Math.max(1, Math.floor(limit / 2));
       }
     }
-  } catch (_) {}
+  } catch {}
 }
 
-function readLocalStorageConfig() {
+function readLocalStorageConfig(): Partial<AiCopilotConfig> | null {
   try {
     const raw = localStorage.getItem(LOCAL_STORAGE_AI_CONFIG_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw);
-    return parsed && typeof parsed === "object" ? parsed : null;
-  } catch (_) {
+    return parsed && typeof parsed === "object" ? (parsed as Partial<AiCopilotConfig>) : null;
+  } catch {
     return null;
   }
 }
 
-function writeLocalStorageConfig(cfg) {
+function writeLocalStorageConfig(cfg: AiCopilotConfig): void {
   try {
     localStorage.setItem(LOCAL_STORAGE_AI_CONFIG_KEY, JSON.stringify(cfg));
-  } catch (_) {}
+  } catch {}
 }
 
-function makeId(prefix = "ai") {
+function makeId(prefix = "ai"): string {
   if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
     return `${prefix}_${crypto.randomUUID()}`;
   }
@@ -272,7 +435,7 @@ function makeId(prefix = "ai") {
 
 const initialHistory = readHistoryFromStorage();
 
-export const useAiCopilotStore = create((set, get) => ({
+export const useAiCopilotStore = create<AiCopilotStoreState>()((set, get) => ({
   config: DEFAULT_AI_CONFIG,
   isConfigLoaded: false,
   isOpen: false,
@@ -499,11 +662,11 @@ export const useAiCopilotStore = create((set, get) => ({
       partial?.providerProfiles &&
       typeof partial.providerProfiles === "object" &&
       !Array.isArray(partial.providerProfiles);
-    const nextProfiles = hasExplicitProfiles
+    const nextProfiles: Record<string, AiProviderProfile> = hasExplicitProfiles && partial.providerProfiles
       ? partial.providerProfiles
       : { ...(current.providerProfiles || {}) };
 
-    const optimistic = {
+    const optimistic: AiCopilotConfig = {
       ...DEFAULT_AI_CONFIG,
       ...current,
       ...(partial || {}),
@@ -521,8 +684,19 @@ export const useAiCopilotStore = create((set, get) => ({
       return optimistic;
     }
 
-    const saved = await window.electronAPI.aiSaveConfig(partial);
-    const merged = { ...DEFAULT_AI_CONFIG, ...(saved || optimistic) };
+    const saved = await window.electronAPI.aiSaveConfig(partial || {});
+    const merged: AiCopilotConfig = {
+      ...DEFAULT_AI_CONFIG,
+      ...((saved && typeof saved === "object" ? (saved as Partial<AiCopilotConfig>) : optimistic) || optimistic),
+      providerProfiles:
+        saved && typeof saved === "object" && (saved as Partial<AiCopilotConfig>).providerProfiles
+          ? ((saved as Partial<AiCopilotConfig>).providerProfiles as Record<string, AiProviderProfile>)
+          : optimistic.providerProfiles,
+      autoApproveTools:
+        saved && typeof saved === "object" && (saved as Partial<AiCopilotConfig>).autoApproveTools
+          ? ((saved as Partial<AiCopilotConfig>).autoApproveTools as AiAutoApproveTools)
+          : optimistic.autoApproveTools,
+    };
     writeLocalStorageConfig(merged);
     set({ config: merged, isConfigLoaded: true });
     return merged;
@@ -640,8 +814,8 @@ export const useAiCopilotStore = create((set, get) => ({
           streamingSessionId: null,
         };
       }
-      const updatedMessages = (prev.sessions[sid].messages || []).map((m) =>
-        m.status === "streaming" ? { ...m, status: "aborted" } : m
+      const updatedMessages: AiChatMessage[] = (prev.sessions[sid].messages || []).map((m) =>
+        m.status === "streaming" ? { ...m, status: "aborted" as const } : m
       );
       const nextSessions = {
         ...prev.sessions,
@@ -682,7 +856,7 @@ export const useAiCopilotStore = create((set, get) => ({
     }
 
     const now = Date.now();
-    const userMsg = {
+    const userMsg: AiChatMessage = {
       id: makeId("usr"),
       role: "user",
       content: trimmed,
@@ -697,7 +871,7 @@ export const useAiCopilotStore = create((set, get) => ({
 
     const existingId = get().activeSessionByScope?.[scopeKey];
     const hasExisting = Boolean(existingId && get().sessions?.[existingId]);
-    const sessionId = hasExisting ? existingId : makeId("chat");
+    const sessionId: string = hasExisting && existingId ? existingId : makeId("chat");
 
     set((prev) => {
       const prevSession = hasExisting ? prev.sessions[sessionId] : null;
@@ -740,20 +914,20 @@ export const useAiCopilotStore = create((set, get) => ({
     const { toolCall } = entry;
     const targetSessionId = entry.sessionId || get().activeSessionByScope?.[scopeKey];
     const targetScopeKey = entry.scopeKey || scopeKey;
-    let toolResult;
+    let toolResult: unknown;
 
     if (approved) {
       try {
         toolResult = await executeCopilotTool(toolCall, roomContext, get().config);
       } catch (err) {
-        toolResult = { ok: false, error: err?.message || "Tool execution failed" };
+        toolResult = { ok: false, error: err instanceof Error ? err.message : "Tool execution failed" };
       }
     } else {
       toolResult = { ok: false, rejected: true, reason: "Rejected by user" };
     }
 
     const now = Date.now();
-    const toolMessage = {
+    const toolMessage: AiChatMessage = {
       id: makeId("tool"),
       role: "tool",
       toolCallId: toolCall.id,
@@ -766,11 +940,11 @@ export const useAiCopilotStore = create((set, get) => ({
     let resumeDepth = 0;
 
     set((prev) => {
-      const nextApprovals = {
+      const nextApprovals: Record<string, AiPendingApproval> = {
         ...prev.pendingApprovals,
         [toolCallId]: {
           ...entry,
-          status: approved ? "approved" : "rejected",
+          status: approved ? ("approved" as const) : ("rejected" as const),
           result: toolResult,
         },
       };
@@ -831,21 +1005,19 @@ export const useAiCopilotStore = create((set, get) => ({
           };
         }
         const now = Date.now();
-        const nextSessions = {
+        const errMsg: AiChatMessage = {
+          id: makeId("err"),
+          role: "assistant",
+          content: "Se alcanzó el límite máximo de pasos consecutivos del agente.",
+          status: "error",
+          timestamp: now,
+        };
+        const nextSessions: Record<string, AiChatSession> = {
           ...prev.sessions,
           [sessionId]: {
             ...sess,
             updatedAt: now,
-            messages: [
-              ...(sess.messages || []),
-              {
-                id: makeId("err"),
-                role: "assistant",
-                content: "Se alcanzó el límite máximo de pasos consecutivos del agente.",
-                status: "error",
-                timestamp: now,
-              },
-            ],
+            messages: [...(sess.messages || []), errMsg],
           },
         };
         writeHistoryToStorage(nextSessions, prev.activeSessionByScope);
@@ -907,10 +1079,10 @@ export const useAiCopilotStore = create((set, get) => ({
       };
     });
 
-    let receivedToolCalls = null;
+    let receivedToolCalls: AiToolCall[] | null = null;
     let streamErrored = false;
 
-    const updateAssistantMessage = (updater) => {
+    const updateAssistantMessage = (updater: (m: AiChatMessage) => AiChatMessage): void => {
       set((prev) => {
         const sess = prev.sessions[sessionId];
         if (!sess) return prev;
@@ -965,7 +1137,7 @@ export const useAiCopilotStore = create((set, get) => ({
       updateAssistantMessage((m) => ({
         ...m,
         status: "error",
-        error: err?.message || "Failed to reach AI service",
+        error: err instanceof Error ? err.message : "Failed to reach AI service",
       }));
     } finally {
       unsubscribe();
@@ -977,7 +1149,8 @@ export const useAiCopilotStore = create((set, get) => ({
       writeHistoryToStorage(afterStream.sessions, afterStream.activeSessionByScope);
     }
 
-    if (streamErrored || !Array.isArray(receivedToolCalls) || receivedToolCalls.length === 0) {
+    const toolCallList: AiToolCall[] = receivedToolCalls ?? [];
+    if (streamErrored || toolCallList.length === 0) {
       set((prev) => ({
         isStreaming: false,
         activeRequestId: prev.activeRequestId === requestId ? null : prev.activeRequestId,
@@ -988,10 +1161,10 @@ export const useAiCopilotStore = create((set, get) => ({
     }
 
     const latestConfig = get().config;
-    const autoCalls = [];
-    const manualCalls = [];
+    const autoCalls: AiToolCall[] = [];
+    const manualCalls: AiToolCall[] = [];
 
-    for (const tc of receivedToolCalls) {
+    for (const tc of toolCallList) {
       if (shouldAutoApproveTool(latestConfig, tc.name)) {
         autoCalls.push(tc);
       } else {
@@ -999,16 +1172,16 @@ export const useAiCopilotStore = create((set, get) => ({
       }
     }
 
-    const autoResults = [];
+    const autoResults: AiChatMessage[] = [];
     for (const tc of autoCalls) {
       if (get().activeRequestId !== requestId) {
         return;
       }
-      let result;
+      let result: unknown;
       try {
         result = await executeCopilotTool(tc, roomContext, latestConfig);
       } catch (err) {
-        result = { ok: false, error: err?.message || "Tool execution failed" };
+        result = { ok: false, error: err instanceof Error ? err.message : "Tool execution failed" };
       }
       autoResults.push({
         id: makeId("tool"),
