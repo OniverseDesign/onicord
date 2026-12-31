@@ -19,14 +19,89 @@ export {
   matchParsedSearchQuery,
 };
 
-const MAX_CACHED_CHANNELS = 30;
-const channelHistoryCache = new Map();
+interface ChatMessageLike {
+  id: string;
+  roomCode?: string;
+  channelId?: string;
+  authorId?: string;
+  authorName?: string;
+  authorNickname?: string;
+  user?: { nickname?: string; avatar?: string | null };
+  text?: string;
+  rawText?: string;
+  timestamp?: number;
+  isOptimistic?: boolean;
+  isEphemeral?: boolean;
+  expiresAt?: number;
+  isComplement?: boolean;
+  complementId?: string;
+  complementName?: string;
+  isNudge?: boolean;
+  threadParentId?: string;
+  title?: string;
+  edited?: boolean;
+  reactions?: Record<string, string[]>;
+  clientTempId?: string;
+  serverId?: string;
+  [key: string]: unknown;
+}
 
-function getChannelCacheKey(roomCode, channelId) {
+interface ChannelCacheEntry {
+  messages: ChatMessageLike[];
+  pinnedIds: string[];
+}
+
+interface FileProgressState {
+  progress: number;
+  done: boolean;
+  error?: string;
+  localPath?: string | null;
+}
+
+interface TypingUserEntry {
+  nickname: string;
+  timeoutId: ReturnType<typeof setTimeout>;
+}
+
+interface ChatServerLike {
+  id?: string;
+  roomCode?: string;
+  name?: string;
+  channels?: Array<{ id: string; name?: string }>;
+  roles?: Array<{ id: string | number; name?: string }>;
+  userRoles?: Record<string, string | number | Array<string | number>>;
+  plugins?: Array<{ id: string; enabled?: boolean }>;
+  [key: string]: unknown;
+}
+
+interface ChatProfileLike {
+  id?: string;
+  nickname?: string;
+  general?: Record<string, unknown>;
+  [key: string]: unknown;
+}
+
+export interface UseChatMessagesParams {
+  roomCode?: string | null;
+  channelId?: string | null;
+  profile?: ChatProfileLike | null;
+  server?: ChatServerLike | null;
+  searchQuery?: string;
+  onMessagesUpdate?: (messages: ChatMessageLike[]) => void;
+  messagesCountRef?: React.MutableRefObject<number>;
+  setVisibleCount?: React.Dispatch<React.SetStateAction<number>>;
+  bottomRef?: React.RefObject<HTMLElement | null>;
+  chatContainerRef?: React.RefObject<HTMLElement | null>;
+}
+
+const MAX_CACHED_CHANNELS = 30;
+const channelHistoryCache = new Map<string, ChannelCacheEntry>();
+
+function getChannelCacheKey(roomCode: string | null | undefined, channelId: string | null | undefined): string | null {
   return roomCode && channelId ? `${roomCode}:${channelId}` : null;
 }
 
-function writeChannelCache(key, entry) {
+function writeChannelCache(key: string | null, entry: ChannelCacheEntry): void {
   if (!key) return;
   if (channelHistoryCache.has(key)) {
     channelHistoryCache.delete(key);
@@ -48,21 +123,21 @@ export function useChatMessages({
   setVisibleCount,
   bottomRef,
   chatContainerRef,
-}) {
+}: UseChatMessagesParams) {
   const initialCacheKey = getChannelCacheKey(roomCode, channelId);
   const initialCacheEntry = initialCacheKey ? channelHistoryCache.get(initialCacheKey) : null;
-  const [messages, setMessages] = useState(() => initialCacheEntry?.messages || []);
+  const [messages, setMessages] = useState<ChatMessageLike[]>(() => initialCacheEntry?.messages || []);
   const [loading, setLoading] = useState(() => !initialCacheEntry);
-  const [fileProgress, setFileProgress] = useState({});
-  const [pinnedMsgIds, setPinnedMsgIds] = useState(() => initialCacheEntry?.pinnedIds || []);
-  const [typingUsers, setTypingUsers] = useState({});
+  const [fileProgress, setFileProgress] = useState<Record<string, FileProgressState>>({});
+  const [pinnedMsgIds, setPinnedMsgIds] = useState<string[]>(() => initialCacheEntry?.pinnedIds || []);
+  const [typingUsers, setTypingUsers] = useState<Record<string, TypingUserEntry>>({});
   const [isNudging, setIsNudging] = useState(false);
-  const [historicalSearchResults, setHistoricalSearchResults] = useState([]);
-  const loadedCacheKeyRef = useRef(initialCacheEntry ? initialCacheKey : null);
-  const focusTimeoutRef = useRef(null);
-  const checkedAttachmentIdsRef = useRef(new Set());
-  const autoDownloadingIdsRef = useRef(new Set());
-  const serverRef = useRef(server);
+  const [historicalSearchResults, setHistoricalSearchResults] = useState<ChatMessageLike[]>([]);
+  const loadedCacheKeyRef = useRef<string | null>(initialCacheEntry ? initialCacheKey : null);
+  const focusTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const checkedAttachmentIdsRef = useRef(new Set<string>());
+  const autoDownloadingIdsRef = useRef(new Set<string>());
+  const serverRef = useRef<ChatServerLike | null | undefined>(server);
   useEffect(() => {
     serverRef.current = server;
   }, [server]);
@@ -77,11 +152,12 @@ export function useChatMessages({
   }, [profile?.general]);
 
   useEffect(() => {
-    const handleSettingsUpdate = (e) => {
-      if (e.detail) {
+    const handleSettingsUpdate = (e: Event) => {
+      const custom = e as CustomEvent<Record<string, unknown>>;
+      if (custom.detail) {
         generalSettingsRef.current = normalizeGeneralSettings({
           ...generalSettingsRef.current,
-          ...e.detail,
+          ...custom.detail,
         });
       }
     };
@@ -117,11 +193,19 @@ export function useChatMessages({
     const api = window.electronAPI;
     if (!api?.onFileProgress) return;
 
-    const unsubProgress = api.onFileProgress((data) => {
+    const unsubProgress = api.onFileProgress((rawData: unknown) => {
+      const data = rawData as {
+        fileId?: string;
+        progress?: number;
+        done?: boolean;
+        error?: string;
+        localPath?: string | null;
+      } | null | undefined;
       if (!data || !data.fileId) return;
+      const fileId = data.fileId;
 
       setFileProgress((prev) => {
-        const current = prev[data.fileId];
+        const current = prev[fileId];
 
         if (
           current &&
@@ -135,7 +219,7 @@ export function useChatMessages({
 
         return {
           ...prev,
-          [data.fileId]: {
+          [fileId]: {
             progress:
               data.progress !== undefined
                 ? data.progress
@@ -156,7 +240,11 @@ export function useChatMessages({
   // Plugin outbound messages
   useEffect(() => {
     if (window.electronAPI?.onPluginChatMessageOutbound) {
-      const cleanup = window.electronAPI.onPluginChatMessageOutbound(({ pluginId, message }) => {
+      const cleanup = window.electronAPI.onPluginChatMessageOutbound((rawPayload: unknown) => {
+        const { pluginId, message } = (rawPayload || {}) as {
+          pluginId?: string;
+          message?: { complementName?: string; text?: string; content?: string; avatar?: string | null };
+        };
         const msgData = message || {};
         const msgObj = normalizeChatMessage({
           id: `plugin-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
@@ -169,7 +257,7 @@ export function useChatMessages({
             nickname: msgData.complementName || "Complemento",
             avatar: msgData.avatar || null,
           },
-        });
+        }) as ChatMessageLike;
         setMessages((prev) => [...prev, msgObj]);
       });
       return cleanup;
@@ -179,7 +267,8 @@ export function useChatMessages({
   // Plugin clear outbound
   useEffect(() => {
     if (window.electronAPI?.onPluginChatClearOutbound) {
-      const cleanup = window.electronAPI.onPluginChatClearOutbound(({ pluginId }) => {
+      const cleanup = window.electronAPI.onPluginChatClearOutbound((rawPayload: unknown) => {
+        const { pluginId } = (rawPayload || {}) as { pluginId?: string };
         setMessages((prev) => prev.filter((m) => !m.isComplement || (m.authorId !== `bot_${pluginId}` && m.complementId !== pluginId)));
       });
       return cleanup;
@@ -191,11 +280,11 @@ export function useChatMessages({
     if (!messages || messages.length === 0) return;
 
     const checkDownloadsAndAutoDownload = async () => {
-      const updatedProgressUpdates = {};
-      const newAttachmentsToCheck = [];
+      const updatedProgressUpdates: Record<string, FileProgressState> = {};
+      const newAttachmentsToCheck: Array<{ id: string; name?: string; size?: number; isMyMessage: boolean }> = [];
 
       for (const msg of messages) {
-        const atts = extractAttachmentsFromText(msg.text);
+        const atts = extractAttachmentsFromText(msg.text) as Array<{ id?: string; name?: string; size?: number }>;
         const isMyMessage = Boolean(
           (profile?.id && (msg.authorId === profile.id || msg.authorId === "self")) ||
           msg.authorId === "self" ||
@@ -205,7 +294,7 @@ export function useChatMessages({
         for (const att of atts) {
           if (att && att.id && !checkedAttachmentIdsRef.current.has(att.id)) {
             checkedAttachmentIdsRef.current.add(att.id);
-            newAttachmentsToCheck.push({ ...att, isMyMessage });
+            newAttachmentsToCheck.push({ ...att, id: att.id, isMyMessage });
           }
         }
       }
@@ -218,7 +307,7 @@ export function useChatMessages({
       const maxBytes = maxMB === -1 ? Infinity : maxMB * 1024 * 1024;
       const downloadDir = currentGen?.downloadDirectory || undefined;
 
-      const pendingAutoDownloads = [];
+      const pendingAutoDownloads: Array<{ id: string; name?: string; size?: number; isMyMessage: boolean }> = [];
       for (const att of newAttachmentsToCheck) {
         try {
           let savedPath = null;
@@ -266,10 +355,10 @@ export function useChatMessages({
           if (autoDownloadingIdsRef.current.has(att.id)) continue;
           autoDownloadingIdsRef.current.add(att.id);
           try {
-            const res = await window.electronAPI.downloadFile(roomCode, att.id, att.name, att.size, {
+            const res = (await window.electronAPI?.downloadFile(roomCode, att.id, att.name, att.size, {
               autoDownload: true,
               customDir: downloadDir,
-            });
+            })) as { done?: boolean; filePath?: string } | null | undefined;
             if (res?.done && res?.filePath) {
               setFileProgress((prev) => ({
                 ...prev,
@@ -322,9 +411,12 @@ export function useChatMessages({
         .getChatHistory(roomCode, channelId)
         .then((history) => {
           if (isCancelled) return;
-          const raw = history || [];
+          const raw = (history || []) as unknown as ChatMessageLike[];
           const now = Date.now();
-          const { messages: processedHistory, pinnedIds } = processHistoryWithReactions(raw);
+          const { messages: processedHistory, pinnedIds } = processHistoryWithReactions(raw) as {
+            messages: ChatMessageLike[];
+            pinnedIds: string[];
+          };
           const historialMensajes = processedHistory.filter(
             (m) => !(m?.isEphemeral && m?.expiresAt && m.expiresAt <= now)
           );
@@ -383,7 +475,8 @@ export function useChatMessages({
       fetchFreshHistory(false);
     });
 
-    const unsub = api.onChatMessage(async (msg) => {
+    const unsub = api.onChatMessage(async (rawMsg) => {
+      const msg = rawMsg as unknown as ChatMessageLike;
       if (
         msg.roomCode !== roomCode ||
         (msg.channelId || "general") !== channelId
@@ -474,7 +567,7 @@ export function useChatMessages({
                     const { optionId, voter } = data;
                     if (!voter || !voter.id) return m;
 
-                    embedPayload.data.options = (embedPayload.data.options || []).map((opt) => {
+                    embedPayload.data.options = (embedPayload.data.options || []).map((opt: { id?: string; voters?: Array<{ id?: string }> }) => {
                       const filteredVoters = (opt.voters || []).filter(
                         (v) => v.id !== voter.id
                       );
@@ -537,9 +630,10 @@ export function useChatMessages({
         const isDirectMention = myNickLower && textLower.includes(`@${myNickLower}`);
 
         const currentServer = serverRef.current || server;
-        const myRoleIds = Array.isArray(currentServer?.userRoles?.[profile?.id])
-          ? currentServer.userRoles[profile.id]
-          : (currentServer?.userRoles?.[profile?.id] ? [currentServer.userRoles[profile.id]] : []);
+        const myRoleRaw = profile?.id ? currentServer?.userRoles?.[profile.id] : undefined;
+        const myRoleIds = Array.isArray(myRoleRaw)
+          ? myRoleRaw
+          : (myRoleRaw !== undefined ? [myRoleRaw] : []);
 
         const myRoleNames = (currentServer?.roles || [])
           .filter((r) => myRoleIds.includes(r.id))
@@ -588,7 +682,7 @@ export function useChatMessages({
               channelId: channelId || msg.channelId || "general",
               serverId: currentServer?.id || msg.serverId,
               serverName,
-              channelName,
+              channelName: channelName ?? undefined,
             });
           }
         } else {
@@ -601,7 +695,7 @@ export function useChatMessages({
               channelId: channelId || msg.channelId || "general",
               serverId: currentServer?.id || msg.serverId,
               serverName,
-              channelName,
+              channelName: channelName ?? undefined,
             });
           } else {
             notificationManager.trigger("RECEIVE_MESSAGE", {
@@ -613,7 +707,7 @@ export function useChatMessages({
               channelId: channelId || msg.channelId || "general",
               serverId: currentServer?.id || msg.serverId,
               serverName,
-              channelName,
+              channelName: channelName ?? undefined,
             });
           }
         }
@@ -621,14 +715,14 @@ export function useChatMessages({
 
       setTypingUsers((prev) => {
         const next = { ...prev };
-        if (next[msg.authorId]) {
+        if (msg.authorId && next[msg.authorId]) {
           clearTimeout(next[msg.authorId].timeoutId);
           delete next[msg.authorId];
         }
         return next;
       });
 
-      const normalizedMsg = normalizeChatMessage(msg);
+      const normalizedMsg = normalizeChatMessage(msg) as ChatMessageLike;
 
       setMessages((prev) => {
         if (prev.some((m) => m.id === normalizedMsg.id)) return prev;
@@ -656,7 +750,7 @@ export function useChatMessages({
           };
         } else {
           nuevoFeed = [...prev, normalizedMsg].sort(
-            (a, b) => a.timestamp - b.timestamp,
+            (a, b) => (a.timestamp || 0) - (b.timestamp || 0),
           );
           setVisibleCount?.((v) => v + 1);
         }
@@ -665,12 +759,13 @@ export function useChatMessages({
       });
     });
 
-    const unsubDeleted = api.onChatMessageDeleted?.((deletedId) => {
+    const unsubDeleted = api.onChatMessageDeleted?.((deletedId: unknown) => {
       setMessages((prev) => prev.filter((m) => m.id !== deletedId));
       soundEngine.playCue("delete");
     });
 
-    const unsubTyping = api.onUserTyping?.((data) => {
+    const unsubTyping = api.onUserTyping?.((rawData: unknown) => {
+      const data = (rawData || {}) as { userId?: string; channelId?: string; nickname?: string };
       const targetUserId = data.userId;
       if (
         data.channelId !== channelId ||
@@ -738,8 +833,8 @@ export function useChatMessages({
         const expiredIds = new Set(expired.map((m) => m.id));
         setMessages((prev) => prev.filter((m) => !expiredIds.has(m.id)));
         expired.forEach((m) => {
-          if (!m.isOptimistic && m.id && roomCode) {
-            window.electronAPI?.deleteChatMessage?.(roomCode, channelId, m.id)?.catch?.(() => {});
+          if (!m.isOptimistic && m.id && roomCode && channelId) {
+            Promise.resolve(window.electronAPI?.deleteChatMessage?.(roomCode, channelId, m.id)).catch(() => {});
           }
         });
       }
@@ -810,8 +905,12 @@ export function useChatMessages({
         return false;
       }
       if (normalized.isComplement) {
-        const pluginId = normalized.complementId || (normalized.authorId && normalized.authorId.startsWith("bot_") ? normalized.authorId.slice(4) : null);
-        if (pluginId && !enabledPluginIds.has(pluginId)) {
+        const pluginId =
+          normalized.complementId ||
+          (typeof normalized.authorId === "string" && normalized.authorId.startsWith("bot_")
+            ? normalized.authorId.slice(4)
+            : null);
+        if (typeof pluginId === "string" && !enabledPluginIds.has(pluginId)) {
           return false;
         }
       }

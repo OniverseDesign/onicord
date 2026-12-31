@@ -12,7 +12,44 @@ const RICH_TEXT_CLASSES =
   "[&_span[data-fs='lg']]:text-lg [&_span[data-fs='2xl']]:text-2xl [&_span[data-fs='3xl']]:text-3xl " +
   "[&_span[data-fw='300']]:font-light [&_span[data-fw='400']]:font-normal [&_span[data-fw='700']]:font-bold";
 
-function escapeHtml(str) {
+export interface RichTextElementLike {
+  id?: string;
+  type?: string;
+  text?: string;
+  richText?: string;
+  style?: {
+    fontWeight?: number;
+    fontStyle?: string;
+    textDecoration?: string;
+    [key: string]: unknown;
+  };
+}
+
+export interface StyledTextRun {
+  text: string;
+  bold: boolean;
+  italic: boolean;
+  strike: boolean;
+  fontSize?: number | null;
+  lineHeight?: number | null;
+  fontWeight?: number | null;
+}
+
+export interface StyledTextLine {
+  isBullet: boolean;
+  runs: StyledTextRun[];
+}
+
+interface RunFormatState {
+  bold: boolean;
+  italic: boolean;
+  strike: boolean;
+  fontSize: number | null;
+  lineHeight: number | null;
+  fontWeight: number | null;
+}
+
+function escapeHtml(str: string | null | undefined): string {
   return String(str || "")
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
@@ -20,28 +57,29 @@ function escapeHtml(str) {
     .replace(/"/g, "&quot;");
 }
 
-export function plainTextToSafeHtml(text) {
+export function plainTextToSafeHtml(text: string | null | undefined): string {
   if (!text) return "";
   const lines = String(text).split(/\r\n|\r|\n/);
   if (lines.length <= 1) return escapeHtml(text);
   return lines.map((line) => `<div>${escapeHtml(line) || "<br>"}</div>`).join("");
 }
 
-function serializeSanitizedNode(node) {
+function serializeSanitizedNode(node: ChildNode | Node | null): string {
   if (!node) return "";
   if (node.nodeType === 3) {
     return escapeHtml(node.textContent || "");
   }
   if (node.nodeType !== 1) return "";
 
-  const tag = node.tagName.toLowerCase();
+  const el = node as HTMLElement;
+  const tag = el.tagName.toLowerCase();
   if (tag === "script" || tag === "style" || tag === "iframe" || tag === "img" || tag === "object") {
     return "";
   }
   if (tag === "br") return "<br>";
 
   let inner = "";
-  for (const child of node.childNodes) {
+  for (const child of el.childNodes) {
     inner += serializeSanitizedNode(child);
   }
 
@@ -55,7 +93,7 @@ function serializeSanitizedNode(node) {
   if (tag === "span") {
     let wrapped = inner;
     if (!wrapped) return "";
-    const style = node.style;
+    const style = el.style;
     const fwStyle = style?.fontWeight;
     if (fwStyle === "bold" || fwStyle === "bolder" || (fwStyle && parseInt(fwStyle, 10) >= 600)) {
       wrapped = `<b>${wrapped}</b>`;
@@ -66,8 +104,8 @@ function serializeSanitizedNode(node) {
     if ((style?.textDecorationLine || style?.textDecoration || "").includes("line-through")) {
       wrapped = `<s>${wrapped}</s>`;
     }
-    const rawFs = node.getAttribute?.("data-fs");
-    const rawFw = node.getAttribute?.("data-fw");
+    const rawFs = el.getAttribute?.("data-fs");
+    const rawFw = el.getAttribute?.("data-fw");
     const fsAttr = rawFs && VALID_FS.has(rawFs) ? ` data-fs="${rawFs}"` : "";
     const fwAttr = rawFw && VALID_FW.has(rawFw) ? ` data-fw="${rawFw}"` : "";
     if (fsAttr || fwAttr) {
@@ -83,7 +121,7 @@ function serializeSanitizedNode(node) {
  * Strictly sanitizes rich text HTML for whiteboard elements.
  * Only keeps: b, i, s, ul, li, br, div, and span[data-fs|data-fw] (validated by allowlist).
  */
-export function sanitizeWhiteboardHtml(rawHtml) {
+export function sanitizeWhiteboardHtml(rawHtml: string | null | undefined): string {
   if (!rawHtml || typeof rawHtml !== "string") return "";
   if (typeof DOMParser === "undefined") {
     return plainTextToSafeHtml(rawHtml);
@@ -99,26 +137,26 @@ export function sanitizeWhiteboardHtml(rawHtml) {
   return out;
 }
 
-export function extractPlainTextFromSafeHtml(rawHtml) {
+export function extractPlainTextFromSafeHtml(rawHtml: string | null | undefined): string {
   if (!rawHtml) return "";
   if (typeof DOMParser === "undefined") return String(rawHtml);
   const parser = new DOMParser();
   const doc = parser.parseFromString(`<div>${rawHtml}</div>`, "text/html");
   const root = doc.body.firstChild;
   if (!root) return "";
-  const lines = [];
+  const lines: string[] = [];
   let current = "";
   const flush = () => {
     lines.push(current);
     current = "";
   };
-  const walk = (node) => {
+  const walk = (node: Node) => {
     if (node.nodeType === 3) {
       current += node.textContent || "";
       return;
     }
     if (node.nodeType !== 1) return;
-    const tag = node.tagName.toLowerCase();
+    const tag = (node as Element).tagName.toLowerCase();
     if (tag === "br") {
       flush();
       return;
@@ -136,7 +174,7 @@ export function extractPlainTextFromSafeHtml(rawHtml) {
 /**
  * Applies data-fs or data-fw inline span formatting ONLY to the currently selected text range.
  */
-export function applyInlineSpanFormat(editor, attrName, attrValue) {
+export function applyInlineSpanFormat(editor: HTMLElement | null, attrName: string, attrValue: string): boolean {
   if (!editor) return false;
   const sel = window.getSelection();
   if (!sel || sel.rangeCount === 0) return false;
@@ -147,11 +185,11 @@ export function applyInlineSpanFormat(editor, attrName, attrValue) {
 
   // Handle degenerate case when range boundary is an element node
   const walker = document.createTreeWalker(editor, NodeFilter.SHOW_TEXT, null);
-  const intersected = [];
-  let n;
+  const intersected: Text[] = [];
+  let n: Node | null;
   while ((n = walker.nextNode())) {
-    if (n.textContent.length > 0 && range.intersectsNode(n)) {
-      intersected.push(n);
+    if ((n.textContent || "").length > 0 && range.intersectsNode(n)) {
+      intersected.push(n as Text);
     }
   }
   if (intersected.length === 0) return false;
@@ -178,9 +216,9 @@ export function applyInlineSpanFormat(editor, attrName, attrValue) {
     }
   }
 
-  const wrappedSpans = [];
+  const wrappedSpans: HTMLElement[] = [];
   for (const tn of intersected) {
-    if (!tn.isConnected || tn.textContent.length === 0) continue;
+    if (!tn.isConnected || (tn.textContent || "").length === 0) continue;
     const parent = tn.parentElement;
     if (
       parent &&
@@ -193,7 +231,7 @@ export function applyInlineSpanFormat(editor, attrName, attrValue) {
     } else {
       const span = document.createElement("span");
       span.setAttribute(attrName, attrValue);
-      tn.parentNode.insertBefore(span, tn);
+      tn.parentNode?.insertBefore(span, tn);
       span.appendChild(tn);
       wrappedSpans.push(span);
     }
@@ -214,7 +252,7 @@ export function applyInlineSpanFormat(editor, attrName, attrValue) {
  * while moving existing DOM nodes (so active Range references remain valid), then
  * toggles bullets ONLY on the lines touched by the selection or cursor.
  */
-export function toggleSelectionBulletsInEditor(editor) {
+export function toggleSelectionBulletsInEditor(editor: HTMLElement | null): boolean {
   if (!editor) return false;
   const sel = window.getSelection();
   if (!sel || sel.rangeCount === 0) return false;
@@ -223,7 +261,7 @@ export function toggleSelectionBulletsInEditor(editor) {
 
   // Normalize top-level inline/br nodes into <div> blocks without cloning/recreating active text nodes
   const children = Array.from(editor.childNodes);
-  let pendingDiv = null;
+  let pendingDiv: HTMLDivElement | null = null;
   const flushDiv = () => {
     if (pendingDiv && pendingDiv.childNodes.length === 0) {
       pendingDiv.appendChild(document.createElement("br"));
@@ -232,19 +270,17 @@ export function toggleSelectionBulletsInEditor(editor) {
   };
 
   for (const child of children) {
+    const childTag = child.nodeType === 1 ? (child as Element).tagName.toLowerCase() : "";
     const isBlock =
       child.nodeType === 1 &&
-      (child.tagName.toLowerCase() === "div" ||
-        child.tagName.toLowerCase() === "p" ||
-        child.tagName.toLowerCase() === "ul" ||
-        child.tagName.toLowerCase() === "ol");
+      (childTag === "div" || childTag === "p" || childTag === "ul" || childTag === "ol");
 
     if (isBlock) {
       flushDiv();
       continue;
     }
 
-    if (child.nodeType === 1 && child.tagName.toLowerCase() === "br") {
+    if (child.nodeType === 1 && childTag === "br") {
       if (!pendingDiv) {
         pendingDiv = document.createElement("div");
         editor.insertBefore(pendingDiv, child);
@@ -278,16 +314,17 @@ export function toggleSelectionBulletsInEditor(editor) {
   }
 
   // Collect all line blocks (direct <div>/<p> or <li> inside <ul>/<ol>) in document order
-  const allBlocks = [];
+  const allBlocks: Element[] = [];
   for (const ch of Array.from(editor.childNodes)) {
     if (ch.nodeType !== 1) continue;
-    const t = ch.tagName.toLowerCase();
+    const chEl = ch as Element;
+    const t = chEl.tagName.toLowerCase();
     if (t === "ul" || t === "ol") {
-      for (const li of Array.from(ch.children)) {
+      for (const li of Array.from(chEl.children)) {
         if (li.tagName.toLowerCase() === "li") allBlocks.push(li);
       }
     } else if (t === "div" || t === "p") {
-      allBlocks.push(ch);
+      allBlocks.push(chEl);
     }
   }
 
@@ -302,15 +339,15 @@ export function toggleSelectionBulletsInEditor(editor) {
 
   const allAreLi = touchedBlocks.every((b) => b.tagName.toLowerCase() === "li");
 
-  const createdNodes = [];
+  const createdNodes: Element[] = [];
   if (allAreLi) {
     // Unwrap only touched <li> items back into <div>s, preserving unselected siblings in their <ul>
-    const touchedSet = new Set(touchedBlocks);
+    const touchedSet = new Set<Element>(touchedBlocks);
     const parentUls = Array.from(new Set(touchedBlocks.map((li) => li.parentElement)));
     for (const ul of parentUls) {
       if (!ul || !ul.parentNode) continue;
       const frag = document.createDocumentFragment();
-      let currentUl = null;
+      let currentUl: HTMLUListElement | null = null;
       for (const li of Array.from(ul.children)) {
         if (touchedSet.has(li)) {
           currentUl = null;
@@ -337,7 +374,7 @@ export function toggleSelectionBulletsInEditor(editor) {
         ? firstTouched.parentElement
         : firstTouched;
     const ul = document.createElement("ul");
-    insertRef.parentNode.insertBefore(ul, insertRef);
+    insertRef?.parentNode?.insertBefore(ul, insertRef);
 
     for (const blk of touchedBlocks) {
       if (blk.tagName.toLowerCase() === "li") {
@@ -374,7 +411,7 @@ export function toggleSelectionBulletsInEditor(editor) {
 /**
  * Toggles unordered list bullets across an element's richText when not actively editing.
  */
-export function toggleRichTextBullets(el) {
+export function toggleRichTextBullets(el: RichTextElementLike): { text: string; richText: string } {
   const baseHtml = sanitizeWhiteboardHtml(
     el.richText || plainTextToSafeHtml(el.text || "")
   );
@@ -383,15 +420,15 @@ export function toggleRichTextBullets(el) {
   }
   const parser = new DOMParser();
   const doc = parser.parseFromString(`<div>${baseHtml}</div>`, "text/html");
-  const root = doc.body.firstChild;
+  const root = doc.body.firstChild as Element | null;
   const hasUl = Boolean(root && root.querySelector("ul"));
 
   let nextHtml = "";
-  if (hasUl) {
-    const parts = [];
+  if (hasUl && root) {
+    const parts: string[] = [];
     for (const child of root.childNodes) {
-      if (child.nodeType === 1 && child.tagName.toLowerCase() === "ul") {
-        for (const li of child.querySelectorAll("li")) {
+      if (child.nodeType === 1 && (child as Element).tagName.toLowerCase() === "ul") {
+        for (const li of (child as Element).querySelectorAll("li")) {
           parts.push(`<div>${li.innerHTML || "<br>"}</div>`);
         }
       } else {
@@ -401,17 +438,19 @@ export function toggleRichTextBullets(el) {
     }
     nextHtml = sanitizeWhiteboardHtml(parts.join(""));
   } else {
-    const lineHtmls = [];
+    const lineHtmls: string[] = [];
     let currentLine = "";
     const pushLine = () => {
       lineHtmls.push(currentLine || "<br>");
       currentLine = "";
     };
     for (const child of root?.childNodes || []) {
-      if (child.nodeType === 1 && (child.tagName.toLowerCase() === "div" || child.tagName.toLowerCase() === "p")) {
+      const childEl = child.nodeType === 1 ? (child as Element) : null;
+      const childTag = childEl?.tagName.toLowerCase() || "";
+      if (childEl && (childTag === "div" || childTag === "p")) {
         if (currentLine) pushLine();
-        lineHtmls.push(child.innerHTML || "<br>");
-      } else if (child.nodeType === 1 && child.tagName.toLowerCase() === "br") {
+        lineHtmls.push(childEl.innerHTML || "<br>");
+      } else if (childEl && childTag === "br") {
         pushLine();
       } else {
         currentLine += serializeSanitizedNode(child);
@@ -432,7 +471,7 @@ export function toggleRichTextBullets(el) {
 /**
  * Parses element richText into structured lines and styled runs for PNG canvas export.
  */
-export function parseRichTextToStyledLines(el) {
+export function parseRichTextToStyledLines(el: RichTextElementLike): StyledTextLine[] {
   const html = sanitizeWhiteboardHtml(
     el.richText || plainTextToSafeHtml(el.text || "")
   );
@@ -452,8 +491,8 @@ export function parseRichTextToStyledLines(el) {
   const parser = new DOMParser();
   const doc = parser.parseFromString(`<div>${html}</div>`, "text/html");
   const root = doc.body.firstChild;
-  const lines = [];
-  let currentRuns = [];
+  const lines: StyledTextLine[] = [];
+  let currentRuns: StyledTextRun[] = [];
   let currentBullet = false;
 
   const pushLine = () => {
@@ -461,22 +500,23 @@ export function parseRichTextToStyledLines(el) {
     currentRuns = [];
   };
 
-  const walk = (node, state) => {
+  const walk = (node: Node, state: RunFormatState) => {
     if (node.nodeType === 3) {
       const txt = node.textContent || "";
       if (txt) currentRuns.push({ text: txt, ...state });
       return;
     }
     if (node.nodeType !== 1) return;
-    const tag = node.tagName.toLowerCase();
+    const nodeEl = node as Element;
+    const tag = nodeEl.tagName.toLowerCase();
     if (tag === "br") {
       pushLine();
       return;
     }
-    const fsAttr = node.getAttribute?.("data-fs");
-    const fwAttr = node.getAttribute?.("data-fw");
+    const fsAttr = nodeEl.getAttribute?.("data-fs");
+    const fwAttr = nodeEl.getAttribute?.("data-fw");
     const fsToken = fsAttr && FS_MAP[fsAttr] ? FS_MAP[fsAttr] : null;
-    const nextState = {
+    const nextState: RunFormatState = {
       bold: state.bold || tag === "b" || tag === "strong",
       italic: state.italic || tag === "i" || tag === "em",
       strike: state.strike || tag === "s" || tag === "del" || tag === "strike",
@@ -520,7 +560,7 @@ export function parseRichTextToStyledLines(el) {
 
 const URL_SPLIT_REGEX = /(https?:\/\/[^\s<]+|www\.[^\s<]+)/gi;
 
-function renderTextWithLinks(text, keyPrefix) {
+function renderTextWithLinks(text: string, keyPrefix: string): React.ReactNode {
   if (!text) return null;
   const parts = text.split(URL_SPLIT_REGEX);
   return parts.map((part, idx) => {
@@ -552,17 +592,18 @@ function renderTextWithLinks(text, keyPrefix) {
   });
 }
 
-function domNodeToReact(node, key) {
+function domNodeToReact(node: Node | null, key: string): React.ReactNode {
   if (!node) return null;
   if (node.nodeType === 3) {
     return renderTextWithLinks(node.textContent || "", key);
   }
   if (node.nodeType !== 1) return null;
-  const tag = node.tagName.toLowerCase();
+  const nodeEl = node as Element;
+  const tag = nodeEl.tagName.toLowerCase();
   if (tag === "br") return <br key={key} />;
 
-  const children = [];
-  node.childNodes.forEach((child, idx) => {
+  const children: React.ReactNode[] = [];
+  nodeEl.childNodes.forEach((child, idx) => {
     children.push(domNodeToReact(child, `${key}-${idx}`));
   });
 
@@ -573,9 +614,9 @@ function domNodeToReact(node, key) {
   if (tag === "li") return <li key={key}>{children}</li>;
   if (tag === "div" || tag === "p") return <div key={key}>{children}</div>;
   if (tag === "span") {
-    const fsAttr = node.getAttribute?.("data-fs");
-    const fwAttr = node.getAttribute?.("data-fw");
-    const spanStyle = {};
+    const fsAttr = nodeEl.getAttribute?.("data-fs");
+    const fwAttr = nodeEl.getAttribute?.("data-fw");
+    const spanStyle: React.CSSProperties = {};
     if (fsAttr && FS_MAP[fsAttr]) {
       spanStyle.fontSize = FS_MAP[fsAttr].cssVar;
       spanStyle.lineHeight = FS_MAP[fsAttr].lhVar;
@@ -592,6 +633,14 @@ function domNodeToReact(node, key) {
   return <React.Fragment key={key}>{children}</React.Fragment>;
 }
 
+export interface RichTextReadOnlyProps {
+  el: RichTextElementLike;
+  placeholder?: string;
+  placeholderClassName?: string;
+  className?: string;
+  style?: React.CSSProperties;
+}
+
 /**
  * Safe React read-only renderer for whiteboard rich text with clickable links.
  */
@@ -601,7 +650,7 @@ export function RichTextReadOnly({
   placeholderClassName,
   className,
   style,
-}) {
+}: RichTextReadOnlyProps) {
   const safeHtml = useMemo(
     () => sanitizeWhiteboardHtml(el.richText || plainTextToSafeHtml(el.text || "")),
     [el.richText, el.text]
@@ -615,7 +664,7 @@ export function RichTextReadOnly({
     const doc = new DOMParser().parseFromString(`<div>${safeHtml}</div>`, "text/html");
     const root = doc.body.firstChild;
     if (!root) return null;
-    const nodes = [];
+    const nodes: React.ReactNode[] = [];
     root.childNodes.forEach((child, idx) => {
       nodes.push(domNodeToReact(child, `n-${idx}`));
     });
@@ -646,6 +695,17 @@ export function RichTextReadOnly({
   );
 }
 
+export interface WhiteboardRichEditorProps {
+  el: RichTextElementLike;
+  editorRef: React.MutableRefObject<HTMLDivElement | null>;
+  onChange: (id: string | undefined, plain: string, cleanHtml: string) => void;
+  onFinishEdit: () => void;
+  onSelectionChange?: () => void;
+  placeholder?: string;
+  className?: string;
+  style?: React.CSSProperties;
+}
+
 /**
  * Uncontrolled contentEditable rich text editor for inline formatting & bullets.
  */
@@ -658,7 +718,7 @@ export function WhiteboardRichEditor({
   placeholder,
   className,
   style,
-}) {
+}: WhiteboardRichEditorProps) {
   useEffect(() => {
     const node = editorRef?.current;
     if (!node) return;

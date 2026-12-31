@@ -10,11 +10,41 @@ import {
 } from "../lib/unreadDividerUtils";
 import i18n from "../i18n/config";
 
+interface UnreadMessageLike {
+  roomCode?: string;
+  channelId?: string;
+  serverId?: string;
+  authorId?: string;
+  text?: string;
+  title?: string;
+  [key: string]: unknown;
+}
+
+interface UnreadServerLike {
+  id: string;
+  roomCode?: string;
+  name?: string;
+  channels?: Array<{ id: string; name?: string; [key: string]: unknown }>;
+  [key: string]: unknown;
+}
+
+interface UnreadProfileLike {
+  id?: string;
+  nickname?: string;
+  [key: string]: unknown;
+}
+
 /**
  * Resolves whether an incoming message should increment unread counts and returns
  * the matching server and unread key, or null if it should be ignored.
  */
-function resolveUnreadTarget(msg, profileId, servers, activeRoomCode, activeChannelId) {
+function resolveUnreadTarget(
+  msg: UnreadMessageLike | null | undefined,
+  profileId: string | undefined,
+  servers: UnreadServerLike[] | undefined,
+  activeRoomCode: string | null | undefined,
+  activeChannelId: string | null | undefined
+) {
   if (
     !msg ||
     !msg.roomCode ||
@@ -46,7 +76,14 @@ function resolveUnreadTarget(msg, profileId, servers, activeRoomCode, activeChan
 
   if (targetServer && !rawChannelId.startsWith("dm_")) {
     const targetChannel = targetServer?.channels?.find((c) => c.id === rawChannelId);
-    if (targetChannel && !hasChannelAccess(targetServer, targetChannel, profileId)) {
+    if (
+      targetChannel &&
+      !hasChannelAccess(
+        targetServer as Parameters<typeof hasChannelAccess>[0],
+        targetChannel as Parameters<typeof hasChannelAccess>[1],
+        profileId ?? ""
+      )
+    ) {
       return null;
     }
   }
@@ -64,25 +101,24 @@ function resolveUnreadTarget(msg, profileId, servers, activeRoomCode, activeChan
  * - Direct messages (DMs) are filtered to only count if the local profile is a recipient.
  * - Server channels are checked against role-based visibility permissions via hasChannelAccess.
  * - Respects muted servers and updates OS app dock/taskbar badges accordingly.
- *
- * @param {string|null} activeRoomCode - Currently viewed room/server code
- * @param {string|null} activeChannelId - Currently viewed channel ID
- * @param {Object|string} profileOrId - Local user profile object or profile ID
- * @param {Array<Object>} [servers=[]] - Cached server list for permission checks
- * @returns {{
- *   getServerUnreadCount: (roomCode: string) => number,
- *   getChannelUnreadCount: (roomCode: string, channelId: string) => number,
- *   markChannelAsRead: (roomCode: string, channelId: string) => void,
- *   markServerAsRead: (roomCode: string) => void
- * }}
  */
-export function useUnreadTracker(activeRoomCode, activeChannelId, profileOrId, servers = []) {
-  const profileId = typeof profileOrId === "object" ? profileOrId?.id : profileOrId;
-  const profileNickname = typeof profileOrId === "object" ? profileOrId?.nickname : null;
+export function useUnreadTracker(
+  activeRoomCode: string | null | undefined,
+  activeChannelId: string | null | undefined,
+  profileOrId: UnreadProfileLike | string | null | undefined,
+  servers: UnreadServerLike[] = []
+) {
+  const profileId: string | undefined =
+    typeof profileOrId === "object" && profileOrId !== null
+      ? profileOrId.id
+      : typeof profileOrId === "string"
+        ? profileOrId
+        : undefined;
+  const profileNickname = typeof profileOrId === "object" && profileOrId !== null ? profileOrId?.nickname : null;
 
-  const [unreads, setUnreads] = useState(() => {
+  const [unreads, setUnreads] = useState<Record<string, number>>(() => {
     try {
-      const stored = JSON.parse(localStorage.getItem("onicord_unreads") || "{}");
+      const stored = JSON.parse(localStorage.getItem("onicord_unreads") || "{}") as Record<string, number>;
       delete stored.test_channel;
       return stored;
     } catch {
@@ -96,10 +132,12 @@ export function useUnreadTracker(activeRoomCode, activeChannelId, profileOrId, s
     localStorage.setItem("onicord_unreads", JSON.stringify(toPersist));
 
     // Calculate total unread count while respecting muted servers
-    let muted = [];
+    let muted: string[] = [];
     try {
-      muted = JSON.parse(localStorage.getItem("onicord_muted_servers") || "[]");
-    } catch {}
+      muted = JSON.parse(localStorage.getItem("onicord_muted_servers") || "[]") as string[];
+    } catch {
+      muted = [];
+    }
 
     const total = Object.entries(unreads).reduce((acc, [key, count]) => {
       const roomCode = key.split("_")[0];
@@ -124,8 +162,10 @@ export function useUnreadTracker(activeRoomCode, activeChannelId, profileOrId, s
   }, [activeRoomCode, activeChannelId, unreads]);
 
   useEffect(() => {
-    const handleTestUnread = (e) => {
-      const { roomCode, channelId, count, reset } = e.detail || {};
+    const handleTestUnread = (e: Event) => {
+      const { roomCode, channelId, count, reset } = (
+        e as CustomEvent<{ roomCode?: string; channelId?: string; count?: number; reset?: boolean }>
+      ).detail || {};
       if (reset) {
         try {
           localStorage.removeItem("onicord_unreads");
@@ -162,10 +202,10 @@ export function useUnreadTracker(activeRoomCode, activeChannelId, profileOrId, s
     let cancelled = false;
     api.consumeHeadlessUnreads().then((queued) => {
       if (cancelled || !Array.isArray(queued) || queued.length === 0) return;
-      const increments = {};
+      const increments: Record<string, number> = {};
       for (const msg of queued) {
         const resolved = resolveUnreadTarget(
-          msg,
+          msg as UnreadMessageLike,
           profileId,
           servers,
           activeRoomCode,
@@ -195,7 +235,8 @@ export function useUnreadTracker(activeRoomCode, activeChannelId, profileOrId, s
     const api = window.electronAPI;
     if (!api) return;
 
-    const unsub = api.onChatMessage((msg) => {
+    const unsub = api.onChatMessage((rawMsg) => {
+      const msg = rawMsg as unknown as UnreadMessageLike;
       const resolved = resolveUnreadTarget(
         msg,
         profileId,
@@ -255,7 +296,7 @@ export function useUnreadTracker(activeRoomCode, activeChannelId, profileOrId, s
             channelId: msg.channelId || "general",
             serverId: targetServer?.id || msg.serverId,
             serverName,
-            channelName,
+            channelName: channelName ?? undefined,
           });
         } else {
           notificationManager.trigger("RECEIVE_MESSAGE", {
@@ -267,7 +308,7 @@ export function useUnreadTracker(activeRoomCode, activeChannelId, profileOrId, s
             channelId: msg.channelId || "general",
             serverId: targetServer?.id || msg.serverId,
             serverName,
-            channelName,
+            channelName: channelName ?? undefined,
           });
         }
       }
@@ -277,7 +318,7 @@ export function useUnreadTracker(activeRoomCode, activeChannelId, profileOrId, s
   }, [activeRoomCode, activeChannelId, profileId, profileNickname, servers]);
 
   const getServerUnreadCount = useCallback(
-    (roomCode) => {
+    (roomCode: string | null | undefined): number => {
       if (!roomCode) return 0;
 
       try {
@@ -308,7 +349,14 @@ export function useUnreadTracker(activeRoomCode, activeChannelId, profileOrId, s
           // If server has channels, exclude channels without access permissions
           if (targetServer?.channels && targetServer.channels.length > 0) {
             const ch = targetServer.channels.find((c) => c.id === channelId);
-            if (ch && !hasChannelAccess(targetServer, ch, profileId)) {
+            if (
+              ch &&
+              !hasChannelAccess(
+                targetServer as Parameters<typeof hasChannelAccess>[0],
+                ch as Parameters<typeof hasChannelAccess>[1],
+                profileId ?? ""
+              )
+            ) {
               return false;
             }
           }
@@ -320,14 +368,14 @@ export function useUnreadTracker(activeRoomCode, activeChannelId, profileOrId, s
   );
 
   const getChannelUnreadCount = useCallback(
-    (roomCode, channelId) => {
+    (roomCode: string | null | undefined, channelId: string | null | undefined): number => {
       if (!roomCode || !channelId) return 0;
       return unreads[`${roomCode}_${channelId}`] || 0;
     },
     [unreads],
   );
 
-  const markChannelAsRead = useCallback((roomCode, channelId) => {
+  const markChannelAsRead = useCallback((roomCode: string | null | undefined, channelId: string | null | undefined) => {
     if (!roomCode || !channelId) return;
     if (roomCode !== activeRoomCode || channelId !== activeChannelId) {
       setChannelLastRead(roomCode, channelId, { timestamp: Date.now() });
@@ -341,10 +389,10 @@ export function useUnreadTracker(activeRoomCode, activeChannelId, profileOrId, s
     });
   }, [activeRoomCode, activeChannelId]);
 
-  const markServerAsRead = useCallback((roomCode) => {
+  const markServerAsRead = useCallback((roomCode: string | null | undefined) => {
     if (!roomCode) return;
     setUnreads((prev) => {
-      const next = {};
+      const next: Record<string, number> = {};
       let changed = false;
       const prefix = `${roomCode}_`;
       for (const [k, v] of Object.entries(prev)) {
@@ -360,8 +408,10 @@ export function useUnreadTracker(activeRoomCode, activeChannelId, profileOrId, s
 
   // Listen for global mark-as-read event emitted from any component
   useEffect(() => {
-    const handleGlobalMarkRead = (e) => {
-      const { roomCode, channelId, all } = e.detail || {};
+    const handleGlobalMarkRead = (e: Event) => {
+      const { roomCode, channelId, all } = (
+        e as CustomEvent<{ roomCode?: string; channelId?: string; all?: boolean }>
+      ).detail || {};
       if (all) {
         setUnreads({});
         return;

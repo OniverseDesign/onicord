@@ -8,17 +8,30 @@ import { soundEngine } from "../lib/soundEngine";
  */
 const SPEECH_NOISE_THRESHOLD = 18;
 
+export interface UseVoiceAfkTrackerOptions {
+  /** Current server object containing afkSettings and channels */
+  server?: {
+    afkSettings?: { channelId?: string; timeout?: number };
+    channels?: Array<{ id: string; name?: string }>;
+  } | null;
+  /** ID of the channel the user is currently connected to */
+  channelId?: string | null;
+  /** Voice connection state and controls */
+  voice: {
+    inVoice?: boolean;
+    muted?: boolean;
+    localPeerId?: string | null;
+    toggleMute?: () => void;
+  };
+  /** Callback to move user to AFK channel */
+  onMoveToAfk?: (channelId: string) => void;
+}
+
 /**
  * Tracks inactivity for users connected to a voice channel.
  * Moves user to the designated AFK channel if they have neither spoken nor typed within the timeout.
- *
- * @param {Object} options
- * @param {Object|null} options.server - Current server object containing afkSettings and channels
- * @param {string|null} options.channelId - ID of the channel the user is currently connected to
- * @param {Object} options.voice - Voice connection state and controls (inVoice, muted, toggleMute, etc.)
- * @param {Function} options.onMoveToAfk - Callback to move user to AFK channel (e.g. joinVoiceChannel(server, afkChannelId))
  */
-export function useVoiceAfkTracker({ server, channelId, voice, onMoveToAfk }) {
+export function useVoiceAfkTracker({ server, channelId, voice, onMoveToAfk }: UseVoiceAfkTrackerOptions): void {
   const { t } = useTranslation();
   const lastActivityRef = useRef(Date.now());
   const hasWarnedRef = useRef(false);
@@ -55,8 +68,10 @@ export function useVoiceAfkTracker({ server, channelId, voice, onMoveToAfk }) {
     };
 
     // 1. Voice activity listener (filtering ambient noise)
-    const handleSpeakingChange = (e) => {
-      const { peerId, isSpeaking, volumeLevel } = e.detail || {};
+    const handleSpeakingChange = (e: Event) => {
+      const { peerId, isSpeaking, volumeLevel } = (
+        e as CustomEvent<{ peerId?: string; isSpeaking?: boolean; volumeLevel?: number }>
+      ).detail || {};
       const isSelf = peerId === "self" || peerId === voice.localPeerId;
       if (!isSelf) return;
 
@@ -67,10 +82,11 @@ export function useVoiceAfkTracker({ server, channelId, voice, onMoveToAfk }) {
     };
 
     // 2. Text / Writing activity listeners
-    const handleKeyDown = (e) => {
+    const handleKeyDown = (e: KeyboardEvent) => {
       // Activity counts if typing into an input/textarea/editor or typing regular keys
-      const targetTag = e.target?.tagName?.toLowerCase();
-      const isInput = targetTag === "input" || targetTag === "textarea" || e.target?.isContentEditable;
+      const target = e.target as HTMLElement | null;
+      const targetTag = target?.tagName?.toLowerCase();
+      const isInput = targetTag === "input" || targetTag === "textarea" || Boolean(target?.isContentEditable);
       if (isInput || e.key.length === 1) {
         resetActivity();
       }

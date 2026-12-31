@@ -1,6 +1,39 @@
-import { worldToScreen } from "./whiteboardConstants";
+import { worldToScreen, type WbPoint } from "./whiteboardConstants";
 
-function renderInProgressStroke(ctx, st) {
+export interface StrokePoint {
+  x?: number;
+  y?: number;
+  rx?: number;
+  ry?: number;
+}
+
+export interface WhiteboardStroke {
+  id?: string;
+  x?: number;
+  y?: number;
+  w?: number;
+  h?: number;
+  points?: StrokePoint[];
+  style?: {
+    stroke?: string;
+    strokeWidth?: number;
+    isHighlighter?: boolean;
+  };
+}
+
+export interface RemoteCursor {
+  x: number;
+  y: number;
+  color?: string;
+  nickname?: string;
+}
+
+export interface CanvasSize {
+  w: number;
+  h: number;
+}
+
+function renderInProgressStroke(ctx: CanvasRenderingContext2D, st: WhiteboardStroke): void {
   const pts = st.points || [];
   if (pts.length === 0) return;
   const w = st.w || 1;
@@ -13,18 +46,28 @@ function renderInProgressStroke(ctx, st) {
   if (st.style?.isHighlighter) ctx.globalAlpha = 0.35;
   ctx.beginPath();
   pts.forEach((pt, idx) => {
-    const px = pt.rx !== undefined ? (st.x || 0) + pt.rx * w : pt.x;
-    const py = pt.ry !== undefined ? (st.y || 0) + pt.ry * h : pt.y;
+    const px = pt.rx !== undefined ? (st.x || 0) + pt.rx * w : (pt.x ?? 0);
+    const py = pt.ry !== undefined ? (st.y || 0) + pt.ry * h : (pt.y ?? 0);
     if (idx === 0) ctx.moveTo(px, py);
     else ctx.lineTo(px, py);
   });
   if (pts.length === 1) {
-    const px = pts[0].rx !== undefined ? (st.x || 0) + pts[0].rx * w : pts[0].x;
-    const py = pts[0].ry !== undefined ? (st.y || 0) + pts[0].ry * h : pts[0].y;
+    const px = pts[0].rx !== undefined ? (st.x || 0) + pts[0].rx * w : (pts[0].x ?? 0);
+    const py = pts[0].ry !== undefined ? (st.y || 0) + pts[0].ry * h : (pts[0].y ?? 0);
     ctx.lineTo(px + 0.1, py + 0.1);
   }
   ctx.stroke();
   ctx.restore();
+}
+
+export interface RenderStrokesCanvasParams {
+  canvas: HTMLCanvasElement | null;
+  canvasSize: CanvasSize;
+  pan: WbPoint;
+  zoom: number;
+  strokes: WhiteboardStroke[];
+  currentStroke?: WhiteboardStroke | null;
+  remoteStrokes?: Iterable<WhiteboardStroke> | null;
 }
 
 export function renderStrokesCanvas({
@@ -35,9 +78,10 @@ export function renderStrokesCanvas({
   strokes,
   currentStroke,
   remoteStrokes,
-}) {
+}: RenderStrokesCanvasParams): void {
   if (!canvas) return;
   const ctx = canvas.getContext("2d");
+  if (!ctx) return;
   const dpr = window.devicePixelRatio || 1;
   const targetW = Math.floor(canvasSize.w * dpr);
   const targetH = Math.floor(canvasSize.h * dpr);
@@ -56,8 +100,18 @@ export function renderStrokesCanvas({
     if (st.w === undefined) renderInProgressStroke(ctx, st);
   }
   if (currentStroke) renderInProgressStroke(ctx, currentStroke);
-  if (remoteStrokes) remoteStrokes.forEach((st) => renderInProgressStroke(ctx, st));
+  if (remoteStrokes) {
+    for (const st of remoteStrokes) renderInProgressStroke(ctx, st);
+  }
   ctx.restore();
+}
+
+export interface RenderCursorsCanvasParams {
+  canvas: HTMLCanvasElement | null;
+  canvasSize: CanvasSize;
+  pan: WbPoint;
+  zoom: number;
+  remoteCursors?: Record<string, RemoteCursor> | null;
 }
 
 export function renderCursorsCanvas({
@@ -66,9 +120,10 @@ export function renderCursorsCanvas({
   pan,
   zoom,
   remoteCursors,
-}) {
+}: RenderCursorsCanvasParams): void {
   if (!canvas) return;
   const ctx = canvas.getContext("2d");
+  if (!ctx) return;
   const dpr = window.devicePixelRatio || 1;
   const targetW = Math.floor(canvasSize.w * dpr);
   const targetH = Math.floor(canvasSize.h * dpr);

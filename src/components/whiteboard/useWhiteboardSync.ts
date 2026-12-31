@@ -1,5 +1,90 @@
 import { useEffect, useRef, useState, useCallback } from "react";
-import { mergeWhiteboardElements, WB_COLORS } from "./whiteboardConstants";
+import { mergeWhiteboardElements, WB_COLORS, type WbElementLike } from "./whiteboardConstants";
+
+export interface WhiteboardElement extends WbElementLike {
+  type?: string;
+  deleted?: boolean;
+  locked?: boolean;
+  fromId?: string;
+  toId?: string;
+  text?: string;
+  x?: number;
+  y?: number;
+  w?: number;
+  h?: number;
+  updatedBy?: string | null;
+  style?: Record<string, unknown>;
+}
+
+interface UndoEntry {
+  id: string;
+  prev: WhiteboardElement | null;
+}
+
+interface RemoteCursorEntry {
+  nickname: string;
+  x: number;
+  y: number;
+  color: string;
+  time: number;
+}
+
+interface RemoteEditingEntry {
+  userId: string;
+  nickname: string;
+  time: number;
+}
+
+interface WbIncomingEvent {
+  type?: string;
+  roomCode?: string;
+  channelId?: string;
+  userId?: string;
+  nickname?: string;
+  targetUserId?: string;
+  elementId?: string;
+  x?: number;
+  y?: number;
+  color?: string;
+  stroke?: WhiteboardElement;
+  element?: WhiteboardElement;
+  elements?: WhiteboardElement[];
+  clearedAt?: number;
+}
+
+interface CopilotWbUpdate {
+  id?: string;
+  text?: string;
+  x?: number;
+  y?: number;
+  w?: number;
+  h?: number;
+  color?: string;
+}
+
+interface CopilotWbDetail {
+  roomCode?: string;
+  channelId?: string;
+  op?: string;
+  elements?: WhiteboardElement[];
+  updates?: CopilotWbUpdate[];
+  deleteIds?: string[];
+  resolve?: (result: unknown) => void;
+}
+
+interface WbWriteOptions {
+  recordUndo?: boolean;
+  broadcast?: boolean;
+}
+
+export interface UseWhiteboardSyncParams {
+  roomCode: string;
+  channelId: string;
+  myId: string;
+  myName?: string;
+  onBoardResetUi?: () => void;
+  onFlameInteraction?: () => void;
+}
 
 export function useWhiteboardSync({
   roomCode,
@@ -8,22 +93,26 @@ export function useWhiteboardSync({
   myName,
   onBoardResetUi,
   onFlameInteraction,
-}) {
+}: UseWhiteboardSyncParams) {
   const storageKey = `onicord_wb_${roomCode}_${channelId}`;
 
-  const [elementsMap, setElementsMap] = useState(() => new Map());
-  const elementsMapRef = useRef(elementsMap);
+  const [elementsMap, setElementsMap] = useState<Map<string, WhiteboardElement>>(() => new Map());
+  const elementsMapRef = useRef<Map<string, WhiteboardElement>>(elementsMap);
   elementsMapRef.current = elementsMap;
   const boardClearedAtRef = useRef(0);
 
-  const [undoStack, setUndoStack] = useState([]);
-  const [redoStack, setRedoStack] = useState([]);
-  const [remoteCursors, setRemoteCursors] = useState({});
-  const [remoteEditing, setRemoteEditing] = useState({});
-  const remoteInProgressStrokes = useRef(new Map());
+  const [undoStack, setUndoStack] = useState<UndoEntry[][]>([]);
+  const [redoStack, setRedoStack] = useState<UndoEntry[][]>([]);
+  const [remoteCursors, setRemoteCursors] = useState<Record<string, RemoteCursorEntry>>({});
+  const [remoteEditing, setRemoteEditing] = useState<Record<string, RemoteEditingEntry>>({});
+  const remoteInProgressStrokes = useRef<Map<string, WhiteboardElement>>(new Map());
 
-  const saveTimerRef = useRef(null);
-  const pendingSaveRef = useRef(null);
+  const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pendingSaveRef = useRef<{
+    key: string;
+    clearedAt: number;
+    map: Map<string, WhiteboardElement>;
+  } | null>(null);
   const lastFlameAtRef = useRef(0);
 
   const notifyFlame = useCallback(() => {
@@ -49,7 +138,7 @@ export function useWhiteboardSync({
 
   // Debounced localStorage write (300ms) so typing & dragging never block main thread
   const saveToStorage = useCallback(
-    (map, clearedAtOverride = null, immediate = false) => {
+    (map: Map<string, WhiteboardElement>, clearedAtOverride: number | null = null, immediate = false) => {
       const clearedAt =
         clearedAtOverride !== null ? clearedAtOverride : boardClearedAtRef.current;
       pendingSaveRef.current = { key: storageKey, clearedAt, map };
@@ -73,7 +162,7 @@ export function useWhiteboardSync({
   }, [flushSaveToStorage]);
 
   const emitWbEvent = useCallback(
-    (payload) => {
+    (payload: Record<string, unknown>) => {
       if (!window.electronAPI?.sendWhiteboardEvent) return;
       window.electronAPI.sendWhiteboardEvent(
         {
@@ -98,12 +187,14 @@ export function useWhiteboardSync({
     setRemoteEditing({});
     remoteInProgressStrokes.current.clear();
 
-    let initialMap = new Map();
+    let initialMap = new Map<string, WhiteboardElement>();
     let initialClearedAt = 0;
     try {
       const raw = localStorage.getItem(storageKey);
       if (raw) {
-        const parsed = JSON.parse(raw);
+        const parsed = JSON.parse(raw) as
+          | WhiteboardElement[]
+          | { elements?: WhiteboardElement[]; clearedAt?: number };
         const list = Array.isArray(parsed)
           ? parsed
           : Array.isArray(parsed?.elements)
@@ -125,7 +216,8 @@ export function useWhiteboardSync({
     let cancelled = false;
     window.electronAPI
       ?.loadWhiteboardChannel?.(roomCode, channelId)
-      .then((sqliteSnap) => {
+      .then((rawSnap: unknown) => {
+        const sqliteSnap = rawSnap as { clearedAt?: number; elements?: WhiteboardElement[] } | null | undefined;
         if (cancelled || !sqliteSnap) return;
         const sqlClearedAt = sqliteSnap.clearedAt || 0;
         if (sqlClearedAt > boardClearedAtRef.current) {
@@ -135,7 +227,7 @@ export function useWhiteboardSync({
           setElementsMap((prev) => {
             let base = prev;
             if (sqlClearedAt > 0) {
-              base = new Map();
+              base = new Map<string, WhiteboardElement>();
               prev.forEach((el, k) => {
                 if ((el.updatedAt || 0) >= sqlClearedAt) base.set(k, el);
               });
@@ -165,8 +257,8 @@ export function useWhiteboardSync({
 
   // Upsert single element
   const upsertElement = useCallback(
-    (el, { recordUndo = true, broadcast = true } = {}) => {
-      const nextEl = {
+    (el: WhiteboardElement, { recordUndo = true, broadcast = true }: WbWriteOptions = {}) => {
+      const nextEl: WhiteboardElement = {
         ...el,
         updatedAt: Date.now(),
         updatedBy: myId,
@@ -193,17 +285,17 @@ export function useWhiteboardSync({
 
   // Batch upsert elements in one P2P message + one undo entry
   const upsertBatch = useCallback(
-    (items, { recordUndo = true, broadcast = true } = {}) => {
+    (items: WhiteboardElement[], { recordUndo = true, broadcast = true }: WbWriteOptions = {}) => {
       if (!Array.isArray(items) || items.length === 0) return [];
       const now = Date.now();
-      const nextItems = items.map((el) => ({
+      const nextItems: WhiteboardElement[] = items.map((el) => ({
         ...el,
         updatedAt: now,
         updatedBy: myId,
       }));
       setElementsMap((prev) => {
         if (recordUndo) {
-          const undoEntries = nextItems.map((ni) => ({
+          const undoEntries: UndoEntry[] = nextItems.map((ni) => ({
             id: ni.id,
             prev: prev.get(ni.id) || null,
           }));
@@ -230,19 +322,20 @@ export function useWhiteboardSync({
 
   // Delete element (with cascade to attached connectors)
   const deleteElementsByIds = useCallback(
-    (ids, { recordUndo = true, broadcast = true } = {}) => {
+    (ids: string[], { recordUndo = true, broadcast = true }: WbWriteOptions = {}) => {
       if (!Array.isArray(ids) || ids.length === 0) return;
       const now = Date.now();
       const idSet = new Set(ids);
-      const tombs = [];
-      const undoEntries = [];
+      const tombs: WhiteboardElement[] = [];
+      const undoEntries: UndoEntry[] = [];
 
       elementsMapRef.current.forEach((cand) => {
         if (!cand || cand.deleted) return;
         const isDirect = idSet.has(cand.id) && !cand.locked;
         const isAttachedConnector =
           cand.type === "connector" &&
-          (idSet.has(cand.fromId) || idSet.has(cand.toId));
+          ((cand.fromId !== undefined && idSet.has(cand.fromId)) ||
+            (cand.toId !== undefined && idSet.has(cand.toId)));
         if (isDirect || isAttachedConnector) {
           undoEntries.push({ id: cand.id, prev: cand });
           tombs.push({
@@ -290,7 +383,7 @@ export function useWhiteboardSync({
     setRedoStack((r) => [...r, redoEntries]);
 
     const now = Date.now();
-    const toBroadcast = [];
+    const toBroadcast: WhiteboardElement[] = [];
     setElementsMap((prev) => {
       const next = new Map(prev);
       for (const action of batch) {
@@ -326,7 +419,7 @@ export function useWhiteboardSync({
     setUndoStack((u) => [...u, undoEntries]);
 
     const now = Date.now();
-    const toBroadcast = [];
+    const toBroadcast: WhiteboardElement[] = [];
     setElementsMap((prev) => {
       const next = new Map(prev);
       for (const action of batch) {
@@ -362,33 +455,36 @@ export function useWhiteboardSync({
   useEffect(() => {
     if (!window.electronAPI?.onWhiteboardEvent) return;
 
-    const unsub = window.electronAPI.onWhiteboardEvent((data) => {
+    const unsub = window.electronAPI.onWhiteboardEvent((rawData: unknown) => {
+      const data = rawData as WbIncomingEvent | null | undefined;
       if (!data || data.channelId !== channelId || data.roomCode !== roomCode) return;
       if (data.userId === myId) return;
 
-      if (data.type === "cursor") {
+      if (data.type === "cursor" && data.userId) {
+        const cursorUserId = data.userId;
         setRemoteCursors((prev) => ({
           ...prev,
-          [data.userId]: {
+          [cursorUserId]: {
             nickname: data.nickname || "User",
-            x: data.x,
-            y: data.y,
+            x: data.x ?? 0,
+            y: data.y ?? 0,
             color: data.color || "#38BDF8",
             time: Date.now(),
           },
         }));
-      } else if (data.type === "editing-element") {
+      } else if (data.type === "editing-element" && data.userId) {
+        const editingUserId = data.userId;
         setRemoteEditing((prev) => {
           const next = { ...prev };
           if (data.elementId) {
             next[data.elementId] = {
-              userId: data.userId,
+              userId: editingUserId,
               nickname: data.nickname || "User",
               time: Date.now(),
             };
           } else {
             Object.keys(next).forEach((k) => {
-              if (next[k].userId === data.userId) delete next[k];
+              if (next[k].userId === editingUserId) delete next[k];
             });
           }
           return next;
@@ -396,11 +492,12 @@ export function useWhiteboardSync({
       } else if (data.type === "stroke-progress" && data.stroke) {
         remoteInProgressStrokes.current.set(data.stroke.id, data.stroke);
       } else if ((data.type === "op:upsert" || data.type === "op:delete") && data.element) {
+        const incomingEl = data.element;
         if (data.type === "op:upsert") {
-          remoteInProgressStrokes.current.delete(data.element.id);
+          remoteInProgressStrokes.current.delete(incomingEl.id);
         }
         setElementsMap((prev) => {
-          const next = mergeWhiteboardElements(prev, [data.element]);
+          const next = mergeWhiteboardElements(prev, [incomingEl]);
           if (next !== prev) saveToStorage(next);
           return next;
         });
@@ -438,7 +535,7 @@ export function useWhiteboardSync({
         setElementsMap((prev) => {
           let base = prev;
           if (remoteClearedAt > 0) {
-            const pruned = new Map();
+            const pruned = new Map<string, WhiteboardElement>();
             prev.forEach((el, k) => {
               if ((el.updatedAt || 0) >= remoteClearedAt) {
                 pruned.set(k, el);
@@ -488,8 +585,8 @@ export function useWhiteboardSync({
 
   // Copilot live whiteboard bridge (preserves Undo stack, locked guard, and connector cascade)
   useEffect(() => {
-    const handleCopilotOp = (event) => {
-      const detail = event?.detail;
+    const handleCopilotOp = (event: Event) => {
+      const detail = (event as CustomEvent<CopilotWbDetail>).detail;
       if (!detail || detail.roomCode !== roomCode || detail.channelId !== channelId) {
         return;
       }
@@ -510,7 +607,7 @@ export function useWhiteboardSync({
       if (detail.op === "update_elements") {
         const updates = Array.isArray(detail.updates) ? detail.updates : [];
         const deleteIds = Array.isArray(detail.deleteIds) ? detail.deleteIds : [];
-        const toUpsert = [];
+        const toUpsert: WhiteboardElement[] = [];
         let skippedLocked = 0;
 
         for (const u of updates) {
@@ -521,7 +618,7 @@ export function useWhiteboardSync({
             skippedLocked++;
             continue;
           }
-          const nextStyle = { ...(existing.style || {}) };
+          const nextStyle: Record<string, unknown> = { ...(existing.style || {}) };
           if (u.color) {
             const paletteColor = WB_COLORS.find((c) => c.id === u.color);
             if (paletteColor) {
@@ -544,7 +641,7 @@ export function useWhiteboardSync({
           upsertBatch(toUpsert, { recordUndo: true, broadcast: true });
         }
 
-        const deletableIds = [];
+        const deletableIds: string[] = [];
         for (const id of deleteIds) {
           const existing = elementsMapRef.current.get(id);
           if (!existing || existing.deleted) continue;

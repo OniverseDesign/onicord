@@ -3,7 +3,31 @@ import { notificationManager } from "../lib/notificationManager";
 import i18n from "../i18n/config";
 import { setUpdateDownloaded } from "../lib/updateState";
 
-export function useAppUpdater() {
+interface UpdateStatusEvent {
+  status?: string;
+  version?: string;
+  isPortable?: boolean;
+}
+
+interface UpdateCheckResult {
+  status?: string;
+  updateInfo?: {
+    version?: string;
+    isPortable?: boolean;
+  };
+}
+
+interface PluginUpdateCheckResult {
+  success?: boolean;
+  updates?: unknown[];
+}
+
+interface PluginUpdateAllResult {
+  success?: boolean;
+  updatedCount?: number;
+}
+
+export function useAppUpdater(): void {
   const hasNotifiedAppRef = useRef(false);
   const hasNotifiedDownloadedRef = useRef(false);
   const hasCheckedPluginsRef = useRef(false);
@@ -13,7 +37,8 @@ export function useAppUpdater() {
     if (!api) return;
 
     // 1. Listen for push events from Electron update service
-    const unsubscribe = api.onUpdateStatus?.((data) => {
+    const unsubscribe = api.onUpdateStatus?.((rawData: unknown) => {
+      const data = rawData as UpdateStatusEvent | null | undefined;
       if (data?.status === "downloaded" && data?.version) {
         setUpdateDownloaded(data.version);
         if (!hasNotifiedDownloadedRef.current) {
@@ -32,7 +57,7 @@ export function useAppUpdater() {
     const timer = setTimeout(async () => {
       if (api.checkForUpdates) {
         try {
-          const res = await api.checkForUpdates();
+          const res = (await api.checkForUpdates()) as UpdateCheckResult | null | undefined;
           if (res?.status === "ok" && res?.updateInfo?.version && res?.updateInfo?.isPortable) {
             if (!hasNotifiedAppRef.current) {
               hasNotifiedAppRef.current = true;
@@ -50,7 +75,9 @@ export function useAppUpdater() {
       if (api.checkForUpdates) {
         try {
           await api.checkForUpdates();
-        } catch (_) {}
+        } catch {
+          // ignore periodic check errors
+        }
       }
     }, 2 * 60 * 60 * 1000);
 
@@ -58,22 +85,24 @@ export function useAppUpdater() {
     const checkPluginUpdatesRoutine = async () => {
       if (!api.checkPluginUpdates) return;
       try {
-        const result = await api.checkPluginUpdates();
+        const result = (await api.checkPluginUpdates()) as PluginUpdateCheckResult | null | undefined;
         if (result?.success && Array.isArray(result.updates) && result.updates.length > 0) {
           // Check if auto-update is allowed from profile
           let autoUpdate = true;
           if (api.getProfile) {
             try {
-              const prof = await api.getProfile();
+              const prof = (await api.getProfile()) as { general?: { autoUpdatePlugins?: boolean } } | null;
               if (prof?.general?.autoUpdatePlugins === false) {
                 autoUpdate = false;
               }
-            } catch (_) {}
+            } catch {
+              // ignore profile fetch errors
+            }
           }
 
           if (autoUpdate && api.updateAllPlugins) {
-            const updateRes = await api.updateAllPlugins();
-            if (updateRes?.success && updateRes.updatedCount > 0) {
+            const updateRes = (await api.updateAllPlugins()) as PluginUpdateAllResult | null | undefined;
+            if (updateRes?.success && (updateRes.updatedCount ?? 0) > 0) {
               notificationManager.showToast(
                 i18n.t("settings.plugins.updatedTitle", "Complementos actualizados"),
                 i18n.t("settings.plugins.autoUpdatedMsg", {

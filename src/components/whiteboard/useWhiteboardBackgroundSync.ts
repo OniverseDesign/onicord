@@ -1,13 +1,31 @@
 import { useEffect } from "react";
-import { mergeWhiteboardElements } from "./whiteboardConstants";
+import { mergeWhiteboardElements, type WbElementLike } from "./whiteboardConstants";
 
-function readBoardStorage(storageKey) {
+interface WhiteboardEventPayload {
+  type?: string;
+  roomCode?: string;
+  channelId?: string;
+  userId?: string;
+  targetUserId?: string;
+  element?: WbElementLike;
+  elements?: WbElementLike[];
+  clearedAt?: number;
+}
+
+interface WhiteboardChannelLike {
+  id: string;
+  type?: string;
+}
+
+function readBoardStorage(storageKey: string): { clearedAt: number; map: Map<string, WbElementLike> } {
   let clearedAt = 0;
-  const map = new Map();
+  const map = new Map<string, WbElementLike>();
   try {
     const raw = localStorage.getItem(storageKey);
     if (raw) {
-      const parsed = JSON.parse(raw);
+      const parsed = JSON.parse(raw) as
+        | WbElementLike[]
+        | { elements?: WbElementLike[]; clearedAt?: number };
       const list = Array.isArray(parsed)
         ? parsed
         : Array.isArray(parsed?.elements)
@@ -26,7 +44,7 @@ function readBoardStorage(storageKey) {
   return { clearedAt, map };
 }
 
-function writeBoardStorage(storageKey, clearedAt, map) {
+function writeBoardStorage(storageKey: string, clearedAt: number, map: Map<string, WbElementLike>): void {
   try {
     const arr = Array.from(map.values()).slice(-800);
     localStorage.setItem(storageKey, JSON.stringify({ clearedAt, elements: arr }));
@@ -40,11 +58,11 @@ function writeBoardStorage(storageKey, clearedAt, map) {
  * even when the user is viewing another channel (e.g. text/voice).
  */
 export function useWhiteboardBackgroundSync(
-  roomCode,
-  myId,
-  activeWhiteboardChannelId,
-  channels = []
-) {
+  roomCode: string | null | undefined,
+  myId: string | null | undefined,
+  activeWhiteboardChannelId: string | null | undefined,
+  channels: WhiteboardChannelLike[] = []
+): void {
   // Proactively request sync for non-active whiteboard channels on server join / peer reconnect
   useEffect(() => {
     if (!roomCode || !myId || !window.electronAPI?.sendWhiteboardEvent) return;
@@ -55,7 +73,7 @@ export function useWhiteboardBackgroundSync(
 
     const requestAll = () => {
       wbChannels.forEach((ch) => {
-        window.electronAPI.sendWhiteboardEvent(
+        window.electronAPI?.sendWhiteboardEvent(
           {
             type: "sync:request",
             roomCode,
@@ -78,7 +96,8 @@ export function useWhiteboardBackgroundSync(
   useEffect(() => {
     if (!roomCode || !myId || !window.electronAPI?.onWhiteboardEvent) return;
 
-    const unsub = window.electronAPI.onWhiteboardEvent((data) => {
+    const unsub = window.electronAPI.onWhiteboardEvent((rawData: unknown) => {
+      const data = rawData as WhiteboardEventPayload | null | undefined;
       if (!data || data.roomCode !== roomCode || !data.channelId) return;
       if (data.userId === myId) return;
       // Active channel is handled directly by WhiteboardStage
