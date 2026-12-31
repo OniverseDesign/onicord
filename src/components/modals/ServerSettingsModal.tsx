@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect, lazy, Suspense } from "react";
+import { useState, useMemo, useEffect, lazy, Suspense, type DragEvent as ReactDragEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { checkPermission } from "../../lib/permissionsHelper";
 import { copyTextToClipboard } from "../../lib/clipboard";
@@ -22,7 +22,126 @@ const ServerPluginsTab = lazy(() => import("../settings/ServerPluginsTab"));
 const ServerWebhooksTab = lazy(() => import("../settings/ServerWebhooksTab"));
 const ServerDiscoverTab = lazy(() => import("../settings/ServerDiscoverTab"));
 
-const DEFAULT_DISCOVER_CONFIG = {
+interface ChannelItem {
+  id: string;
+  type: string;
+  name: string;
+  parentId?: string | null;
+  nsfw?: boolean;
+  isPrivate?: boolean;
+  allowedRoles?: string[];
+  hasSpeakRestrictions?: boolean;
+  disallowedSpeakRoles?: string[];
+  [key: string]: unknown;
+}
+
+interface RoleItem {
+  id: string;
+  name?: string;
+  color?: string;
+  position?: number;
+  permissions?: Record<string, boolean>;
+  [key: string]: unknown;
+}
+
+interface MemberItem {
+  id?: string;
+  userId?: string;
+  peerId?: string;
+  name?: string;
+  nickname?: string;
+  avatar?: string | null;
+  customStatus?: string | null;
+  joinedAt?: number | null;
+  [key: string]: unknown;
+}
+
+interface DiscoverConfig {
+  enabled: boolean;
+  accessMode: string;
+  category: string;
+  description: string;
+  tags: string[];
+  pendingRequests: unknown[];
+  [key: string]: unknown;
+}
+
+interface RoleSettings {
+  enabled: boolean;
+  roleId: string | null;
+}
+
+interface WelcomeSettings {
+  enabled: boolean;
+  channelId: string | null;
+  template: string;
+}
+
+interface AfkSettings {
+  channelId: string | null;
+  timeout?: number;
+}
+
+interface ActiveInviteInfo {
+  revoked?: boolean;
+  inviteSecret?: string;
+  expiresAt?: number | string | null;
+}
+
+interface ServerLike {
+  id?: string;
+  roomCode?: string;
+  roomSecret?: string;
+  name?: string;
+  icon?: string | null;
+  banner?: string | null;
+  ownerId?: string;
+  isOwner?: boolean;
+  channels?: ChannelItem[];
+  disableFlameSystem?: boolean;
+  groupByRoles?: boolean;
+  allowExecutableFiles?: boolean;
+  roles?: RoleItem[];
+  userRoles?: Record<string, string | string[]>;
+  iceServers?: unknown[];
+  directConnectionEnabled?: boolean;
+  directIP?: string;
+  directPort?: number | string;
+  bannedUsers?: string[];
+  kickedUsers?: Record<string, number>;
+  plugins?: unknown[];
+  discoverConfig?: DiscoverConfig;
+  defaultRoleSettings?: RoleSettings;
+  welcomeSettings?: WelcomeSettings;
+  afkSettings?: AfkSettings;
+  automodSettings?: unknown;
+  activeInvite?: ActiveInviteInfo;
+  savedMembers?: MemberItem[] | Record<string, MemberItem>;
+  [key: string]: unknown;
+}
+
+interface ProfileLike {
+  id?: string;
+  nickname?: string;
+  avatar?: string | null;
+  [key: string]: unknown;
+}
+
+export interface ServerSettingsModalProps {
+  server: ServerLike | null | undefined;
+  peers?: MemberItem[];
+  profile?: ProfileLike | null;
+  onClose: () => void;
+  onSaved?: (updated: ServerLike & { id: string }) => unknown;
+  onSave?: (updated: ServerLike & { id: string }) => unknown;
+  sanitizedMembersList?: MemberItem[];
+  servers?: ServerLike[];
+  onLeave?: () => void;
+  onRefreshServers?: () => unknown;
+  onProfileChange?: (updated: unknown) => void;
+}
+
+const DEFAULT_DISCOVER_CONFIG: DiscoverConfig = {
   enabled: false,
   accessMode: "public",
   category: "General",
@@ -31,12 +150,12 @@ const DEFAULT_DISCOVER_CONFIG = {
   pendingRequests: [],
 };
 
-const DEFAULT_ROLE_SETTINGS = { enabled: false, roleId: null };
-const DEFAULT_WELCOME_SETTINGS = { enabled: false, channelId: null, template: "" };
-const DEFAULT_AFK_SETTINGS = { channelId: null, timeout: 300 };
-const DEFAULT_AUTOMOD_SETTINGS = null;
+const DEFAULT_ROLE_SETTINGS: RoleSettings = { enabled: false, roleId: null };
+const DEFAULT_WELCOME_SETTINGS: WelcomeSettings = { enabled: false, channelId: null, template: "" };
+const DEFAULT_AFK_SETTINGS: AfkSettings = { channelId: null, timeout: 300 };
+const DEFAULT_AUTOMOD_SETTINGS: unknown = null;
 
-function slugId(prefix, name) {
+function slugId(prefix: string, name: string): string {
   const base = name
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")
@@ -53,24 +172,20 @@ export default function ServerSettingsModal({
   onSaved,
   onSave,
   sanitizedMembersList = [],
-  servers,
-  onLeave,
-  onRefreshServers,
-  onProfileChange,
-}) {
+}: ServerSettingsModalProps) {
   const { t } = useTranslation();
 
-  const serverWithCopy = useMemo(() => {
+  const serverWithCopy = useMemo<ServerLike | null>(() => {
     if (!server) return null;
-    const copy = { ...server };
+    const copy: ServerLike = { ...server };
     if (!copy.ownerId && copy.isOwner && profile?.id) {
       copy.ownerId = profile.id;
     }
     return copy;
   }, [server, profile?.id]);
 
-  const hasAdvanced = checkPermission(serverWithCopy, profile?.id, "view_advanced_settings");
-  const hasAdmin = checkPermission(serverWithCopy, profile?.id, "admin");
+  const hasAdvanced = checkPermission(serverWithCopy, profile?.id || "", "view_advanced_settings");
+  const hasAdmin = checkPermission(serverWithCopy, profile?.id || "", "admin");
 
   const SECTIONS = useMemo(
     () => {
@@ -226,7 +341,7 @@ export default function ServerSettingsModal({
   const [integrationsSubTab, setIntegrationsSubTab] = useState("plugins");
   const [systemSubTab, setSystemSubTab] = useState(() => (hasAdvanced ? "network" : "storage"));
 
-  const handleSectionChange = (nextSection, featureId = null) => {
+  const handleSectionChange = (nextSection: string, featureId: string | null = null) => {
     setSection(nextSection);
     if (featureId === "memberList" || featureId === "memberKickBan") {
       setMembersRolesSubTab("members");
@@ -281,18 +396,18 @@ export default function ServerSettingsModal({
   );
 
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState(null);
+  const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
-  const [defaultRoleSettings, setDefaultRoleSettings] = useState(
+  const [defaultRoleSettings, setDefaultRoleSettings] = useState<RoleSettings>(
     server?.defaultRoleSettings ?? DEFAULT_ROLE_SETTINGS
   );
-  const [welcomeSettings, setWelcomeSettings] = useState(
+  const [welcomeSettings, setWelcomeSettings] = useState<WelcomeSettings>(
     server?.welcomeSettings ?? DEFAULT_WELCOME_SETTINGS
   );
-  const [afkSettings, setAfkSettings] = useState(
+  const [afkSettings, setAfkSettings] = useState<AfkSettings>(
     server?.afkSettings ?? DEFAULT_AFK_SETTINGS
   );
-  const [automodSettings, setAutomodSettings] = useState(
+  const [automodSettings, setAutomodSettings] = useState<unknown>(
     server?.automodSettings ?? DEFAULT_AUTOMOD_SETTINGS
   );
 
@@ -332,8 +447,9 @@ export default function ServerSettingsModal({
       setKickedUsers(server.kickedUsers);
     }
     if (server.discoverConfig?.pendingRequests) {
+      const pendingRequests = server.discoverConfig.pendingRequests;
       setDiscoverConfig((prev) =>
-        prev ? { ...prev, pendingRequests: server.discoverConfig.pendingRequests } : prev
+        prev ? { ...prev, pendingRequests } : prev
       );
     }
   }, [server?.bannedUsers, server?.kickedUsers, server?.discoverConfig?.pendingRequests]);
@@ -351,13 +467,13 @@ export default function ServerSettingsModal({
     if (!hasAdvanced && systemSubTab === "network") setSystemSubTab("storage");
   }, [hasAdmin, hasAdvanced, membersRolesSubTab, invitesSubTab, systemSubTab]);
 
-  const updateChannelById = (id, field, value) => {
+  const updateChannelById = (id: string, field: string, value: unknown) => {
     setChannels((prev) =>
       prev.map((c) => (c.id === id ? { ...c, [field]: value } : c)),
     );
   };
 
-  const addChannel = (type, parentId = null) => {
+  const addChannel = (type: string, parentId: string | null = null) => {
     const isAfkType = type === "afk";
     const effectiveType = isAfkType ? "voice" : type;
     const defaultName =
@@ -410,7 +526,7 @@ export default function ServerSettingsModal({
     }
   };
 
-  const removeChannelById = (id) => {
+  const removeChannelById = (id: string) => {
     if (afkSettings?.channelId === id) {
       setAfkSettings((prev) => ({ ...prev, channelId: null }));
     }
@@ -421,7 +537,7 @@ export default function ServerSettingsModal({
           ? prev.filter((c) => c.id !== id && c.parentId !== id)
           : prev.filter((c) => c.id !== id);
 
-      const isCatNode = (c) =>
+      const isCatNode = (c: ChannelItem) =>
         c.type === "category" || String(c.id).startsWith("cat-");
       if (next.filter((c) => !isCatNode(c)).length < 1) {
         setError("At least one channel must remain");
@@ -432,18 +548,18 @@ export default function ServerSettingsModal({
     });
   };
 
-  const handleDragStart = (e, type, id) => {
+  const handleDragStart = (e: ReactDragEvent<HTMLElement>, type: string, id: string) => {
     e.dataTransfer.setData("dragType", type);
     e.dataTransfer.setData("dragId", id);
     e.dataTransfer.effectAllowed = "move";
   };
 
-  const handleDragOver = (e) => {
+  const handleDragOver = (e: ReactDragEvent<HTMLElement>) => {
     e.preventDefault();
     e.dataTransfer.dropEffect = "move";
   };
 
-  const handleDropChannel = (e, targetCatId, targetChannelId = null) => {
+  const handleDropChannel = (e: ReactDragEvent<HTMLElement>, targetCatId: string | null, targetChannelId: string | null = null) => {
     e.preventDefault();
     e.stopPropagation();
     const type = e.dataTransfer.getData("dragType");
@@ -473,7 +589,7 @@ export default function ServerSettingsModal({
     });
   };
 
-  const handleDropCategory = (e, targetCatId) => {
+  const handleDropCategory = (e: ReactDragEvent<HTMLElement>, targetCatId: string) => {
     e.preventDefault();
     e.stopPropagation();
     const type = e.dataTransfer.getData("dragType");
@@ -497,13 +613,13 @@ export default function ServerSettingsModal({
     });
   };
 
-  const handleRoleDragStart = (e, type, roleId) => {
+  const handleRoleDragStart = (e: ReactDragEvent<HTMLElement>, type: string, roleId: string) => {
     e.dataTransfer.setData("dragType", type);
     e.dataTransfer.setData("dragId", roleId);
     e.dataTransfer.effectAllowed = "move";
   };
 
-  const handleRoleDrop = (e, targetRoleId = null) => {
+  const handleRoleDrop = (e: ReactDragEvent<HTMLElement>, targetRoleId: string | null = null) => {
     e.preventDefault();
     e.stopPropagation();
     const type = e.dataTransfer.getData("dragType");
@@ -553,32 +669,35 @@ export default function ServerSettingsModal({
     setNuevoRoleName("");
   };
 
-  const handleUpdateRole = (id, field, value) => {
+  const handleUpdateRole = (id: string, field: string, value: unknown) => {
     setRoles(roles.map((r) => (r.id === id ? { ...r, [field]: value } : r)));
   };
 
-  const handleRemoveRole = (id) => {
+  const handleRemoveRole = (id: string) => {
     setRoles(roles.filter((r) => r.id !== id));
-    const copiaUserRoles = { ...userRoles };
+    const copiaUserRoles: Record<string, string | string[]> = { ...userRoles };
     Object.keys(copiaUserRoles).forEach((uid) => {
-      if (Array.isArray(copiaUserRoles[uid])) {
-        copiaUserRoles[uid] = copiaUserRoles[uid].filter((rId) => rId !== id);
-        if (copiaUserRoles[uid].length === 0) delete copiaUserRoles[uid];
-      } else if (copiaUserRoles[uid] === id) {
+      const entry = copiaUserRoles[uid];
+      if (Array.isArray(entry)) {
+        const nextEntry = entry.filter((rId) => rId !== id);
+        if (nextEntry.length === 0) delete copiaUserRoles[uid];
+        else copiaUserRoles[uid] = nextEntry;
+      } else if (entry === id) {
         delete copiaUserRoles[uid];
       }
     });
     setUserRoles(copiaUserRoles);
   };
 
-  const handleAssignRole = (userId, roleId) => {
+  const handleAssignRole = (userId: string, roleId: string) => {
     if (!roleId) return;
     setUserRoles((prev) => {
-      const next = { ...prev };
-      const currentRoles = Array.isArray(next[userId])
-        ? next[userId]
-        : next[userId]
-          ? [next[userId]]
+      const next: Record<string, string | string[]> = { ...prev };
+      const existing = next[userId];
+      const currentRoles = Array.isArray(existing)
+        ? existing
+        : existing
+          ? [existing]
           : [];
 
       if (!currentRoles.includes(roleId)) {
@@ -588,13 +707,14 @@ export default function ServerSettingsModal({
     });
   };
 
-  const handleRemoveUserRole = (userId, roleId) => {
+  const handleRemoveUserRole = (userId: string, roleId: string) => {
     setUserRoles((prev) => {
-      const next = { ...prev };
-      const currentRoles = Array.isArray(next[userId])
-        ? next[userId]
-        : next[userId]
-          ? [next[userId]]
+      const next: Record<string, string | string[]> = { ...prev };
+      const existing = next[userId];
+      const currentRoles = Array.isArray(existing)
+        ? existing
+        : existing
+          ? [existing]
           : [];
 
       const filtered = currentRoles.filter((id) => id !== roleId);
@@ -608,6 +728,7 @@ export default function ServerSettingsModal({
   };
 
   const copyCode = async () => {
+    if (!server) return;
     const activeInv = server?.activeInvite;
     const isActiveManaged = Boolean(
       activeInv &&
@@ -615,15 +736,16 @@ export default function ServerSettingsModal({
       activeInv.inviteSecret &&
       (!activeInv.expiresAt || Date.now() < Number(activeInv.expiresAt))
     );
-    const targetUrl = isActiveManaged
-      ? getWebInviteUrl(server.roomCode, server.name, activeInv.inviteSecret, { isManagedInvite: true })
-      : getWebInviteUrl(server.roomCode, server.name, server.roomSecret);
+    const targetUrl = isActiveManaged && activeInv?.inviteSecret
+      ? getWebInviteUrl(server.roomCode || "", server.name || "", activeInv.inviteSecret, { isManagedInvite: true })
+      : getWebInviteUrl(server.roomCode || "", server.name || "", server.roomSecret);
     await copyTextToClipboard(targetUrl);
     setCopied(true);
     setTimeout(() => setCopied(false), 2500);
   };
 
   const handleSave = async () => {
+    if (!serverWithCopy?.id || !window.electronAPI?.updateServerSettings) return;
     if (!name.trim()) {
       setError("Name is required");
       return;
@@ -678,12 +800,12 @@ export default function ServerSettingsModal({
             nsfw: Boolean(c.nsfw),
           };
         }),
-      });
+      } as never);
       const notifySave = onSaved || onSave;
-      notifySave?.(updated);
+      notifySave?.(updated as unknown as ServerLike & { id: string });
       onClose();
     } catch (err) {
-      setError(err.message || "Could not save");
+      setError(err instanceof Error ? err.message : "Could not save");
     } finally {
       setBusy(false);
     }
@@ -753,14 +875,18 @@ export default function ServerSettingsModal({
   };
 
   const todosLosMiembros = useMemo(() => {
-    const memberMap = new Map();
+    const memberMap = new Map<string, MemberItem>();
 
     // 1. Incorporate persisted historical members so offline users remain visible
     const saved = server?.savedMembers || serverWithCopy?.savedMembers;
-    const savedList = Array.isArray(saved)
+    const savedRecord =
+      !Array.isArray(saved) && typeof saved === "object" && saved !== null
+        ? (saved as Record<string, MemberItem>)
+        : null;
+    const savedList: MemberItem[] = Array.isArray(saved)
       ? saved
-      : typeof saved === "object" && saved !== null
-      ? Object.values(saved)
+      : savedRecord
+      ? Object.values(savedRecord)
       : [];
 
     for (const m of savedList) {
@@ -795,8 +921,8 @@ export default function ServerSettingsModal({
       if (!id) continue;
       const prev = memberMap.get(id) || {};
       const savedInfo =
-        (p.userId && (server?.savedMembers?.[p.userId] || serverWithCopy?.savedMembers?.[p.userId])) ||
-        (server?.savedMembers?.[id] || serverWithCopy?.savedMembers?.[id]);
+        (p.userId && savedRecord?.[p.userId]) ||
+        savedRecord?.[id];
       memberMap.set(id, {
         ...prev,
         ...p,
@@ -808,7 +934,10 @@ export default function ServerSettingsModal({
 
     // 4. Integrate local user profile
     if (profile?.id) {
-      const effective = getEffectiveProfile(profile, server?.roomCode || server?.id);
+      const effective = getEffectiveProfile(profile as never, server?.roomCode || server?.id) as {
+        nickname?: string;
+        avatar?: string | null;
+      } | null;
       const prev = memberMap.get(profile.id) || {};
       memberMap.set(profile.id, {
         ...prev,
@@ -848,7 +977,7 @@ export default function ServerSettingsModal({
       subtitle={server.name}
       sections={SECTIONS}
       activeSection={section}
-      onSectionChange={handleSectionChange}
+      onSectionChange={handleSectionChange as never}
       onClose={onClose}
       footer={renderFooter()}
     >
@@ -877,9 +1006,9 @@ export default function ServerSettingsModal({
           setAllowExecutableFiles={setAllowExecutableFiles}
           readOnly={!hasAdvanced}
           channels={channels}
-          server={server}
+          server={server as never}
           welcomeSettings={welcomeSettings}
-          setWelcomeSettings={setWelcomeSettings}
+          setWelcomeSettings={setWelcomeSettings as never}
           afkSettings={afkSettings}
         />
       )}
@@ -896,7 +1025,7 @@ export default function ServerSettingsModal({
           handleDropChannel={handleDropChannel}
           handleDropCategory={handleDropCategory}
           afkSettings={afkSettings}
-          setAfkSettings={setAfkSettings}
+          setAfkSettings={setAfkSettings as never}
           readOnly={!hasAdvanced}
         />
       )}
@@ -909,7 +1038,9 @@ export default function ServerSettingsModal({
                 role="tablist"
                 playSound
                 value={membersRolesSubTab}
-                onChange={setMembersRolesSubTab}
+                onChange={(val) => {
+                  if (val !== undefined) setMembersRolesSubTab(String(val));
+                }}
                 options={[
                   { value: "members", label: t("serverSettings.tabs.members", "Miembros") },
                   { value: "roles", label: t("serverSettings.tabs.roles", "Roles") },
@@ -919,10 +1050,10 @@ export default function ServerSettingsModal({
           )}
           {(!hasAdvanced || (hasAdmin && membersRolesSubTab === "members")) ? (
             <ServerMembersTab
-              server={serverWithCopy}
-              roles={roles}
-              todosLosMiembros={todosLosMiembros}
-              userRoles={userRoles}
+              server={serverWithCopy as never}
+              roles={roles as never}
+              todosLosMiembros={todosLosMiembros as never}
+              userRoles={userRoles as never}
               handleAssignRole={handleAssignRole}
               handleRemoveUserRole={handleRemoveUserRole}
               profile={profile}
@@ -930,28 +1061,28 @@ export default function ServerSettingsModal({
               setBannedUsers={setBannedUsers}
               kickedUsers={kickedUsers}
               setKickedUsers={setKickedUsers}
-              onUpdateServer={onSave || onSaved}
+              onUpdateServer={(onSave || onSaved) as never}
             />
           ) : (
             <ServerRolesTab
               nuevoRoleName={nuevoRoleName}
               setNuevoRoleName={setNuevoRoleName}
               handleAddRole={handleAddRole}
-              roles={roles}
+              roles={roles as never}
               handleRoleDragStart={handleRoleDragStart}
               handleDragOver={handleDragOver}
               handleRoleDrop={handleRoleDrop}
               handleUpdateRole={handleUpdateRole}
               handleRemoveRole={handleRemoveRole}
               todosLosMiembros={todosLosMiembros}
-              userRoles={userRoles}
-              handleAssignRole={handleAssignRole}
-              handleRemoveUserRole={handleRemoveUserRole}
+              userRoles={userRoles as never}
+              handleAssignRole={handleAssignRole as never}
+              handleRemoveUserRole={handleRemoveUserRole as never}
               profile={profile}
               ownerId={serverWithCopy?.ownerId}
               hasAdmin={hasAdmin}
               defaultRoleSettings={defaultRoleSettings}
-              setDefaultRoleSettings={setDefaultRoleSettings}
+              setDefaultRoleSettings={setDefaultRoleSettings as never}
             />
           )}
         </div>
@@ -964,7 +1095,9 @@ export default function ServerSettingsModal({
               role="tablist"
               playSound
               value={moderationSubTab}
-              onChange={setModerationSubTab}
+              onChange={(val) => {
+                if (val !== undefined) setModerationSubTab(String(val));
+              }}
               options={[
                 { value: "automod", label: t("serverSettings.tabs.automod", "AutoMod") },
                 { value: "audit", label: t("serverSettings.tabs.audit", "Auditoría") },
@@ -973,14 +1106,14 @@ export default function ServerSettingsModal({
           </div>
           {moderationSubTab === "automod" ? (
             <ServerAutomodTab
-              automodSettings={automodSettings}
+              automodSettings={automodSettings as never}
               setAutomodSettings={setAutomodSettings}
               roles={roles}
               channels={channels}
             />
           ) : (
             <ServerAuditTab
-              server={serverWithCopy}
+              server={serverWithCopy as never}
               profile={profile}
             />
           )}
@@ -995,7 +1128,9 @@ export default function ServerSettingsModal({
                 role="tablist"
                 playSound
                 value={invitesSubTab}
-                onChange={setInvitesSubTab}
+                onChange={(val) => {
+                  if (val !== undefined) setInvitesSubTab(String(val));
+                }}
                 options={[
                   { value: "invite", label: t("serverSettings.tabs.invites", "Invitaciones") },
                   { value: "discover", label: t("serverSettings.tabs.discover", "Descubrimiento") },
@@ -1005,19 +1140,19 @@ export default function ServerSettingsModal({
           )}
           {(!hasAdvanced || invitesSubTab === "invite") ? (
             <ServerInviteTab
-              server={server}
+              server={server as never}
               copyCode={copyCode}
               copied={copied}
               canManageInvites={Boolean(serverWithCopy?.isOwner || hasAdmin)}
-              onServerUpdated={onSaved || onSave}
+              onServerUpdated={(onSaved || onSave) as never}
             />
           ) : (
             <ServerDiscoverTab
-              server={serverWithCopy}
+              server={serverWithCopy as never}
               profile={profile}
               peers={peers}
-              discoverConfig={discoverConfig}
-              setDiscoverConfig={setDiscoverConfig}
+              discoverConfig={discoverConfig as never}
+              setDiscoverConfig={setDiscoverConfig as never}
             />
           )}
         </div>
@@ -1030,7 +1165,9 @@ export default function ServerSettingsModal({
               role="tablist"
               playSound
               value={integrationsSubTab}
-              onChange={setIntegrationsSubTab}
+              onChange={(val) => {
+                if (val !== undefined) setIntegrationsSubTab(String(val));
+              }}
               options={[
                 { value: "plugins", label: t("serverSettings.tabs.plugins", "Complementos") },
                 { value: "webhooks", label: t("serverSettings.tabs.webhooks", "Webhooks") },
@@ -1039,18 +1176,19 @@ export default function ServerSettingsModal({
           </div>
           {integrationsSubTab === "plugins" ? (
             <ServerPluginsTab
-              server={{ ...serverWithCopy, plugins: serverPlugins }}
-              onUpdateServer={(updated) => {
-                setServerPlugins(updated.plugins || []);
-                (onSaved || onSave)?.(updated);
+              server={{ ...(serverWithCopy || {}), plugins: serverPlugins } as never}
+              onUpdateServer={(updated: unknown) => {
+                const srv = updated as ServerLike & { id: string };
+                setServerPlugins(srv.plugins || []);
+                (onSaved || onSave)?.(srv);
               }}
               onCloseSettings={onClose}
             />
           ) : (
             <ServerWebhooksTab
-              server={serverWithCopy}
-              onUpdateServer={onSaved}
-              profile={profile}
+              server={serverWithCopy as never}
+              onUpdateServer={onSaved as never}
+              profile={profile as never}
             />
           )}
         </div>
@@ -1064,7 +1202,9 @@ export default function ServerSettingsModal({
                 role="tablist"
                 playSound
                 value={systemSubTab}
-                onChange={setSystemSubTab}
+                onChange={(val) => {
+                  if (val !== undefined) setSystemSubTab(String(val));
+                }}
                 options={[
                   { value: "network", label: t("serverSettings.tabs.network", "Red") },
                   { value: "storage", label: t("serverSettings.tabs.storage", "Almacenamiento") },
@@ -1074,7 +1214,7 @@ export default function ServerSettingsModal({
           )}
           {(hasAdvanced && systemSubTab === "network") ? (
             <ServerNetworkTab
-              iceServers={iceServers}
+              iceServers={iceServers as never}
               setIceServers={setIceServers}
               directConnectionEnabled={directConnectionEnabled}
               setDirectConnectionEnabled={setDirectConnectionEnabled}
