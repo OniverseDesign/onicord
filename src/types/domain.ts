@@ -120,7 +120,7 @@ export interface AppServer {
   channels?: AppChannel[];
   roles?: AppRole[];
   userRoles?: Record<string, string | string[]>;
-  savedMembers?: Record<string, { nickname?: string; avatar?: string | null; [key: string]: unknown } | undefined>;
+  savedMembers?: Record<string, { nickname?: string | null; avatar?: string | null; [key: string]: unknown } | undefined>;
   plugins?: unknown[];
   bannedUsers?: string[];
   kickedUsers?: Record<string, number>;
@@ -133,11 +133,11 @@ export interface AppServer {
 
 export interface ChatReplyRef {
   id?: string;
-  authorId?: string;
+  authorId?: string | null;
   authorNickname?: string;
   authorAvatar?: string | null;
   isComplement?: boolean;
-  complementName?: string;
+  complementName?: string | null;
   text?: string;
   [key: string]: unknown;
 }
@@ -166,8 +166,8 @@ export interface AppChatMessage {
   text?: string;
   rawText?: string;
   content?: string;
-  title?: string;
-  tags?: string[];
+  title?: string | null;
+  tags?: string[] | null;
   timestamp?: number;
   edited?: boolean;
   system?: boolean;

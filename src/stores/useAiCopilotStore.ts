@@ -121,8 +121,8 @@ export interface AiPendingBatch {
 
 export interface AiRoomContext {
   serverName?: string;
-  channelName?: string;
-  channelId?: string;
+  channelName?: string | null;
+  channelId?: string | null;
   [key: string]: unknown;
 }
 

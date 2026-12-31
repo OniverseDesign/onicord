@@ -97,8 +97,8 @@ interface ProfileLike {
 interface PeerLike {
   id?: string;
   userId?: string;
-  peerId?: string;
-  nickname?: string;
+  peerId?: string | null;
+  nickname?: string | null;
   online?: boolean;
   protocolVersion?: number;
   [key: string]: unknown;

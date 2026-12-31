@@ -38,7 +38,7 @@ export interface ActiveEmojiQuery {
 
 interface ComposerPeerLike {
   id?: string;
-  nickname?: string;
+  nickname?: string | null;
   [key: string]: unknown;
 }
 

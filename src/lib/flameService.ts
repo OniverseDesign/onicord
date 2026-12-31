@@ -378,7 +378,7 @@ export function formatDateStr(timestamp: number | null | undefined): string {
 
 export function evaluateServerFlame(
   server: { roomCode?: string; id?: string; createdAt?: number; flame?: FlameRecord } = {},
-  membersList: Array<{ flame?: FlameDataInput }> = []
+  membersList: Array<{ flame?: FlameDataInput | null }> = []
 ): { serverStreak: number; isAtRisk: boolean; isReset: boolean } {
   const isServerObject = typeof server === "object" && server !== null && ("roomCode" in server || "createdAt" in server);
   const serverFlame = isServerObject ? (server.flame || {}) : (server as FlameRecord);

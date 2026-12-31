@@ -8,6 +8,7 @@ import { useStreamerModeStore } from "../stores/useStreamerModeStore";
 import { getCustomEmojis, replaceShortcodesInText } from "./emojiData";
 import { containsReservedProtocolPrefix, summarizeMessageForAi } from "./aiCopilotTools";
 import { WB_COLORS } from "../components/whiteboard/whiteboardConstants";
+import type { ChatReplyRef } from "../types/domain";
 
 type AnyRecord = Record<string, unknown>;
 
@@ -27,7 +28,7 @@ interface CopilotRole {
 
 interface CopilotMember {
   id: string;
-  nickname?: string;
+  nickname?: string | null;
   username?: string;
   status?: string;
   roleIds?: string[];
@@ -35,7 +36,7 @@ interface CopilotMember {
 }
 
 interface CopilotVoiceMember {
-  peerId?: string;
+  peerId?: string | null;
   id?: string;
   [key: string]: unknown;
 }
@@ -45,7 +46,7 @@ interface CopilotServer {
   name?: string;
   channels?: CopilotChannel[];
   roles?: CopilotRole[];
-  plugins?: Array<string | { id: string; name?: string }>;
+  plugins?: Array<string | { id?: string; name?: string; [key: string]: unknown }>;
   [key: string]: unknown;
 }
 
@@ -59,7 +60,7 @@ interface CopilotProfile {
 }
 
 interface CopilotMessage {
-  id: string;
+  id?: string;
   authorId?: string;
   authorNickname?: string;
   authorName?: string;
@@ -118,7 +119,7 @@ export interface CreateAiCopilotRoomContextParams {
   server?: CopilotServer | null;
   textChannelId?: string | null;
   activeTextChannel?: CopilotChannel | null;
-  resolvedDmUser?: { id?: string; nickname?: string } | null;
+  resolvedDmUser?: { id?: string; nickname?: string | null; [key: string]: unknown } | null;
   profile?: CopilotProfile | null;
   sanitizedMembersList?: CopilotMember[];
   voiceMembersDisplay?: CopilotVoiceMember[];
@@ -126,7 +127,7 @@ export interface CreateAiCopilotRoomContextParams {
   selectedVoiceChannelId?: string | null;
   onSelectVoiceChannel?: (channelId: string | null) => Promise<unknown> | unknown;
   onSelectTextChannel?: (channelId: string) => Promise<unknown> | unknown;
-  onSendThreadReply?: (parentId: string, text: string, replyData: unknown) => Promise<unknown> | unknown;
+  onSendThreadReply?: (parentId: string, text: string, replyData?: ChatReplyRef | null) => Promise<unknown> | unknown;
   pinnedMsgIds?: string[];
   roomMessagesRef?: { current?: CopilotMessage[] | null };
   onSendChatMessage?: (payload: string) => Promise<unknown> | unknown;

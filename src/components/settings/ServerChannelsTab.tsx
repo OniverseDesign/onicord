@@ -22,8 +22,8 @@ interface ChannelItem {
   [key: string]: unknown;
 }
 
-interface AfkSettings {
-  channelId?: string | null;
+export interface AfkSettings {
+  channelId: string | null;
   timeout?: number;
 }
 

@@ -20,10 +20,10 @@ export interface MemberRecord {
   online?: boolean;
   isSelf?: boolean;
   flame?: FlameDataInput | null;
-  activity?: { name?: string; [key: string]: unknown } | null;
+  activity?: { name?: string | null; cover?: string | null; [key: string]: unknown } | null;
   showRichPresence?: boolean;
   role?: MemberRole | null;
-  serverProfiles?: Record<string, Partial<MemberRecord>>;
+  serverProfiles?: Record<string, Partial<MemberRecord> | undefined>;
   [key: string]: unknown;
 }
 
@@ -31,7 +31,7 @@ export interface SanitizedMember extends MemberRecord {
   id: string;
   online: boolean;
   role: MemberRole | null;
-  activity: { name?: string; [key: string]: unknown } | null;
+  activity: { name?: string | null; cover?: string | null; [key: string]: unknown } | null;
 }
 
 export interface BuildSanitizedMembersListParams {
@@ -45,7 +45,7 @@ export interface BuildSanitizedMembersListParams {
     savedMembers?: Record<string, MemberRecord> | MemberRecord[];
     roles?: MemberRole[];
   } | null;
-  activeGame?: { name?: string; [key: string]: unknown } | null;
+  activeGame?: { name?: string | null; [key: string]: unknown } | null;
   getHighestRoleForUser: (userId: string | undefined) => MemberRole | null;
   youLabel: string;
 }

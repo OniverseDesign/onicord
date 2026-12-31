@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef, useMemo, useCallback, lazy, Suspense, type ComponentProps, type Dispatch, type MouseEvent as ReactMouseEvent, type SetStateAction } from "react";
 import { useTranslation } from "react-i18next";
-import ServerRail from "../navigation/ServerRail";
+import ServerRail, { type ServerRailProps } from "../navigation/ServerRail";
 const RoomView = lazy(() => import("./RoomView"));
 const QuickSwitcherModal = lazy(() => import("../modals/QuickSwitcherModal"));
 const AddServerModal = lazy(() => import("../modals/AddServerModal"));
@@ -18,7 +18,8 @@ import { notificationManager } from "../../lib/notificationManager";
 import { useVoiceChannelInfo } from "../../context/VoiceContext";
 import { useMusicSession } from "../../context/MusicContext";
 import { isTypingInInput, isSingleKeyShortcut } from "../../lib/inputUtils";
-import { canonicalizeShortcut, normalizeKeybindings, isMac } from "../../lib/defaultKeybindings";
+import { canonicalizeShortcut, normalizeKeybindings, isMac, type Keybinding } from "../../lib/defaultKeybindings";
+import type { AppMember } from "../../types/domain";
 
 type ContextMenuEntry = ComponentProps<typeof ContextMenu>["items"][number];
 
@@ -39,9 +40,9 @@ interface KeybindingEntry {
 interface ProfileLike {
   id?: string;
   status?: string;
-  keybindings?: KeybindingEntry[];
-  serverFolders?: unknown[];
-  serverOrder?: unknown[];
+  keybindings?: Keybinding[];
+  serverFolders?: ServerRailProps["folders"];
+  serverOrder?: ServerRailProps["serverOrder"];
   [key: string]: unknown;
 }
 
@@ -187,7 +188,7 @@ export default function HomeView({
           ...profileRef.current,
           status: newStatus,
           _isAutoAfk: true,
-        } as never);
+        });
         onProfileChange?.(saved);
       } catch (err) {
         console.error("Error setting AFK status:", err);
@@ -295,7 +296,7 @@ export default function HomeView({
   // Sync keybindings with Main process global hook on mount or change
   useEffect(() => {
     if (window.electronAPI?.updateGlobalKeybinds) {
-      window.electronAPI.updateGlobalKeybinds(normalizeKeybindings(profile?.keybindings as never));
+      window.electronAPI.updateGlobalKeybinds(normalizeKeybindings(profile?.keybindings));
     }
   }, [profile?.keybindings]);
 
@@ -396,7 +397,7 @@ export default function HomeView({
       if (!pressedShortcut) return;
 
       const pressedCanonical = canonicalizeShortcut(pressedShortcut);
-      const userKb = normalizeKeybindings(profile?.keybindings as never);
+      const userKb = normalizeKeybindings(profile?.keybindings);
       let match = userKb.find(
         (kb) => canonicalizeShortcut(kb.shortcut) === pressedCanonical
       );
@@ -431,7 +432,7 @@ export default function HomeView({
 
         const pressedShortcut = parts.join(" + ");
         const pressedCanonical = canonicalizeShortcut(pressedShortcut);
-        const userKb = normalizeKeybindings(profile?.keybindings as never);
+        const userKb = normalizeKeybindings(profile?.keybindings);
         let match = userKb.find(
           (kb) => canonicalizeShortcut(kb.shortcut) === pressedCanonical
         );
@@ -487,7 +488,7 @@ export default function HomeView({
     activeServer ? activeServer.id : null,
   );
 
-  const [onlinePeers, setOnlinePeers] = useState<unknown[]>([]);
+  const [onlinePeers, setOnlinePeers] = useState<AppMember[]>([]);
 
   useEffect(() => {
     if (!currentConnectedServerId || (activeView === "server" && activeServer)) {
@@ -499,7 +500,7 @@ export default function HomeView({
       if (window.electronAPI?.getRoomState) {
         window.electronAPI
           .getRoomState()
-          .then((state: { peers?: unknown[] } | null | undefined) => {
+          .then((state) => {
             if (state?.peers) {
               setOnlinePeers(state.peers);
             } else {
@@ -746,7 +747,7 @@ export default function HomeView({
     if (window.electronAPI?.saveProfile) {
       railSaveQueueRef.current = railSaveQueueRef.current
         .then(async () => {
-          const saved = await window.electronAPI?.saveProfile(optimisticProfile as never);
+          const saved = await window.electronAPI?.saveProfile(optimisticProfile);
           if (saved) onProfileChange?.(saved);
         })
         .catch((err) => {
@@ -771,8 +772,8 @@ export default function HomeView({
       <div className="h-full shrink-0 flex flex-col bg-onicord-base rounded-onicord-outer-p4 border border-onicord-island overflow-hidden">
         <ServerRail
           servers={servers}
-          folders={(profile?.serverFolders || []) as never}
-          serverOrder={(profile?.serverOrder || []) as never}
+          folders={profile?.serverFolders || []}
+          serverOrder={profile?.serverOrder || []}
           onUpdateFolders={handleUpdateFolders}
           onUpdateRailLayout={handleUpdateRailLayout}
           activeServerId={isServerActive && activeServer ? activeServer.id : null}
@@ -834,7 +835,7 @@ export default function HomeView({
               isActive={isHomeActive}
               profile={profile}
               servers={servers}
-              peers={onlinePeers as never}
+              peers={onlinePeers}
               currentConnectedServerId={currentConnectedServerId}
               {...({ onAddServer: () => setShowAddModal(true) } as Record<string, unknown>)}
               musicState={sharedMusicState}
@@ -855,9 +856,9 @@ export default function HomeView({
             <Suspense fallback={null}>
               <DiscoverView
                 profile={profile}
-                servers={servers as never}
-                onSelectServer={handleSelectServer as never}
-                onRefreshServers={refreshServers as never}
+                servers={servers}
+                onSelectServer={(target) => handleSelectServer(target as ServerLike | string | null)}
+                onRefreshServers={refreshServers ? async () => { await refreshServers(); } : undefined}
               />
             </Suspense>
           )}
@@ -867,8 +868,8 @@ export default function HomeView({
       {isAppSettingsOpen && (
         <Suspense fallback={null}>
           <AppSettingsModal
-            profile={profile as never}
-            onSaved={onProfileChange as never}
+            profile={profile}
+            onSaved={(saved) => onProfileChange?.(saved)}
             onClose={() => {
               setIsAppSettingsOpen(false);
               setAppSettingsInitialFeatureId(null);
@@ -876,7 +877,7 @@ export default function HomeView({
             servers={servers}
             currentServer={activeServer}
             activeServerId={activeServer?.id}
-            onDeleteAccount={onDeleteAccount as never}
+            onDeleteAccount={() => onDeleteAccount?.()}
             initialSection={appSettingsInitialSection}
             initialFeatureId={appSettingsInitialFeatureId}
             initialServerScope={appSettingsInitialServerScope}
@@ -887,7 +888,7 @@ export default function HomeView({
       {showAddModal && (
         <Suspense fallback={null}>
           <AddServerModal
-            profile={profile as never}
+            profile={profile}
             onClose={() => setShowAddModal(false)}
             onCreated={async (newServer: unknown) => {
               const srv = newServer as ServerLike;
@@ -904,7 +905,7 @@ export default function HomeView({
         <Suspense fallback={null}>
           <ServerSettingsModal
             server={servers.find((s) => s.id === settingsServer.id) || settingsServer}
-            peers={(settingsServer.id === currentConnectedServerId ? onlinePeers : []) as never}
+            peers={settingsServer.id === currentConnectedServerId ? onlinePeers : []}
             profile={profile}
             onClose={() => {
               setShowSettings(false);

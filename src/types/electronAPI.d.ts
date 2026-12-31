@@ -21,15 +21,18 @@ export interface SavedServer {
 }
 
 export interface UserProfile {
-  nickname: string;
-  avatar: string | null;
+  id?: string;
+  nickname?: string;
+  avatar?: string | null;
   updatedAt?: number;
+  [key: string]: unknown;
 }
 
 export interface PeerInfo {
   id: string;
   nickname: string;
   avatar: string | null;
+  [key: string]: unknown;
 }
 
 export interface ChatMessage {
@@ -228,10 +231,15 @@ export interface ElectronAPIOverrides {
     settings: {
       name?: string;
       icon?: string | null;
-      channels?: Channel[];
+      banner?: string | null;
+      channels?: Array<{ id: string; type: string; name: string; [key: string]: unknown }>;
       directConnectionEnabled?: boolean;
       directIP?: string;
       directPort?: string | number;
+      bannedUsers?: string[];
+      kickedUsers?: Record<string, number>;
+      plugins?: unknown[];
+      [key: string]: unknown;
     }
   ) => Promise<SavedServer>;
   getChatHistory: (roomCode: string, channelId?: string) => Promise<ChatMessage[]>;

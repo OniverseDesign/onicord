@@ -4,7 +4,7 @@ import MaterialIcon from "../../icons/MaterialIcon";
 import Tooltip from "../../ui/Tooltip";
 
 export interface RoomHeaderDmUser {
-  nickname?: string;
+  nickname?: string | null;
   avatar?: string | null;
   verificationStatus?: string | null;
   [key: string]: unknown;

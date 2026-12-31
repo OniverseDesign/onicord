@@ -9,7 +9,7 @@ import { normalizeAudioSettings } from "../../lib/audioSettings";
 import ConfirmDialogModal from "./ConfirmDialogModal";
 import { useMicTest } from "../../hooks/useMicTest";
 import { useAudioDevices } from "../../hooks/useAudioDevices";
-import { normalizeKeybindings } from "../../lib/defaultKeybindings";
+import { normalizeKeybindings, type Keybinding } from "../../lib/defaultKeybindings";
 import { normalizeGeneralSettings } from "../../lib/generalSettings";
 import { soundEngine } from "../../lib/soundEngine";
 import { useAiCopilotStore } from "../../stores/useAiCopilotStore";
@@ -19,12 +19,7 @@ import {
   resolveFeatureSubTabPatch,
 } from "../../lib/settingsSearchCatalog";
 
-interface KeybindingEntry {
-  id?: string;
-  action?: string;
-  shortcut?: string;
-  [key: string]: unknown;
-}
+type KeybindingEntry = Keybinding;
 
 interface CustomGameEntry {
   id?: string;
@@ -188,7 +183,7 @@ export default function AppSettingsModal({
   const [general, setGeneral] = useState(() => normalizeGeneralSettings(profile?.general));
   const initialKeybindingsRef = useRef<KeybindingEntry[] | null>(null);
   if (initialKeybindingsRef.current === null) {
-    initialKeybindingsRef.current = normalizeKeybindings(profile?.keybindings as never) as KeybindingEntry[];
+    initialKeybindingsRef.current = normalizeKeybindings(profile?.keybindings);
   }
   const [keybindings, setKeybindings] = useState<KeybindingEntry[]>(() => initialKeybindingsRef.current || []);
 

@@ -26,6 +26,7 @@ import Tooltip from "./components/ui/Tooltip";
 interface GeneralSettingsLike {
   zoomLevel?: number;
   enableContinuousAnimations?: boolean;
+  enableNotifications?: boolean;
   [key: string]: unknown;
 }
 
@@ -672,7 +673,7 @@ export default function App() {
     try {
       const entered = await window.electronAPI.enterServer(
         serverObj.id,
-        currentProfile as never,
+        currentProfile || {},
       );
 
       window.electronAPI.setLastServer?.(serverObj.id)?.catch?.(() => {});
@@ -768,7 +769,7 @@ export default function App() {
 
         // Step 2: Connect remaining servers in the background without blocking UI
         if (api.bootBackgroundServers) {
-          api.bootBackgroundServers(storedProfile as never, matched?.id).catch((err) => {
+          api.bootBackgroundServers(storedProfile, matched?.id).catch((err) => {
             console.error("[App Init] Error in bootBackgroundServers:", err);
           });
         }
@@ -839,7 +840,7 @@ export default function App() {
       docStyle.zoom = String(Number(zoom) / 100);
       bodyStyle.zoom = "";
       localStorage.setItem("onicord_zoom_level", String(zoom));
-      notificationManager.setSettings(profile.general as never);
+      notificationManager.setSettings(profile.general);
     } else {
       docStyle.zoom = "1";
       bodyStyle.zoom = "";
@@ -927,7 +928,7 @@ export default function App() {
         const res = (await window.electronAPI.redeemServerInvite(
           inviteData.code,
           inviteData.inviteSecret,
-          profile as never
+          profile
         )) as { ok?: boolean; server?: ServerLike; reason?: string } | null;
         if (!res?.ok || !res.server) {
           setInviteData((prev) => (prev ? { ...prev, errorReason: res?.reason || "INVALID" } : null));
@@ -947,7 +948,7 @@ export default function App() {
         const server = (await window.electronAPI.joinServer(
           inviteData.code,
           inviteData.serverName,
-          profile as never,
+          profile,
           inviteData.roomSecret || null
         )) as unknown as ServerLike;
         setInviteData(null);
@@ -1006,7 +1007,7 @@ export default function App() {
         );
         if (!serverObj) {
           // Not yet a member — join first (DHT will discover it)
-          serverObj = (await api.joinServer(code, `Servidor ${code}`, profile as never, roomSecret || null)) as unknown as ServerLike;
+          serverObj = (await api.joinServer(code, `Servidor ${code}`, profile, roomSecret || null)) as unknown as ServerLike;
           await refreshServers();
         }
         if (!serverObj) return;
@@ -1056,7 +1057,9 @@ export default function App() {
       });
     });
 
-    const unsubServerUpdated = api.on?.("server:updated", handleServerUpdated as never);
+    const unsubServerUpdated = api.on?.("server:updated", (...args: unknown[]) => {
+      if (args[0]) handleServerUpdated(args[0] as ServerLike);
+    });
 
     const unsubPluginToast = api.onPluginShowToast?.((raw: unknown) => {
       const data = raw as {
@@ -1130,9 +1133,9 @@ export default function App() {
   }, []);
 
   return (
-    <VoiceProvider profile={profile as never}>
-      <MusicProvider profile={profile as never} activeServer={activeServer as never}>
-        <WatchPartyProvider profile={profile as never} activeServer={activeServer as never}>
+    <VoiceProvider profile={profile}>
+      <MusicProvider profile={profile} activeServer={activeServer}>
+        <WatchPartyProvider profile={profile} activeServer={activeServer}>
             <MediaActivityThrottlingSync />
             <div className="flex h-full w-full flex-col overflow-hidden bg-onicord-base text-onicord-text relative">
               <TitleBar />
@@ -1154,7 +1157,7 @@ export default function App() {
                       setActiveServer={setActiveServer}
                       enterServerProcess={enterServerProcess}
                       refreshServers={refreshServers}
-                      onProfileChange={setProfile as never}
+                      onProfileChange={(updated) => setProfile(updated as ProfileLike | null)}
                       onServerUpdated={handleServerUpdated}
                       onDeleteAccount={handleDeleteAccount}
                     />

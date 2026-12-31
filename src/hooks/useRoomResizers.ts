@@ -2,7 +2,7 @@ import { useState, useRef, useEffect, type PointerEvent as ReactPointerEvent } f
 
 export interface UseRoomResizersParams {
   activeThreadMessage?: unknown;
-  setActiveThreadMessage?: (msg: unknown) => void;
+  setActiveThreadMessage?: (msg: null) => void;
 }
 
 export function useRoomResizers({ activeThreadMessage, setActiveThreadMessage }: UseRoomResizersParams = {}) {

@@ -7,7 +7,7 @@ import { ModalInput, ModalButton } from "../ui/ModalShell";
 import { soundEngine } from "../../lib/soundEngine";
 import { mergeAutomodDefaults } from "../../lib/automod/automodEngine";
 
-type AutomodConfig = ReturnType<typeof mergeAutomodDefaults>;
+export type AutomodConfig = ReturnType<typeof mergeAutomodDefaults>;
 
 interface RoleItem {
   id: string;

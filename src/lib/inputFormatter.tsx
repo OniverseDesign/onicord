@@ -26,7 +26,7 @@ export interface MarkdownFormatResult {
 }
 
 export interface InputUserLike {
-  nickname?: string;
+  nickname?: string | null;
   [key: string]: unknown;
 }
 
@@ -589,7 +589,7 @@ export function renderHTMLForInput(text?: string | null, allUsers?: InputUserLik
       return {
         type: "mention",
         raw: match[0],
-        content: userMatch.nickname,
+        content: userMatch.nickname ?? undefined,
       };
     }
     return null;

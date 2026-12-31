@@ -3,8 +3,8 @@ import { useTranslation } from "react-i18next";
 import StreamDisplay, { MultiStreamDisplay } from "./StreamDisplay";
 
 interface VoiceMemberDisplayItem {
-  peerId?: string;
-  nickname?: string;
+  peerId?: string | null;
+  nickname?: string | null;
   [key: string]: unknown;
 }
 
@@ -135,7 +135,7 @@ export default function RoomStreamStage({
     <StreamDisplay
       localStream={currentStream}
       isLocal={isLocal}
-      streamAuthorName={streamAuthorName}
+      streamAuthorName={streamAuthorName ?? undefined}
       onStopStream={handleStopStream}
       isMini={isMini}
       isFullscreen={isFullscreen}
