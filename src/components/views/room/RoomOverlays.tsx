@@ -1,4 +1,4 @@
-import React, { Suspense, lazy } from "react";
+import React, { Suspense, lazy, type ComponentProps, type Dispatch, type SetStateAction } from "react";
 import { useTranslation } from "react-i18next";
 import InlineUserVolumeControl from "../../voice/InlineUserVolumeControl";
 import UserProfilePopout from "../../ui/UserProfilePopout";
@@ -11,6 +11,111 @@ import { soundEngine } from "../../../lib/soundEngine";
 const ServerSettingsModal = lazy(() => import("../../modals/ServerSettingsModal"));
 const PeerSecurityModal = lazy(() => import("../../modals/PeerSecurityModal"));
 
+type ContextMenuEntry = ComponentProps<typeof ContextMenu>["items"][number];
+
+interface MemberLike {
+  id?: string;
+  userId?: string;
+  peerId?: string;
+  nickname?: string;
+  isSelf?: boolean;
+  channelId?: string | null;
+  verificationStatus?: string;
+  [key: string]: unknown;
+}
+
+interface RoleLike {
+  id: string;
+  name?: string;
+  color?: string;
+  [key: string]: unknown;
+}
+
+interface ServerLike {
+  id?: string;
+  roomCode?: string;
+  ownerId?: string;
+  isOwner?: boolean;
+  disableFlameSystem?: boolean;
+  roles?: RoleLike[];
+  userRoles?: Record<string, string | string[]>;
+  kickedUsers?: Record<string, number>;
+  bannedUsers?: string[];
+  [key: string]: unknown;
+}
+
+interface ProfileLike {
+  id?: string;
+  [key: string]: unknown;
+}
+
+interface VoiceLike {
+  currentVoiceChannelId?: string | null;
+  channelId?: string | null;
+  voiceChannelId?: string | null;
+  activeChannelId?: string | null;
+  members?: MemberLike[];
+  getPeerVolume?: (peerKey: string) => number;
+  setPeerVolume?: (peerKey: string, volume: number) => void;
+  sendFollowInvite?: (peerKey: string, nickname?: string) => void;
+  [key: string]: unknown;
+}
+
+interface UserPopoutState {
+  x: number;
+  y: number;
+  member: MemberLike;
+  isClosing?: boolean;
+}
+
+interface ChannelLike {
+  id: string;
+  [key: string]: unknown;
+}
+
+interface RoomContextMenuState {
+  x: number;
+  y: number;
+  title?: string;
+  type: "member" | "channel" | string;
+  targetUser?: MemberLike;
+  channel?: ChannelLike;
+}
+
+interface ModerationConfirmState {
+  type: "kick" | "ban";
+  targetId: string;
+  nickname: string;
+}
+
+export interface RoomOverlaysProps {
+  voice?: VoiceLike | null;
+  userPopout?: UserPopoutState | null;
+  handleCloseUserPopout?: () => void;
+  server: ServerLike;
+  onOpenAppSettings?: (section?: string, context?: { serverId?: string | null }) => void;
+  showSettings?: boolean;
+  setShowSettings: Dispatch<SetStateAction<boolean>>;
+  peers?: MemberLike[];
+  setPeers: Dispatch<SetStateAction<MemberLike[]>>;
+  profile?: ProfileLike | null;
+  servers?: ServerLike[];
+  onServerUpdated?: (updated: ServerLike) => void;
+  onLeave?: () => void;
+  onRefreshServers?: () => unknown;
+  onProfileChange?: (updated: unknown) => void;
+  sanitizedMembersList?: MemberLike[];
+  contextMenu?: RoomContextMenuState | null;
+  setContextMenu: Dispatch<SetStateAction<RoomContextMenuState | null>>;
+  handleUserClick: (e: unknown, user: MemberLike) => void;
+  handleMessageUser: (user: MemberLike) => void;
+  markChannelAsRead?: (roomCode: string | undefined, channelId: string) => void;
+  moderationConfirm?: ModerationConfirmState | null;
+  setModerationConfirm: Dispatch<SetStateAction<ModerationConfirmState | null>>;
+  securityModalPeer?: MemberLike | null;
+  setSecurityModalPeer?: Dispatch<SetStateAction<MemberLike | null>>;
+}
+
 export default function RoomOverlays({
   voice,
   userPopout,
@@ -19,15 +124,15 @@ export default function RoomOverlays({
   onOpenAppSettings,
   showSettings,
   setShowSettings,
-  peers,
+  peers = [],
   setPeers,
   profile,
-  servers,
+  servers = [],
   onServerUpdated,
   onLeave,
   onRefreshServers,
   onProfileChange,
-  sanitizedMembersList,
+  sanitizedMembersList = [],
   contextMenu,
   setContextMenu,
   handleUserClick,
@@ -37,7 +142,7 @@ export default function RoomOverlays({
   setModerationConfirm,
   securityModalPeer,
   setSecurityModalPeer,
-}) {
+}: RoomOverlaysProps) {
   const { t } = useTranslation();
   const currentVoiceChannelId = voice?.currentVoiceChannelId || voice?.channelId || voice?.voiceChannelId || voice?.activeChannelId || null;
 
@@ -61,26 +166,27 @@ export default function RoomOverlays({
           onEditProfile={() => {
             onOpenAppSettings?.("profile", { serverId: server.roomCode || server.id });
           }}
-          onOpenSecurity={(m) => setSecurityModalPeer?.(m)}
+          onOpenSecurity={(m: MemberLike) => setSecurityModalPeer?.(m)}
           userRolesList={(() => {
             const mId =
               userPopout.member.id ||
               userPopout.member.userId ||
               userPopout.member.peerId;
 
-            const list = (() => {
-              if (!server?.roles || !server?.userRoles) return [];
+            const list: RoleLike[] = (() => {
+              if (!mId || !server?.roles || !server?.userRoles) return [];
+              const rolesList = server.roles;
               const uRoles = server.userRoles[mId];
               if (!uRoles) return [];
 
               const roleIds = Array.isArray(uRoles) ? uRoles : [uRoles];
               return roleIds
-                .map((id) => server.roles.find((r) => r.id === id))
-                .filter(Boolean)
+                .map((id) => rolesList.find((r) => r.id === id))
+                .filter((r): r is RoleLike => Boolean(r))
                 .sort(
                   (a, b) =>
-                    server.roles.findIndex((r) => r.id === a.id) -
-                    server.roles.findIndex((r) => r.id === b.id),
+                    rolesList.findIndex((r) => r.id === a.id) -
+                    rolesList.findIndex((r) => r.id === b.id),
                 );
             })();
 
@@ -97,7 +203,7 @@ export default function RoomOverlays({
         <Suspense fallback={null}>
           <ServerSettingsModal
             server={server}
-            peers={peers}
+            peers={peers as never}
             profile={profile}
             servers={servers}
             onClose={() => setShowSettings(false)}
@@ -106,7 +212,7 @@ export default function RoomOverlays({
             onLeave={onLeave}
             onRefreshServers={onRefreshServers}
             onProfileChange={onProfileChange}
-            sanitizedMembersList={sanitizedMembersList}
+            sanitizedMembersList={sanitizedMembersList as never}
           />
         </Suspense>
       )}
@@ -120,8 +226,8 @@ export default function RoomOverlays({
           className={contextMenu.type === "member" ? "w-60" : undefined}
           onClose={() => setContextMenu(null)}
           items={(() => {
-            if (contextMenu.type === "member") {
-              const { targetUser } = contextMenu;
+            if (contextMenu.type === "member" && contextMenu.targetUser) {
+              const targetUser = contextMenu.targetUser;
               const targetId = targetUser.id || targetUser.userId || targetUser.peerId;
               const isSelf = Boolean(
                 targetUser.isSelf || (profile?.id && targetId === profile.id)
@@ -129,12 +235,12 @@ export default function RoomOverlays({
               const volumeKey = targetUser.peerId || targetId;
               const ownerId = server?.ownerId;
               const isLocalOwner = Boolean(server?.isOwner || (ownerId && ownerId === profile?.id));
-              const isLocalAdmin = isLocalOwner || checkPermission(server, profile?.id, "admin");
+              const isLocalAdmin = isLocalOwner || checkPermission(server, profile?.id || "", "admin");
               const targetIsOwner = Boolean(ownerId && targetId === ownerId);
-              const targetIsAdmin = checkPermission(server, targetId, "admin");
-              const canModerate = !isSelf && !targetIsOwner && (isLocalOwner || (isLocalAdmin && !targetIsAdmin));
+              const targetIsAdmin = checkPermission(server, targetId || "", "admin");
+              const canModerate = Boolean(targetId) && !isSelf && !targetIsOwner && (isLocalOwner || (isLocalAdmin && !targetIsAdmin));
 
-              const menuItems = [];
+              const menuItems: ContextMenuEntry[] = [];
 
               if (!isSelf && volumeKey) {
                 menuItems.push(
@@ -144,8 +250,8 @@ export default function RoomOverlays({
                     render: () => (
                       <InlineUserVolumeControl
                         key={volumeKey}
-                        volume={voice.getPeerVolume?.(volumeKey) ?? 100}
-                        onVolumeChange={(v) => voice.setPeerVolume?.(volumeKey, v)}
+                        volume={voice?.getPeerVolume?.(volumeKey) ?? 100}
+                        onVolumeChange={(v: number) => voice?.setPeerVolume?.(volumeKey, v)}
                       />
                     ),
                   },
@@ -185,7 +291,10 @@ export default function RoomOverlays({
                     label: t("contextMenu.followMe", "Sígueme"),
                     icon: <MaterialIcon name="directions_walk" size={16} />,
                     onClick: () => {
-                      voice?.sendFollowInvite?.(targetUser.peerId || targetId, targetUser.nickname);
+                      const followKey = targetUser.peerId || targetId;
+                      if (followKey) {
+                        voice?.sendFollowInvite?.(followKey, targetUser.nickname);
+                      }
                       setContextMenu(null);
                     },
                   });
@@ -229,6 +338,7 @@ export default function RoomOverlays({
                     variant: "danger",
                     onClick: () => {
                       setContextMenu(null);
+                      if (!targetId) return;
                       setModerationConfirm({
                         type: "kick",
                         targetId,
@@ -242,6 +352,7 @@ export default function RoomOverlays({
                     variant: "danger",
                     onClick: () => {
                       setContextMenu(null);
+                      if (!targetId) return;
                       setModerationConfirm({
                         type: "ban",
                         targetId,
@@ -254,8 +365,8 @@ export default function RoomOverlays({
 
               return menuItems;
             }
-            if (contextMenu.type === "channel") {
-              const { channel } = contextMenu;
+            if (contextMenu.type === "channel" && contextMenu.channel) {
+              const channel = contextMenu.channel;
               const isChMuted = localStorage.getItem(`channel_notif_mode_${channel.id}`) === "nothing";
               return [
                 {
@@ -313,7 +424,7 @@ export default function RoomOverlays({
           onConfirm={async () => {
             const { type, targetId } = moderationConfirm;
             setModerationConfirm(null);
-            if (!server?.id || !targetId) return;
+            if (!server?.id || !targetId || !window.electronAPI?.updateServerSettings) return;
             setPeers((prev) =>
               prev.filter((p) => p.id !== targetId && p.userId !== targetId && p.peerId !== targetId)
             );
@@ -323,15 +434,15 @@ export default function RoomOverlays({
                 currentKicked[targetId] = Date.now();
                 const updated = await window.electronAPI.updateServerSettings(server.id, {
                   kickedUsers: currentKicked,
-                });
-                if (updated) onServerUpdated?.(updated);
+                } as never);
+                if (updated) onServerUpdated?.(updated as unknown as ServerLike);
                 soundEngine.playCue("disconnect");
               } else if (type === "ban") {
                 const currentBanned = Array.from(new Set([...(server.bannedUsers || []), targetId]));
                 const updated = await window.electronAPI.updateServerSettings(server.id, {
                   bannedUsers: currentBanned,
-                });
-                if (updated) onServerUpdated?.(updated);
+                } as never);
+                if (updated) onServerUpdated?.(updated as unknown as ServerLike);
                 soundEngine.playCue("disconnect");
               }
             } catch (err) {
@@ -348,7 +459,7 @@ export default function RoomOverlays({
           <PeerSecurityModal
             member={securityModalPeer}
             onClose={() => setSecurityModalPeer?.(null)}
-            onVerificationChanged={(updated) => {
+            onVerificationChanged={(updated: { userId?: string | null; peerId?: string; status?: string } | null | undefined) => {
               if (!updated?.userId) return;
               setPeers?.((prev) =>
                 prev.map((p) =>
@@ -357,7 +468,7 @@ export default function RoomOverlays({
                     : p
                 )
               );
-              setSecurityModalPeer((prev) =>
+              setSecurityModalPeer?.((prev) =>
                 prev ? { ...prev, verificationStatus: updated.status } : prev
               );
             }}

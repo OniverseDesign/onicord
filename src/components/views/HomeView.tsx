@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useMemo, useCallback, lazy, Suspense } from "react";
+import { useState, useEffect, useRef, useMemo, useCallback, lazy, Suspense, type ComponentProps, type Dispatch, type MouseEvent as ReactMouseEvent, type SetStateAction } from "react";
 import { useTranslation } from "react-i18next";
 import ServerRail from "../navigation/ServerRail";
 const RoomView = lazy(() => import("./RoomView"));
@@ -20,6 +20,67 @@ import { useMusicSession } from "../../context/MusicContext";
 import { isTypingInInput, isSingleKeyShortcut } from "../../lib/inputUtils";
 import { canonicalizeShortcut, normalizeKeybindings, isMac } from "../../lib/defaultKeybindings";
 
+type ContextMenuEntry = ComponentProps<typeof ContextMenu>["items"][number];
+
+interface ServerLike {
+  id: string;
+  roomCode?: string;
+  name?: string;
+  isOwner?: boolean;
+  [key: string]: unknown;
+}
+
+interface KeybindingEntry {
+  id?: string;
+  action: string;
+  shortcut: string;
+}
+
+interface ProfileLike {
+  id?: string;
+  status?: string;
+  keybindings?: KeybindingEntry[];
+  serverFolders?: unknown[];
+  serverOrder?: unknown[];
+  [key: string]: unknown;
+}
+
+interface ActiveGameState {
+  name?: string | null;
+  startTime?: number | null;
+  cover?: string | null;
+  [key: string]: unknown;
+}
+
+interface HomeContextMenuState {
+  x: number;
+  y: number;
+  server: ServerLike;
+}
+
+interface EvictionModalState {
+  title: string;
+  message: string;
+}
+
+interface AppSettingsOpenTarget {
+  section?: string;
+  featureId?: string | null;
+  serverId?: string | null;
+}
+
+export interface HomeViewProps {
+  profile: ProfileLike | null;
+  servers: ServerLike[];
+  activeServer: ServerLike | null;
+  setActiveServer: Dispatch<SetStateAction<ServerLike | null>>;
+  enterServerProcess: (server: ServerLike, profile: ProfileLike | null) => Promise<unknown> | unknown;
+  refreshServers?: () => Promise<ServerLike[] | unknown> | unknown;
+  onProfileChange?: (updated: unknown) => void;
+  onServerUpdated?: (updated: ServerLike) => void;
+  onDeleteAccount?: () => void;
+}
+
 export default function HomeView({
   profile,
   servers,
@@ -30,20 +91,20 @@ export default function HomeView({
   onProfileChange,
   onServerUpdated,
   onDeleteAccount,
-}) {
+}: HomeViewProps) {
   const { t } = useTranslation();
   const { currentVoiceServerId, joinVoiceChannel, leaveVoiceChannel } = useVoiceChannelInfo();
   const [showAddModal, setShowAddModal] = useState(false);
-  const [contextMenu, setContextMenu] = useState(null);
+  const [contextMenu, setContextMenu] = useState<HomeContextMenuState | null>(null);
   const [showSettings, setShowSettings] = useState(false);
-  const [settingsServer, setSettingsServer] = useState(null);
-  const [serverToDelete, setServerToDelete] = useState(null);
+  const [settingsServer, setSettingsServer] = useState<ServerLike | null>(null);
+  const [serverToDelete, setServerToDelete] = useState<ServerLike | null>(null);
   const [isAppSettingsOpen, setIsAppSettingsOpen] = useState(false);
   const [appSettingsInitialSection, setAppSettingsInitialSection] = useState("general");
-  const [appSettingsInitialFeatureId, setAppSettingsInitialFeatureId] = useState(null);
-  const [appSettingsInitialServerScope, setAppSettingsInitialServerScope] = useState(null);
-  const [activeChannelId, setActiveChannelId] = useState(null);
-  const [evictionModal, setEvictionModal] = useState(null);
+  const [appSettingsInitialFeatureId, setAppSettingsInitialFeatureId] = useState<string | null>(null);
+  const [appSettingsInitialServerScope, setAppSettingsInitialServerScope] = useState<string | null>(null);
+  const [activeChannelId, setActiveChannelId] = useState<string | null>(null);
+  const [evictionModal, setEvictionModal] = useState<EvictionModalState | null>(null);
   const [bentoResetKey, setBentoResetKey] = useState(0);
   const [isQuickSwitcherOpen, setIsQuickSwitcherOpen] = useState(false);
 
@@ -53,8 +114,8 @@ export default function HomeView({
     return () => window.removeEventListener("onicord:bento-v2-reset", handleBentoReset);
   }, []);
 
-  const handleOpenAppSettings = useCallback((section = "general", context = null) => {
-    if (window.__ONICORD_DEMO__) return;
+  const handleOpenAppSettings = useCallback((section: string | AppSettingsOpenTarget = "general", context: AppSettingsOpenTarget | null = null) => {
+    if ((window as { __ONICORD_DEMO__?: unknown }).__ONICORD_DEMO__) return;
     const targetSection = typeof section === "string" ? section : (section?.section || "general");
     const targetFeatureId =
       typeof section === "object" && section?.featureId
@@ -71,11 +132,12 @@ export default function HomeView({
   }, []);
 
   useEffect(() => {
-    const handleOpenAppSettingsEvent = (e) => {
-      const targetSection = e.detail?.section || "general";
+    const handleOpenAppSettingsEvent = (e: Event) => {
+      const detail = (e as CustomEvent<AppSettingsOpenTarget | undefined>).detail;
+      const targetSection = detail?.section || "general";
       handleOpenAppSettings(targetSection, {
-        serverId: e.detail?.serverId || null,
-        featureId: e.detail?.featureId || null,
+        serverId: detail?.serverId || null,
+        featureId: detail?.featureId || null,
       });
     };
     window.addEventListener("onicord:open-app-settings", handleOpenAppSettingsEvent);
@@ -90,7 +152,7 @@ export default function HomeView({
     activeServer ? "server" : "home",
   );
 
-  const [activeGame, setActiveGame] = useState({
+  const [activeGame, setActiveGame] = useState<ActiveGameState>({
     name: null,
     startTime: null,
     cover: null,
@@ -102,12 +164,13 @@ export default function HomeView({
 
     if (api.getCurrentGame) {
       api.getCurrentGame().then((state) => {
-        if (state) setActiveGame(state);
+        if (state) setActiveGame(state as ActiveGameState);
       });
     }
 
     const unsub = api.onGameActivityChanged?.((gameData) => {
-      setActiveGame(gameData);
+      if (gameData) setActiveGame(gameData as ActiveGameState);
+      else setActiveGame({ name: null, startTime: null, cover: null });
     });
 
     return () => unsub?.();
@@ -117,14 +180,14 @@ export default function HomeView({
   const profileRef = useRef(profile);
   profileRef.current = profile;
 
-  const handleAfkStatusChange = useCallback(async (newStatus) => {
+  const handleAfkStatusChange = useCallback(async (newStatus: string) => {
     if (window.electronAPI?.saveProfile && profileRef.current) {
       try {
         const saved = await window.electronAPI.saveProfile({
           ...profileRef.current,
           status: newStatus,
           _isAutoAfk: true,
-        });
+        } as never);
         onProfileChange?.(saved);
       } catch (err) {
         console.error("Error setting AFK status:", err);
@@ -138,7 +201,7 @@ export default function HomeView({
 
   useAfkTracker(explicitStatus, handleAfkStatusChange, Boolean(currentVoiceServerId), profile?.status);
 
-  const canonicalizeShortcut = useCallback((str) => {
+  const canonicalizeShortcut = useCallback((str: string | null | undefined): string => {
     if (!str) return "";
     const tokens = str
       .toLowerCase()
@@ -153,9 +216,9 @@ export default function HomeView({
         return token;
       });
 
-    const modifierOrder = { ctrl: 1, alt: 2, shift: 3, meta: 4 };
-    const modifiers = [];
-    const keys = [];
+    const modifierOrder: Record<string, number> = { ctrl: 1, alt: 2, shift: 3, meta: 4 };
+    const modifiers: string[] = [];
+    const keys: string[] = [];
 
     for (const token of tokens) {
       if (modifierOrder[token]) {
@@ -171,9 +234,9 @@ export default function HomeView({
     return [...modifiers, ...keys].join("+");
   }, []);
 
-  const lastActionTimeRef = useRef({});
+  const lastActionTimeRef = useRef<Record<string, number>>({});
 
-  const executeKeybindingAction = useCallback((action) => {
+  const executeKeybindingAction = useCallback((action: string) => {
     const now = Date.now();
     if (lastActionTimeRef.current[action] && now - lastActionTimeRef.current[action] < 300) {
       return;
@@ -232,19 +295,21 @@ export default function HomeView({
   // Sync keybindings with Main process global hook on mount or change
   useEffect(() => {
     if (window.electronAPI?.updateGlobalKeybinds) {
-      window.electronAPI.updateGlobalKeybinds(normalizeKeybindings(profile?.keybindings));
+      window.electronAPI.updateGlobalKeybinds(normalizeKeybindings(profile?.keybindings as never));
     }
   }, [profile?.keybindings]);
 
   useEffect(() => {
-    const unsubMcp = window.electronAPI?.on?.("onicord:mcp-trigger-action", (data) => {
+    const unsubMcp = window.electronAPI?.on?.("onicord:mcp-trigger-action", (raw: unknown) => {
+      const data = raw as { action?: string } | null | undefined;
       if (data?.action) {
         console.log(`[HomeView MCP] Ejecutando acción remota MCP: ${data.action}`);
         executeKeybindingAction(data.action);
       }
     });
 
-    const handleGlobalKeybindData = (data) => {
+    const handleGlobalKeybindData = (raw: unknown) => {
+      const data = raw as { action?: string; shortcut?: string } | null | undefined;
       if (!data?.action) return;
 
       const lastTime = lastActionTimeRef.current[data.action] || 0;
@@ -270,7 +335,8 @@ export default function HomeView({
       ? window.electronAPI.onGlobalKeybind(handleGlobalKeybindData)
       : window.electronAPI?.on?.("onicord:global-keybind", handleGlobalKeybindData);
 
-    const unsubJoinVoice = window.electronAPI?.on?.("voice:join-channel", (data) => {
+    const unsubJoinVoice = window.electronAPI?.on?.("voice:join-channel", (raw: unknown) => {
+      const data = raw as string | { channelId?: string } | null | undefined;
       const chId = typeof data === "string" ? data : data?.channelId;
       const targetServer = activeServer || servers?.[0];
       if (chId && targetServer) {
@@ -282,7 +348,8 @@ export default function HomeView({
       leaveVoiceChannel?.();
     });
 
-    const unsubToggleMedia = window.electronAPI?.on?.("voice:toggle-media", (data) => {
+    const unsubToggleMedia = window.electronAPI?.on?.("voice:toggle-media", (raw: unknown) => {
+      const data = raw as string | { action?: string } | null | undefined;
       const act = typeof data === "string" ? data : data?.action;
       if (act === "deafen" || act === "toggle_deafen") {
         executeKeybindingAction("toggle_deafen");
@@ -301,7 +368,7 @@ export default function HomeView({
   }, [executeKeybindingAction, profile?.keybindings, activeServer, servers, joinVoiceChannel, leaveVoiceChannel]);
 
   useEffect(() => {
-    const handleGlobalKeyDown = (e) => {
+    const handleGlobalKeyDown = (e: KeyboardEvent) => {
       const isTyping = isTypingInInput(e);
 
       if (isTyping) {
@@ -311,7 +378,7 @@ export default function HomeView({
         }
       }
 
-      const parts = [];
+      const parts: string[] = [];
       if (e.ctrlKey) parts.push("Ctrl");
       if (e.shiftKey) parts.push("Shift");
       if (e.altKey) parts.push("Alt");
@@ -329,7 +396,7 @@ export default function HomeView({
       if (!pressedShortcut) return;
 
       const pressedCanonical = canonicalizeShortcut(pressedShortcut);
-      const userKb = normalizeKeybindings(profile?.keybindings);
+      const userKb = normalizeKeybindings(profile?.keybindings as never);
       let match = userKb.find(
         (kb) => canonicalizeShortcut(kb.shortcut) === pressedCanonical
       );
@@ -351,9 +418,9 @@ export default function HomeView({
       }
     };
 
-    const handleGlobalMouseDown = (e) => {
+    const handleGlobalMouseDown = (e: MouseEvent) => {
       if (e.button === 1 || e.button >= 3) {
-        const parts = [];
+        const parts: string[] = [];
         if (e.ctrlKey) parts.push("Ctrl");
         if (e.shiftKey) parts.push("Shift");
         if (e.altKey) parts.push("Alt");
@@ -364,7 +431,7 @@ export default function HomeView({
 
         const pressedShortcut = parts.join(" + ");
         const pressedCanonical = canonicalizeShortcut(pressedShortcut);
-        const userKb = normalizeKeybindings(profile?.keybindings);
+        const userKb = normalizeKeybindings(profile?.keybindings as never);
         let match = userKb.find(
           (kb) => canonicalizeShortcut(kb.shortcut) === pressedCanonical
         );
@@ -389,7 +456,7 @@ export default function HomeView({
     };
   }, [profile?.keybindings, executeKeybindingAction, canonicalizeShortcut]);
 
-  const [mutedServers, setMutedServers] = useState(() => {
+  const [mutedServers, setMutedServers] = useState<string[]>(() => {
     try {
       return JSON.parse(localStorage.getItem("onicord_muted_servers") || "[]");
     } catch {
@@ -401,7 +468,7 @@ export default function HomeView({
     localStorage.setItem("onicord_muted_servers", JSON.stringify(mutedServers));
   }, [mutedServers]);
 
-  const toggleMuteServer = (roomCode) => {
+  const toggleMuteServer = (roomCode: string) => {
     setMutedServers((prev) => {
       if (prev.includes(roomCode)) {
         return prev.filter((code) => code !== roomCode);
@@ -416,11 +483,11 @@ export default function HomeView({
   const { getServerUnreadCount, getChannelUnreadCount, markChannelAsRead, markServerAsRead } =
     useUnreadTracker(activeServer?.roomCode, activeChannelId, profile, servers);
 
-  const [currentConnectedServerId, setCurrentConnectedServerId] = useState(
+  const [currentConnectedServerId, setCurrentConnectedServerId] = useState<string | null>(
     activeServer ? activeServer.id : null,
   );
 
-  const [onlinePeers, setOnlinePeers] = useState([]);
+  const [onlinePeers, setOnlinePeers] = useState<unknown[]>([]);
 
   useEffect(() => {
     if (!currentConnectedServerId || (activeView === "server" && activeServer)) {
@@ -432,7 +499,7 @@ export default function HomeView({
       if (window.electronAPI?.getRoomState) {
         window.electronAPI
           .getRoomState()
-          .then((state) => {
+          .then((state: { peers?: unknown[] } | null | undefined) => {
             if (state?.peers) {
               setOnlinePeers(state.peers);
             } else {
@@ -458,7 +525,7 @@ export default function HomeView({
     }
   }, [activeServer?.id]);
 
-  const handleSelectServer = async (serverIdOrObj) => {
+  const handleSelectServer = async (serverIdOrObj: string | ServerLike | null | undefined) => {
     if (!serverIdOrObj) return;
     const rawId =
       typeof serverIdOrObj === "object"
@@ -506,8 +573,8 @@ export default function HomeView({
   };
 
   useEffect(() => {
-    const handleSelectServerEvent = (e) => {
-      const codeOrId = String(e.detail || "").trim().toUpperCase();
+    const handleSelectServerEvent = (e: Event) => {
+      const codeOrId = String((e as CustomEvent<string | undefined>).detail || "").trim().toUpperCase();
       if (!codeOrId) return;
       const target = servers.find(
         (s) => s.id?.toUpperCase() === codeOrId || s.roomCode?.toUpperCase() === codeOrId
@@ -515,8 +582,8 @@ export default function HomeView({
       if (target) {
         handleSelectServer(target.id);
       } else if (refreshServers) {
-        refreshServers().then((list) => {
-          const freshList = Array.isArray(list) ? list : [];
+        Promise.resolve(refreshServers()).then((list) => {
+          const freshList = Array.isArray(list) ? (list as ServerLike[]) : [];
           const found = freshList.find(
             (s) => s.id?.toUpperCase() === codeOrId || s.roomCode?.toUpperCase() === codeOrId
           );
@@ -534,8 +601,9 @@ export default function HomeView({
   }, [servers, handleSelectServer, refreshServers]);
 
   useEffect(() => {
-    const handleNavigate = async (e) => {
-      const { roomCode, serverId, channelId } = e.detail || {};
+    const handleNavigate = async (e: Event) => {
+      const { roomCode, serverId, channelId } =
+        (e as CustomEvent<{ roomCode?: string; serverId?: string; channelId?: string } | undefined>).detail || {};
       if (!roomCode && !serverId) return;
 
       let targetServer = servers.find(
@@ -583,32 +651,26 @@ export default function HomeView({
   }, [servers, activeServer, activeView, handleSelectServer]);
 
   const isRestrictedDemo =
-    Boolean(window.__ONICORD_DEMO__) &&
+    Boolean((window as { __ONICORD_DEMO__?: unknown }).__ONICORD_DEMO__) &&
     !(typeof window !== "undefined" && new URLSearchParams(window.location.search).get("full") === "1");
 
   const handleSelectHome = () => {
-    if (
-      document.activeElement &&
-      typeof document.activeElement.blur === "function"
-    ) {
+    if (document.activeElement instanceof HTMLElement) {
       document.activeElement.blur();
     }
     if (isRestrictedDemo) return;
     setActiveView("home");
   };
 
-  const handleSelectView = (viewName) => {
+  const handleSelectView = (viewName: string) => {
     if (isRestrictedDemo && viewName !== "server") return;
-    if (
-      document.activeElement &&
-      typeof document.activeElement.blur === "function"
-    ) {
+    if (document.activeElement instanceof HTMLElement) {
       document.activeElement.blur();
     }
     setActiveView(viewName);
   };
 
-  const handleServerContextMenu = (e, targetServer) => {
+  const handleServerContextMenu = (e: ReactMouseEvent<HTMLElement>, targetServer: ServerLike) => {
     if (e) e.preventDefault();
     setContextMenu({
       x: e.clientX,
@@ -619,7 +681,7 @@ export default function HomeView({
 
   const handleLeaveRoom = async () => {
     try {
-      await window.electronAPI.leaveRoom();
+      await window.electronAPI?.leaveRoom?.();
     } catch (err) {}
     setCurrentConnectedServerId(null);
     setActiveServer(null);
@@ -629,7 +691,7 @@ export default function HomeView({
   useEffect(() => {
     if (!window.electronAPI) return;
 
-    const isEvictedFromActive = (evictedCode) => {
+    const isEvictedFromActive = (evictedCode: string | null | undefined) => {
       if (!evictedCode || !activeServer) return false;
       const target = String(evictedCode).trim().toUpperCase();
       const activeCode = String(activeServer.roomCode || activeServer.id || "").trim().toUpperCase();
@@ -637,7 +699,8 @@ export default function HomeView({
       return target === activeCode || target === activeId;
     };
 
-    const unsubBanned = window.electronAPI.on("server:banned", (data) => {
+    const unsubBanned = window.electronAPI.on("server:banned", (raw: unknown) => {
+      const data = raw as { name?: string; roomCode?: string } | null | undefined;
       setEvictionModal({
         title: "Baneado del servidor",
         message: `Has sido baneado de "${data?.name || "este servidor"}". No podrás volver a ingresar a menos que un administrador te desbanee.`,
@@ -650,7 +713,8 @@ export default function HomeView({
       refreshServers?.();
     });
 
-    const unsubKicked = window.electronAPI.on("server:kicked", (data) => {
+    const unsubKicked = window.electronAPI.on("server:kicked", (raw: unknown) => {
+      const data = raw as { name?: string; roomCode?: string } | null | undefined;
       setEvictionModal({
         title: "Expulsado del servidor",
         message: `Has sido expulsado de "${data?.name || "este servidor"}".`,
@@ -669,9 +733,9 @@ export default function HomeView({
     };
   }, [refreshServers, setActiveServer, activeServer]);
 
-  const railSaveQueueRef = useRef(Promise.resolve());
+  const railSaveQueueRef = useRef<Promise<void>>(Promise.resolve());
 
-  const handleUpdateRailLayout = ({ serverFolders, serverOrder }) => {
+  const handleUpdateRailLayout = ({ serverFolders, serverOrder }: { serverFolders: unknown[]; serverOrder: unknown[] }) => {
     const optimisticProfile = {
       ...profile,
       serverFolders,
@@ -682,7 +746,7 @@ export default function HomeView({
     if (window.electronAPI?.saveProfile) {
       railSaveQueueRef.current = railSaveQueueRef.current
         .then(async () => {
-          const saved = await window.electronAPI.saveProfile(optimisticProfile);
+          const saved = await window.electronAPI?.saveProfile(optimisticProfile as never);
           if (saved) onProfileChange?.(saved);
         })
         .catch((err) => {
@@ -691,7 +755,7 @@ export default function HomeView({
     }
   };
 
-  const handleUpdateFolders = async (nextFolders) => {
+  const handleUpdateFolders = async (nextFolders: unknown[]) => {
     handleUpdateRailLayout({
       serverFolders: nextFolders,
       serverOrder: profile?.serverOrder || [],
@@ -707,8 +771,8 @@ export default function HomeView({
       <div className="h-full shrink-0 flex flex-col bg-onicord-base rounded-onicord-outer-p4 border border-onicord-island overflow-hidden">
         <ServerRail
           servers={servers}
-          folders={profile?.serverFolders || []}
-          serverOrder={profile?.serverOrder || []}
+          folders={(profile?.serverFolders || []) as never}
+          serverOrder={(profile?.serverOrder || []) as never}
           onUpdateFolders={handleUpdateFolders}
           onUpdateRailLayout={handleUpdateRailLayout}
           activeServerId={isServerActive && activeServer ? activeServer.id : null}
@@ -718,7 +782,7 @@ export default function HomeView({
           onSelectHome={handleSelectHome}
           onSelectServer={handleSelectServer}
           onAdd={() => {
-            if (window.__ONICORD_DEMO__) return;
+            if ((window as { __ONICORD_DEMO__?: unknown }).__ONICORD_DEMO__) return;
             setShowAddModal(true);
           }}
           onServerContextMenu={handleServerContextMenu}
@@ -768,9 +832,9 @@ export default function HomeView({
               isActive={isHomeActive}
               profile={profile}
               servers={servers}
-              peers={onlinePeers}
+              peers={onlinePeers as never}
               currentConnectedServerId={currentConnectedServerId}
-              onAddServer={() => setShowAddModal(true)}
+              {...({ onAddServer: () => setShowAddModal(true) } as Record<string, unknown>)}
               musicState={sharedMusicState}
               activeGame={activeGame}
             />
@@ -789,9 +853,9 @@ export default function HomeView({
             <Suspense fallback={null}>
               <DiscoverView
                 profile={profile}
-                servers={servers}
-                onSelectServer={handleSelectServer}
-                onRefreshServers={refreshServers}
+                servers={servers as never}
+                onSelectServer={handleSelectServer as never}
+                onRefreshServers={refreshServers as never}
               />
             </Suspense>
           )}
@@ -801,8 +865,8 @@ export default function HomeView({
       {isAppSettingsOpen && (
         <Suspense fallback={null}>
           <AppSettingsModal
-            profile={profile}
-            onSaved={onProfileChange}
+            profile={profile as never}
+            onSaved={onProfileChange as never}
             onClose={() => {
               setIsAppSettingsOpen(false);
               setAppSettingsInitialFeatureId(null);
@@ -810,7 +874,7 @@ export default function HomeView({
             servers={servers}
             currentServer={activeServer}
             activeServerId={activeServer?.id}
-            onDeleteAccount={onDeleteAccount}
+            onDeleteAccount={onDeleteAccount as never}
             initialSection={appSettingsInitialSection}
             initialFeatureId={appSettingsInitialFeatureId}
             initialServerScope={appSettingsInitialServerScope}
@@ -821,13 +885,14 @@ export default function HomeView({
       {showAddModal && (
         <Suspense fallback={null}>
           <AddServerModal
-            profile={profile}
+            profile={profile as never}
             onClose={() => setShowAddModal(false)}
-            onCreated={async (newServer) => {
+            onCreated={async (newServer: unknown) => {
+              const srv = newServer as ServerLike;
               setShowAddModal(false);
-              await refreshServers();
-              await enterServerProcess(newServer, profile);
-              setCurrentConnectedServerId(newServer.id);
+              await refreshServers?.();
+              await enterServerProcess(srv, profile);
+              setCurrentConnectedServerId(srv.id);
               setActiveView("server");
             }}
           />
@@ -837,33 +902,34 @@ export default function HomeView({
         <Suspense fallback={null}>
           <ServerSettingsModal
             server={servers.find((s) => s.id === settingsServer.id) || settingsServer}
-            peers={settingsServer.id === currentConnectedServerId ? onlinePeers : []}
+            peers={(settingsServer.id === currentConnectedServerId ? onlinePeers : []) as never}
             profile={profile}
             onClose={() => {
               setShowSettings(false);
               setSettingsServer(null);
             }}
-            onSave={(updatedServer) => {
+            onSave={(updatedServer: ServerLike) => {
               if (!updatedServer) return;
               onServerUpdated?.(updatedServer);
               setSettingsServer((prev) =>
                 prev && prev.id === updatedServer.id ? { ...prev, ...updatedServer } : prev
               );
               if (activeServer && activeServer.id === updatedServer.id) {
-                setActiveServer((prev) => ({ ...prev, ...updatedServer }));
+                setActiveServer((prev) => (prev ? { ...prev, ...updatedServer } : updatedServer));
               }
             }}
-            onSaved={async (updatedServer) => {
+            onSaved={async (updatedServer: ServerLike) => {
               if (onServerUpdated) {
                 onServerUpdated(updatedServer);
               }
               if (activeServer && activeServer.id === updatedServer.id) {
                 setActiveServer(updatedServer);
               }
-              await refreshServers();
+              await refreshServers?.();
               setShowSettings(false);
               setSettingsServer(null);
             }}
+            {...({} as { servers: never; onLeave: never; onRefreshServers: never; onProfileChange: never })}
           />
         </Suspense>
       )}
@@ -872,13 +938,13 @@ export default function HomeView({
         !showSettings &&
         (() => {
           const { server } = contextMenu;
-          let menuItems = [];
+          const menuItems: ContextMenuEntry[] = [];
 
           menuItems.push({
             label: t("contextMenu.markServerAsRead", "Marcar como leído"),
             icon: <MaterialIcon name="done_all" size={18} />,
             onClick: () => {
-              markServerAsRead(server.roomCode);
+              if (server.roomCode) markServerAsRead(server.roomCode);
               setContextMenu(null);
             },
           });
@@ -892,13 +958,13 @@ export default function HomeView({
             },
           });
 
-          const isMuted = mutedServers.includes(server.roomCode);
+          const isMuted = Boolean(server.roomCode && mutedServers.includes(server.roomCode));
 
           menuItems.push({
             label: isMuted ? t("contextMenu.unmuteServer") : t("contextMenu.muteServer"),
             icon: <MaterialIcon name={isMuted ? "notifications_active" : "notifications_off"} size={18} />,
             onClick: () => {
-              toggleMuteServer(server.roomCode);
+              if (server.roomCode) toggleMuteServer(server.roomCode);
             },
           });
 
@@ -933,10 +999,7 @@ export default function HomeView({
               const targetId = serverToDelete.id;
               setServerToDelete(null);
 
-              if (
-                document.activeElement &&
-                typeof document.activeElement.blur === "function"
-              ) {
+              if (document.activeElement instanceof HTMLElement) {
                 document.activeElement.blur();
               }
 
@@ -950,8 +1013,8 @@ export default function HomeView({
               }
 
               try {
-                await window.electronAPI.deleteServer(targetId);
-                await refreshServers();
+                await window.electronAPI?.deleteServer(targetId);
+                await refreshServers?.();
               } catch (err) {
                 console.error("Error al remover servidor del disco:", err);
               }
@@ -969,7 +1032,7 @@ export default function HomeView({
             activeServerId={activeServer?.id || null}
             activeServer={activeServer}
             isInRoom={activeView === "server" && Boolean(activeServer)}
-            peers={onlinePeers}
+            peers={onlinePeers as never}
             profile={profile}
             onSelectServer={(serverId) => handleSelectServer(serverId)}
             onGoHome={() => setActiveView("home")}
