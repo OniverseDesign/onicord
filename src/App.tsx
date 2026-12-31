@@ -23,13 +23,58 @@ import { initCustomEmojisSync } from "./lib/emojiData";
 import IconOnicord from "./components/icons/Onicord.svg?react";
 import Tooltip from "./components/ui/Tooltip";
 
+interface GeneralSettingsLike {
+  zoomLevel?: number;
+  enableContinuousAnimations?: boolean;
+  [key: string]: unknown;
+}
+
+interface ProfileLike {
+  id?: string;
+  nickname?: string;
+  avatar?: string | null;
+  status?: string;
+  general?: GeneralSettingsLike;
+  _isAutoAfk?: boolean;
+  [key: string]: unknown;
+}
+
+interface ServerLike {
+  id: string;
+  roomCode?: string;
+  name?: string;
+  icon?: string | null;
+  savedMembers?: unknown;
+  [key: string]: unknown;
+}
+
+interface InviteModalState {
+  code: string;
+  roomSecret: string | null;
+  inviteSecret: string | null;
+  serverName: string;
+  serverAvatar: string | null;
+  memberCount: number;
+  onlineCount: number;
+  expiresAt: number | string | null;
+  errorReason: string | null;
+  isAlreadyMember: boolean;
+  serverObj: ServerLike | null;
+}
+
+interface DiagConsentRequest {
+  requestId: string;
+  nickname?: string;
+  [key: string]: unknown;
+}
+
 // Hook renderer console logs and redirect to OniDiag backend
 if (window.electronAPI?.diagLog) {
   const MAX_DIAG_DEPTH = 3;
   const MAX_DIAG_ARRAY_ITEMS = 25;
   const MAX_DIAG_CHARS = 4096;
 
-  const sanitizeForDiag = (val, depth, seen) => {
+  const sanitizeForDiag = (val: unknown, depth: number, seen: WeakSet<object>): unknown => {
     if (val === null || val === undefined) return val;
     if (typeof val !== "object") {
       return typeof val === "string" && val.length > MAX_DIAG_CHARS
@@ -61,25 +106,26 @@ if (window.electronAPI?.diagLog) {
     seen.add(val);
     if (Array.isArray(val)) {
       const limit = Math.min(val.length, MAX_DIAG_ARRAY_ITEMS);
-      const out = new Array(limit);
+      const out: unknown[] = new Array(limit);
       for (let i = 0; i < limit; i++) {
         out[i] = sanitizeForDiag(val[i], depth + 1, seen);
       }
       if (val.length > limit) out.push(`… (+${val.length - limit} items)`);
       return out;
     }
-    const out = {};
-    const keys = Object.keys(val);
+    const obj = val as Record<string, unknown>;
+    const out: Record<string, unknown> = {};
+    const keys = Object.keys(obj);
     const keyLimit = Math.min(keys.length, 30);
     for (let i = 0; i < keyLimit; i++) {
       const k = keys[i];
-      out[k] = sanitizeForDiag(val[k], depth + 1, seen);
+      out[k] = sanitizeForDiag(obj[k], depth + 1, seen);
     }
     if (keys.length > keyLimit) out.__truncatedKeys = keys.length - keyLimit;
     return out;
   };
 
-  const safeSerialize = (val) => {
+  const safeSerialize = (val: unknown): string => {
     if (val === null) return "null";
     if (val === undefined) return "undefined";
     if (val instanceof Error) {
@@ -93,7 +139,7 @@ if (window.electronAPI?.diagLog) {
         const json = JSON.stringify(sanitized);
         return json.length > MAX_DIAG_CHARS ? `${json.slice(0, MAX_DIAG_CHARS)}… [truncated]` : json;
       } catch (e) {
-        return `[Serialization Error: ${e.message}]`;
+        return `[Serialization Error: ${e instanceof Error ? e.message : String(e)}]`;
       }
     }
     const str = String(val);
@@ -106,7 +152,7 @@ if (window.electronAPI?.diagLog) {
   let lastDiagKey = "";
   let lastDiagAt = 0;
 
-  const sendDiagLog = (level, args) => {
+  const sendDiagLog = (level: string, args: unknown[]) => {
     if (!import.meta.env.DEV && level === "info") return;
     let msg = args.map(safeSerialize).join(" ");
     if (msg.length > MAX_DIAG_CHARS) {
@@ -119,36 +165,36 @@ if (window.electronAPI?.diagLog) {
     }
     lastDiagKey = key;
     lastDiagAt = now;
-    window.electronAPI.diagLog(level, "UI-Console", msg);
+    window.electronAPI?.diagLog?.(level, "UI-Console", msg);
   };
 
-  console.log = (...args) => {
+  console.log = (...args: unknown[]) => {
     originalLog(...args);
     sendDiagLog("info", args);
   };
 
-  console.warn = (...args) => {
+  console.warn = (...args: unknown[]) => {
     originalWarn(...args);
     sendDiagLog("warn", args);
   };
 
-  console.error = (...args) => {
+  console.error = (...args: unknown[]) => {
     originalError(...args);
     sendDiagLog("error", args);
   };
 
-  window.addEventListener("error", (e) => {
+  window.addEventListener("error", (e: ErrorEvent) => {
     const msg = e?.message || "";
     if (msg.includes("ResizeObserver loop")) {
       return;
     }
-    window.electronAPI.diagLog("error", "UI-Crash", `${msg} at ${e.filename}:${e.lineno}`);
+    window.electronAPI?.diagLog?.("error", "UI-Crash", `${msg} at ${e.filename}:${e.lineno}`);
   });
 
-  window.addEventListener("unhandledrejection", (e) => {
+  window.addEventListener("unhandledrejection", (e: PromiseRejectionEvent) => {
     const reason = e.reason;
     const msg = reason instanceof Error ? `${reason.message}\nStack: ${reason.stack}` : String(reason);
-    window.electronAPI.diagLog("error", "UI-Crash", `Unhandled Rejection: ${msg}`);
+    window.electronAPI?.diagLog?.("error", "UI-Crash", `Unhandled Rejection: ${msg}`);
   });
 }
 
@@ -190,8 +236,9 @@ function TitleBar() {
   }, [api]);
 
   useEffect(() => {
-    const handleStageFs = (e) => {
-      setIsFullscreen(Boolean(e.detail?.isFullscreen));
+    const handleStageFs = (e: Event) => {
+      const detail = (e as CustomEvent<{ isFullscreen?: boolean } | undefined>).detail;
+      setIsFullscreen(Boolean(detail?.isFullscreen));
     };
     const handleDomFs = () => {
       setIsFullscreen(Boolean(document.fullscreenElement));
@@ -205,15 +252,16 @@ function TitleBar() {
   }, []);
 
   useEffect(() => {
-    const handleStyleChanged = (e) => {
+    const handleStyleChanged = (e: Event) => {
       try {
-        const next = e?.detail?.style || localStorage.getItem("onicord_dev_window_controls_style") || "auto";
+        const detail = (e as CustomEvent<{ style?: string } | undefined>).detail;
+        const next = detail?.style || localStorage.getItem("onicord_dev_window_controls_style") || "auto";
         setWindowControlsOverride(next);
       } catch {
         setWindowControlsOverride("auto");
       }
     };
-    const handleStorage = (e) => {
+    const handleStorage = (e: StorageEvent) => {
       if (e.key === "onicord_dev_window_controls_style") {
         setWindowControlsOverride(e.newValue || "auto");
       }
@@ -315,7 +363,7 @@ function TitleBar() {
   }
 
   if (windowControlsMode === "linux") {
-    const linuxButtonsByAction = {
+    const linuxButtonsByAction: Record<string, JSX.Element> = {
       minimize: (
         <Tooltip key="minimize" content={t("common.minimize")} side="bottom">
           <button
@@ -509,9 +557,9 @@ export default function App() {
     };
   }, []);
 
-  const [profile, setProfile] = useState(null);
-  const [servers, setServers] = useState([]);
-  const [activeServer, setActiveServer] = useState(null);
+  const [profile, setProfile] = useState<ProfileLike | null>(null);
+  const [servers, setServers] = useState<ServerLike[]>([]);
+  const [activeServer, setActiveServer] = useState<ServerLike | null>(null);
   const [screen, setScreen] = useState("home");
   const [readyToMountApp, setReadyToMountApp] = useState(false);
   const [showSplash, setShowSplash] = useState(true);
@@ -519,28 +567,29 @@ export default function App() {
   const hasInitialized = useRef(false);
 
   // Invite modal state: set when a deep link arrives
-  const [inviteData, setInviteData] = useState(null); // { code, serverName, memberCount, isAlreadyMember, serverObj }
+  const [inviteData, setInviteData] = useState<InviteModalState | null>(null); // { code, serverName, memberCount, isAlreadyMember, serverObj }
   const [inviteBusy, setInviteBusy] = useState(false);
-  const [diagConsentQueue, setDiagConsentQueue] = useState([]);
+  const [diagConsentQueue, setDiagConsentQueue] = useState<DiagConsentRequest[]>([]);
 
   useEffect(() => {
     const api = window.electronAPI;
     if (!api?.onDiagConsentRequest) return;
-    return api.onDiagConsentRequest((req) => {
+    return api.onDiagConsentRequest((raw: unknown) => {
+      const req = raw as DiagConsentRequest | null | undefined;
       if (!req?.requestId) return;
       setDiagConsentQueue((prev) => [...prev.filter((r) => r.requestId !== req.requestId), req]);
     });
   }, []);
 
   const activeDiagConsent = diagConsentQueue[0] || null;
-  const handleRespondDiagConsent = useCallback(async (approved) => {
+  const handleRespondDiagConsent = useCallback(async (approved: boolean) => {
     if (!activeDiagConsent?.requestId) return;
     const reqId = activeDiagConsent.requestId;
     setDiagConsentQueue((prev) => prev.filter((r) => r.requestId !== reqId));
     try {
       await window.electronAPI?.respondDiagConsent?.(reqId, Boolean(approved));
     } catch (err) {
-      console.error("[DiagConsent] Error responding:", err.message);
+      console.error("[DiagConsent] Error responding:", err instanceof Error ? err.message : String(err));
     }
   }, [activeDiagConsent]);
 
@@ -552,11 +601,13 @@ export default function App() {
     }
   }, [isFadingOut]);
 
-  const refreshServers = useCallback(async () => {
+  const refreshServers = useCallback(async (): Promise<ServerLike[]> => {
+    if (!window.electronAPI?.listServers) return [];
     try {
       const list = await window.electronAPI.listServers();
-      setServers(list || []);
-      return list || [];
+      const next = (list || []) as unknown as ServerLike[];
+      setServers(next);
+      return next;
     } catch (err) {
       console.error("Error al listar servidores:", err);
       return [];
@@ -572,12 +623,14 @@ export default function App() {
   }, [refreshServers]);
 
   useEffect(() => {
-    const handleProfileUpdated = (e) => {
-      if (!e?.detail) return;
-      setProfile((prev) => ({ ...(prev || {}), ...e.detail }));
+    const handleProfileUpdated = (e: Event) => {
+      const detail = (e as CustomEvent<Partial<ProfileLike> | undefined>).detail;
+      if (!detail) return;
+      setProfile((prev) => ({ ...(prev || {}), ...detail }));
     };
     window.addEventListener("onicord:profile-updated", handleProfileUpdated);
-    const unsubIpcProfile = window.electronAPI?.onProfileUpdated?.((updated) => {
+    const unsubIpcProfile = window.electronAPI?.onProfileUpdated?.((raw: unknown) => {
+      const updated = raw as ProfileLike | null | undefined;
       if (!updated) return;
       const { _isAutoAfk, ...cleanProfile } = updated;
       if (cleanProfile.status && !_isAutoAfk) {
@@ -593,7 +646,7 @@ export default function App() {
     };
   }, []);
 
-  const handleServerUpdated = useCallback((updatedServer) => {
+  const handleServerUpdated = useCallback((updatedServer: ServerLike) => {
     if (!updatedServer || !updatedServer.id) return;
     setServers((prev) =>
       prev.map((s) =>
@@ -609,28 +662,27 @@ export default function App() {
     );
   }, []);
 
-  const enterServerProcess = useCallback(async (serverObj, currentProfile, isInitialBoot = false) => {
-    if (
-      document.activeElement &&
-      typeof document.activeElement.blur === "function"
-    ) {
+  const enterServerProcess = useCallback(async (serverObj: ServerLike, currentProfile: ProfileLike | null, isInitialBoot = false) => {
+    if (document.activeElement instanceof HTMLElement) {
       document.activeElement.blur();
     }
+
+    if (!window.electronAPI?.enterServer) return;
 
     try {
       const entered = await window.electronAPI.enterServer(
         serverObj.id,
-        currentProfile,
+        currentProfile as never,
       );
 
       window.electronAPI.setLastServer?.(serverObj.id)?.catch?.(() => {});
 
-      setActiveServer(entered);
+      setActiveServer(entered as unknown as ServerLike);
       if (!isInitialBoot) {
         setScreen("home");
       }
     } catch (err) {
-      console.error("Error al conectar al servidor:", err.message);
+      console.error("Error al conectar al servidor:", err instanceof Error ? err.message : String(err));
       setActiveServer(null);
       if (!isInitialBoot) {
         setScreen("home");
@@ -644,8 +696,9 @@ export default function App() {
 
     async function init() {
       const bootStartTime = Date.now();
-      const MIN_SPLASH_TIME = window.__ONICORD_DEMO__ ? 300 : 2800; // Duration for wordmark animation to play its entrance and shine cycle once
-      const FADE_OUT_DURATION = window.__ONICORD_DEMO__ ? 200 : 400;
+      const isDemo = Boolean((window as { __ONICORD_DEMO__?: unknown }).__ONICORD_DEMO__);
+      const MIN_SPLASH_TIME = isDemo ? 300 : 2800; // Duration for wordmark animation to play its entrance and shine cycle once
+      const FADE_OUT_DURATION = isDemo ? 200 : 400;
 
       const finishSplash = async () => {
         const elapsed = Date.now() - bootStartTime;
@@ -665,13 +718,15 @@ export default function App() {
         return;
       }
       try {
-        const [storedProfile, list, lastActive] = await Promise.all([
+        const [storedProfileRaw, listRaw, lastActive] = await Promise.all([
           api.getProfile(),
           api.listServers(),
           api.getLastServer?.(),
         ]);
 
-        setServers(list || []);
+        const storedProfile = storedProfileRaw as unknown as ProfileLike | null;
+        const list = (listRaw || []) as unknown as ServerLike[];
+        setServers(list);
 
         if (!storedProfile?.nickname) {
           setScreen("profile");
@@ -689,14 +744,18 @@ export default function App() {
           );
         }
 
-        const lastActiveId = typeof lastActive === "object" ? lastActive?.id : lastActive;
-        let matched = null;
-        if (lastActiveId && list && list.some((s) => s.id === lastActiveId)) {
-          matched = list.find((s) => s.id === lastActiveId);
-          console.log(
-            `[App Init] Triggering primary boot connection for: ${matched.name}`,
-          );
-          await enterServerProcess(matched, storedProfile, true);
+        const lastActiveId = typeof lastActive === "object" && lastActive !== null
+          ? (lastActive as { id?: string }).id
+          : lastActive;
+        let matched: ServerLike | null = null;
+        if (lastActiveId && list.some((s) => s.id === lastActiveId)) {
+          matched = list.find((s) => s.id === lastActiveId) || null;
+          if (matched) {
+            console.log(
+              `[App Init] Triggering primary boot connection for: ${matched.name}`,
+            );
+            await enterServerProcess(matched, storedProfile, true);
+          }
         } else {
           setActiveServer(null);
         }
@@ -709,7 +768,7 @@ export default function App() {
 
         // Step 2: Connect remaining servers in the background without blocking UI
         if (api.bootBackgroundServers) {
-          api.bootBackgroundServers(storedProfile, matched?.id).catch((err) => {
+          api.bootBackgroundServers(storedProfile as never, matched?.id).catch((err) => {
             console.error("[App Init] Error in bootBackgroundServers:", err);
           });
         }
@@ -751,8 +810,8 @@ export default function App() {
 
       const savedZoom = localStorage.getItem("onicord_zoom_level");
       if (savedZoom) {
-        document.documentElement.style.zoom = Number(savedZoom) / 100;
-        document.body.style.zoom = "";
+        (document.documentElement.style as CSSStyleDeclaration & { zoom: string }).zoom = String(Number(savedZoom) / 100);
+        (document.body.style as CSSStyleDeclaration & { zoom: string }).zoom = "";
       }
 
       try {
@@ -773,29 +832,31 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    const docStyle = document.documentElement.style as CSSStyleDeclaration & { zoom: string };
+    const bodyStyle = document.body.style as CSSStyleDeclaration & { zoom: string };
     if (profile?.general) {
       const zoom = profile.general.zoomLevel ?? 100;
-      document.documentElement.style.zoom = Number(zoom) / 100;
-      document.body.style.zoom = "";
+      docStyle.zoom = String(Number(zoom) / 100);
+      bodyStyle.zoom = "";
       localStorage.setItem("onicord_zoom_level", String(zoom));
-      notificationManager.setSettings(profile.general);
+      notificationManager.setSettings(profile.general as never);
     } else {
-      document.documentElement.style.zoom = "1";
-      document.body.style.zoom = "";
+      docStyle.zoom = "1";
+      bodyStyle.zoom = "";
       notificationManager.setSettings(null);
     }
   }, [profile?.general]);
 
   // handleDeepLinkJoin: show the InviteModal instead of joining directly
   const handleDeepLinkJoin = useCallback(
-    async (rawCodeOrToken) => {
-      if (!profile) return;
+    async (rawCodeOrToken: unknown) => {
+      if (!profile || !window.electronAPI?.resolveInvite) return;
       const str = String(rawCodeOrToken || "").trim();
       const hashIdx = str.indexOf("#");
       const codePart = hashIdx >= 0 ? str.slice(0, hashIdx) : str;
       const rawSecret = hashIdx >= 0 ? str.slice(hashIdx + 1).trim() : null;
       const isManagedInvite = Boolean(rawSecret && rawSecret.startsWith("I:"));
-      const inviteSecret = isManagedInvite ? rawSecret.slice(2).trim() : null;
+      const inviteSecret = isManagedInvite && rawSecret ? rawSecret.slice(2).trim() : null;
       const roomSecret = !isManagedInvite && rawSecret ? rawSecret : null;
       const normalized = codePart.replace(/[^a-fA-F0-9]/g, "").toUpperCase().slice(0, 8);
       if (normalized.length !== 8) return;
@@ -804,18 +865,29 @@ export default function App() {
 
       // 1. Fetch initial details (cached/fallback) from main process
       try {
-        const initialDetails = await window.electronAPI.resolveInvite(normalized, profile, inviteSecret);
+        const resolveInviteFn = window.electronAPI.resolveInvite as (
+          code: string,
+          prof: unknown,
+          secret?: string | null
+        ) => Promise<unknown>;
+        const initialDetails = (await resolveInviteFn(normalized, profile, inviteSecret)) as {
+          name?: string;
+          icon?: string | null;
+          memberCount?: number;
+          expiresAt?: number | string | null;
+          errorReason?: string | null;
+        } | null;
 
         setInviteData({
           code: normalized,
           roomSecret: roomSecret || null,
           inviteSecret: inviteSecret || null,
-          serverName: initialDetails.name || alreadyMember?.name || `Servidor ${normalized}`,
-          serverAvatar: initialDetails.icon || alreadyMember?.icon || null,
-          memberCount: initialDetails.memberCount || 0,
+          serverName: initialDetails?.name || alreadyMember?.name || `Servidor ${normalized}`,
+          serverAvatar: initialDetails?.icon || alreadyMember?.icon || null,
+          memberCount: initialDetails?.memberCount || 0,
           onlineCount: 0,
-          expiresAt: initialDetails.expiresAt || null,
-          errorReason: initialDetails.errorReason || null,
+          expiresAt: initialDetails?.expiresAt || null,
+          errorReason: initialDetails?.errorReason || null,
           isAlreadyMember: Boolean(alreadyMember),
           serverObj: alreadyMember || null,
         });
@@ -841,7 +913,7 @@ export default function App() {
 
   // handleAcceptInvite: actual join/navigate logic triggered by the modal Accept button
   const handleAcceptInvite = useCallback(async () => {
-    if (!inviteData || !profile) return;
+    if (!inviteData || !profile || !window.electronAPI) return;
     setInviteBusy(true);
     try {
       if (window.electronAPI.cancelInviteResolve) {
@@ -852,11 +924,11 @@ export default function App() {
         setInviteData(null);
         await enterServerProcess(inviteData.serverObj, profile);
       } else if (inviteData.inviteSecret && window.electronAPI.redeemServerInvite) {
-        const res = await window.electronAPI.redeemServerInvite(
+        const res = (await window.electronAPI.redeemServerInvite(
           inviteData.code,
           inviteData.inviteSecret,
-          profile
-        );
+          profile as never
+        )) as { ok?: boolean; server?: ServerLike; reason?: string } | null;
         if (!res?.ok || !res.server) {
           setInviteData((prev) => (prev ? { ...prev, errorReason: res?.reason || "INVALID" } : null));
           return;
@@ -872,12 +944,12 @@ export default function App() {
         );
       } else {
         // New server — join then navigate
-        const server = await window.electronAPI.joinServer(
+        const server = (await window.electronAPI.joinServer(
           inviteData.code,
           inviteData.serverName,
-          profile,
+          profile as never,
           inviteData.roomSecret || null
-        );
+        )) as unknown as ServerLike;
         setInviteData(null);
         await refreshServers();
         await enterServerProcess(server, profile);
@@ -891,7 +963,7 @@ export default function App() {
       console.error("Error joining via invite modal:", err);
       notificationManager.showToast(
         t("common.error", "Error"),
-        err.message || "Invalid invitation code",
+        err instanceof Error ? err.message : "Invalid invitation code",
         "warning"
       );
       setInviteData(null);
@@ -904,31 +976,37 @@ export default function App() {
     const api = window.electronAPI;
     if (!api || !profile) return;
 
-    api.checkPendingDeepLink?.().then((code) => {
+    api.checkPendingDeepLink?.().then((code: unknown) => {
       if (code) {
         handleDeepLinkJoin(code);
       }
     });
 
-    const unsubscribe = api.onDeepLink?.((code) => {
+    const unsubscribe = api.onDeepLink?.((code: unknown) => {
       if (code) {
         handleDeepLinkJoin(code);
       }
     });
 
     // Handle direct TCP connection links: onicord://direct:IP:PORT/ROOMCODE(#SECRET)?
-    const unsubDirectLink = api.onDirectLink?.(async ({ ip, port, code, roomSecret }) => {
+    const unsubDirectLink = api.onDirectLink?.(async (raw: unknown) => {
+      const { ip, port, code, roomSecret } = (raw || {}) as {
+        ip?: string;
+        port?: number | string;
+        code?: string;
+        roomSecret?: string | null;
+      };
       if (!code || !ip || !port) return;
       console.log(`[Direct Link] Recibido enlace directo: ${ip}:${port} / ${code}`);
       try {
         // First join or find the server normally via DHT
-        const existingServers = await api.listServers();
+        const existingServers = (await api.listServers()) as unknown as ServerLike[];
         let serverObj = existingServers.find(
           (s) => s.roomCode?.toUpperCase() === code.toUpperCase()
         );
         if (!serverObj) {
           // Not yet a member — join first (DHT will discover it)
-          serverObj = await api.joinServer(code, `Servidor ${code}`, profile, roomSecret || null);
+          serverObj = (await api.joinServer(code, `Servidor ${code}`, profile as never, roomSecret || null)) as unknown as ServerLike;
           await refreshServers();
         }
         if (!serverObj) return;
@@ -948,12 +1026,22 @@ export default function App() {
 
         await enterServerProcess(serverObj, profile);
       } catch (err) {
-        console.error("[Direct Link] Error al conectar:", err.message);
-        notificationManager.showToast("Error", err.message, "warning");
+        const msg = err instanceof Error ? err.message : String(err);
+        console.error("[Direct Link] Error al conectar:", msg);
+        notificationManager.showToast("Error", msg, "warning");
       }
     });
 
-    const unsubDetails = api.onInviteDetailsUpdated?.((details) => {
+    const unsubDetails = api.onInviteDetailsUpdated?.((raw: unknown) => {
+      const details = (raw || {}) as {
+        roomCode?: string;
+        name?: string;
+        icon?: string | null;
+        memberCount?: number;
+        onlineCount?: number;
+        expiresAt?: number | string | null;
+        errorReason?: string | null;
+      };
       setInviteData((prev) => {
         if (!prev || prev.code !== details.roomCode) return prev;
         return {
@@ -968,17 +1056,25 @@ export default function App() {
       });
     });
 
-    const unsubServerUpdated = api.on?.("server:updated", handleServerUpdated);
+    const unsubServerUpdated = api.on?.("server:updated", handleServerUpdated as never);
 
-    const unsubPluginToast = api.onPluginShowToast?.((data) => {
+    const unsubPluginToast = api.onPluginShowToast?.((raw: unknown) => {
+      const data = raw as {
+        title?: string;
+        message?: string;
+        titleKey?: string;
+        messageKey?: string;
+        messageParams?: Record<string, unknown>;
+        type?: string;
+      } | null | undefined;
       if (!data) return;
       let title = data.title;
       let message = data.message;
       if (data.titleKey) {
-        title = t(data.titleKey, data.messageParams || {}, data.title || "Notificación");
+        title = t(data.titleKey, { ...(data.messageParams || {}), defaultValue: data.title || "Notificación" });
       }
       if (data.messageKey) {
-        message = t(data.messageKey, data.messageParams || {}, data.message || "");
+        message = t(data.messageKey, { ...(data.messageParams || {}), defaultValue: data.message || "" });
       }
       notificationManager.showToast(title || "Complemento", message || "", data.type || "info");
     });
@@ -1006,8 +1102,8 @@ export default function App() {
     }
   };
 
-  const handleProfileComplete = useCallback(async (savedProfile) => {
-    const completeProfile = {
+  const handleProfileComplete = useCallback(async (savedProfile: ProfileLike) => {
+    const completeProfile: ProfileLike = {
       ...savedProfile,
       id: savedProfile?.id || profile?.id || crypto.randomUUID(),
     };
@@ -1017,11 +1113,15 @@ export default function App() {
   }, [profile?.id, refreshServers]);
 
   const handleRestoreComplete = useCallback(async () => {
+    if (!window.electronAPI) {
+      setScreen("home");
+      return;
+    }
     try {
       const storedProfile = await window.electronAPI.getProfile();
       const list = await window.electronAPI.listServers();
-      setProfile(storedProfile);
-      setServers(list || []);
+      setProfile(storedProfile as unknown as ProfileLike | null);
+      setServers((list || []) as unknown as ServerLike[]);
       setScreen("home");
     } catch (err) {
       console.error("[Drive Restore] Error reinicializando app:", err);
@@ -1030,9 +1130,9 @@ export default function App() {
   }, []);
 
   return (
-    <VoiceProvider profile={profile}>
-      <MusicProvider profile={profile} activeServer={activeServer}>
-        <WatchPartyProvider profile={profile} activeServer={activeServer}>
+    <VoiceProvider profile={profile as never}>
+      <MusicProvider profile={profile as never} activeServer={activeServer as never}>
+        <WatchPartyProvider profile={profile as never} activeServer={activeServer as never}>
             <MediaActivityThrottlingSync />
             <div className="flex h-full w-full flex-col overflow-hidden bg-onicord-base text-onicord-text relative">
               <TitleBar />
@@ -1054,7 +1154,7 @@ export default function App() {
                       setActiveServer={setActiveServer}
                       enterServerProcess={enterServerProcess}
                       refreshServers={refreshServers}
-                      onProfileChange={setProfile}
+                      onProfileChange={setProfile as never}
                       onServerUpdated={handleServerUpdated}
                       onDeleteAccount={handleDeleteAccount}
                     />
@@ -1094,7 +1194,7 @@ export default function App() {
                   onAccept={handleAcceptInvite}
                   onClose={() => {
                     if (!inviteBusy) {
-                      if (window.electronAPI.cancelInviteResolve) {
+                      if (window.electronAPI?.cancelInviteResolve) {
                         window.electronAPI.cancelInviteResolve(inviteData.code);
                       }
                       setInviteData(null);
