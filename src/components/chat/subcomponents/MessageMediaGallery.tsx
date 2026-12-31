@@ -3,7 +3,51 @@ import { useTranslation } from "react-i18next";
 import MaterialIcon from "../../icons/MaterialIcon";
 import { getMediaUrl } from "../../../lib/media";
 
-export function isImageFile(fileName = "") {
+export interface GalleryImageItem {
+  id: string;
+  name?: string;
+  size?: number;
+  isNsfw?: boolean;
+  isSpoiler?: boolean;
+}
+
+interface GalleryFileProgressEntry {
+  localPath?: string | null;
+  done?: boolean;
+  error?: unknown;
+  progress?: number;
+}
+
+interface GalleryPreviewFileEntry {
+  id: string;
+  name?: string;
+  size?: number;
+  localPath: string | null;
+  type: "image";
+}
+
+interface GalleryPreviewPayload {
+  localPath: string;
+  fileName?: string;
+  fileSize?: number;
+  isImage: boolean;
+  isVideo: boolean;
+  filesList: GalleryPreviewFileEntry[];
+  currentIndex: number;
+}
+
+export interface MessageMediaGalleryProps {
+  images?: GalleryImageItem[];
+  msg?: { roomCode?: string } | null;
+  isMyMessage?: boolean;
+  profile?: { general?: { blurNsfwContent?: boolean } } | null;
+  fileProgress?: Record<string, GalleryFileProgressEntry | undefined>;
+  onDownloadFile?: (id: string, name?: string, size?: number) => void;
+  onOpenPreview?: (payload: GalleryPreviewPayload) => void;
+  className?: string;
+}
+
+export function isImageFile(fileName = ""): boolean {
   const ext = fileName.includes(".")
     ? fileName.slice(fileName.lastIndexOf(".")).toLowerCase()
     : "";
@@ -19,15 +63,15 @@ export default function MessageMediaGallery({
   onDownloadFile = () => {},
   onOpenPreview = () => {},
   className = "",
-}) {
+}: MessageMediaGalleryProps) {
   const { t } = useTranslation();
-  const [resolvedPaths, setResolvedPaths] = useState({});
-  const [revealedIds, setRevealedIds] = useState(() => new Set());
-  const [hoveredSpoilerId, setHoveredSpoilerId] = useState(null);
-  const requestedIdsRef = useRef(new Set());
+  const [resolvedPaths, setResolvedPaths] = useState<Record<string, string>>({});
+  const [revealedIds, setRevealedIds] = useState<Set<string>>(() => new Set());
+  const [hoveredSpoilerId, setHoveredSpoilerId] = useState<string | null>(null);
+  const requestedIdsRef = useRef<Set<string>>(new Set());
   const autoBlurNsfw = profile?.general?.blurNsfwContent ?? true;
 
-  const revealImage = useCallback((id) => {
+  const revealImage = useCallback((id: string) => {
     setRevealedIds((prev) => {
       const next = new Set(prev);
       next.add(id);
@@ -35,7 +79,7 @@ export default function MessageMediaGallery({
     });
   }, []);
 
-  const hideImage = useCallback((id) => {
+  const hideImage = useCallback((id: string) => {
     setRevealedIds((prev) => {
       const next = new Set(prev);
       next.delete(id);
@@ -46,15 +90,16 @@ export default function MessageMediaGallery({
   // Resolve local paths for each image in the gallery in a parallel batch
   useEffect(() => {
     let isMounted = true;
-    const toFetch = [];
+    const toFetch: GalleryImageItem[] = [];
 
     images.forEach((img) => {
       if (!img?.id || requestedIdsRef.current.has(img.id)) return;
 
       const progressEntry = fileProgress?.[img.id];
       if (progressEntry?.localPath) {
+        const localPath = progressEntry.localPath;
         requestedIdsRef.current.add(img.id);
-        setResolvedPaths((prev) => ({ ...prev, [img.id]: progressEntry.localPath }));
+        setResolvedPaths((prev) => ({ ...prev, [img.id]: localPath }));
         return;
       }
 
@@ -67,7 +112,7 @@ export default function MessageMediaGallery({
     Promise.all(
       toFetch.map(async (img) => {
         try {
-          let diskPath = null;
+          let diskPath: string | null | undefined = null;
           if (isMyMessage && window.electronAPI?.fetchUploadedLocalPath) {
             diskPath = await window.electronAPI.fetchUploadedLocalPath(msg?.roomCode, img.id);
           } else if (window.electronAPI?.fetchMediaLocalPath) {
@@ -77,12 +122,14 @@ export default function MessageMediaGallery({
             requestedIdsRef.current.add(img.id);
             return { id: img.id, path: diskPath };
           }
-        } catch {}
+        } catch {
+          // ignore media path resolution failures
+        }
         return null;
       })
     ).then((results) => {
       if (!isMounted) return;
-      const updates = {};
+      const updates: Record<string, string> = {};
       results.forEach((r) => {
         if (r) updates[r.id] = r.path;
       });
@@ -98,7 +145,7 @@ export default function MessageMediaGallery({
 
   // Map of resolved web/local URLs for <img>
   const resolvedUrls = useMemo(() => {
-    const urls = {};
+    const urls: Record<string, string> = {};
     images.forEach((img) => {
       if (!img?.id) return;
       const diskPath = resolvedPaths[img.id] || fileProgress?.[img.id]?.localPath;
@@ -110,7 +157,7 @@ export default function MessageMediaGallery({
   }, [images, resolvedPaths, fileProgress]);
 
   // Build the complete filesList for MediaPreviewModal navigation
-  const previewFilesList = useMemo(() => {
+  const previewFilesList = useMemo<GalleryPreviewFileEntry[]>(() => {
     return images.map((img) => ({
       id: img.id,
       name: img.name,
@@ -121,7 +168,7 @@ export default function MessageMediaGallery({
   }, [images, resolvedPaths, fileProgress]);
 
   const handleImageClick = useCallback(
-    (index) => {
+    (index: number) => {
       const targetImg = images[index];
       if (!targetImg) return;
 
@@ -146,7 +193,12 @@ export default function MessageMediaGallery({
     [images, resolvedPaths, fileProgress, previewFilesList, onDownloadFile, onOpenPreview]
   );
 
-  const renderTileContent = (img, index, hasOverlay = false, remainingCount = 0) => {
+  const renderTileContent = (
+    img: GalleryImageItem,
+    index: number,
+    hasOverlay = false,
+    remainingCount = 0,
+  ) => {
     const diskPath = resolvedPaths[img.id] || fileProgress?.[img.id]?.localPath;
     const url = resolvedUrls[img.id];
     const status = fileProgress?.[img.id];

@@ -2,25 +2,39 @@ import React, { useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import MaterialIcon from "../../icons/MaterialIcon";
 
+export interface ForumMessageLike {
+  threadParentId?: string | null;
+  tags?: string[] | null;
+  title?: string | null;
+  text?: string | null;
+  rawText?: string | null;
+}
+
+export interface ForumTagsBarProps {
+  messages?: ForumMessageLike[];
+  activeTag?: string | null;
+  onSelectTag?: (tag: string | null) => void;
+}
+
 export default function ForumTagsBar({
   messages = [],
   activeTag = null,
   onSelectTag = () => {},
-}) {
+}: ForumTagsBarProps) {
   const { t } = useTranslation();
 
   // Extract all hashtags used in main-stream post messages
   const tagsList = useMemo(() => {
     if (!Array.isArray(messages) || messages.length === 0) return [];
 
-    const map = new Map();
+    const map = new Map<string, number>();
 
     messages.forEach((msg) => {
       if (!msg) return;
       // Skip thread replies if any slipped in
       if (msg.threadParentId) return;
 
-      const foundTagsInThisMsg = new Set();
+      const foundTagsInThisMsg = new Set<string>();
 
       // 1. Explicit tags array
       if (Array.isArray(msg.tags)) {

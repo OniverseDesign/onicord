@@ -22,6 +22,10 @@ export interface CommandContext {
 }
 
 export interface CommandDefinition {
+  id?: string;
+  pluginId?: string;
+  isPlugin?: boolean;
+  pluginName?: string;
   name: string;
   description: string;
   execute: (args: string[], ctx: CommandContext) => void;

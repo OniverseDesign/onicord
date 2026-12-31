@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ElementType, type MouseEventHandler, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import FlameBadge from "./FlameBadge";
 import { evaluateUserFlame } from "../../lib/flameService";
@@ -10,7 +10,18 @@ import { cn } from "../../lib/cn";
 const SIZES = {
   sm: "h-6 w-6 text-2xs",
   md: "h-8 w-8 text-xs",
-};
+} as const;
+
+export type UserAvatarSize = keyof typeof SIZES;
+
+export interface UserAvatarProps {
+  src?: string | null;
+  name?: string | null;
+  size?: UserAvatarSize;
+  className?: string;
+  isSpeaking?: boolean;
+  isMuted?: boolean;
+}
 
 export function UserAvatar({
   src,
@@ -19,7 +30,7 @@ export function UserAvatar({
   className = "",
   isSpeaking = false,
   isMuted = false,
-}) {
+}: UserAvatarProps) {
   const initial = (name || "?").charAt(0).toUpperCase();
   const dim = SIZES[size] || SIZES.md;
 
@@ -61,6 +72,15 @@ export function UserAvatar({
   );
 }
 
+export interface UserAvatarWithStatusProps {
+  src?: string | null;
+  name?: string | null;
+  size?: UserAvatarSize;
+  isSpeaking?: boolean;
+  status?: string;
+  className?: string;
+}
+
 export function UserAvatarWithStatus({
   src,
   name,
@@ -68,7 +88,7 @@ export function UserAvatarWithStatus({
   isSpeaking = false,
   status = "online",
   className = "",
-}) {
+}: UserAvatarWithStatusProps) {
   const dot = (() => {
     switch (status) {
       case "offline":
@@ -109,6 +129,42 @@ export function UserAvatarWithStatus({
   );
 }
 
+export interface UserActivityLike {
+  name?: string;
+  type?: string;
+  source?: string;
+  isCatalog?: boolean;
+}
+
+export interface UserListItemProps {
+  nickname?: string | null;
+  avatar?: string | null;
+  banner?: string | null;
+  status?: string;
+  isSpeaking?: boolean;
+  isSelf?: boolean;
+  activity?: UserActivityLike | null;
+  customStatus?: string | null;
+  voiceChannelName?: string | null;
+  avatarSize?: UserAvatarSize;
+  showStatusDot?: boolean;
+  rightSlot?: ReactNode;
+  onContextMenu?: MouseEventHandler<HTMLElement>;
+  title?: string;
+  className?: string;
+  as?: ElementType;
+  fallbackSubtitle?: ReactNode;
+  onClick?: MouseEventHandler<HTMLElement>;
+  nameColor?: string | null;
+  flame?: Record<string, unknown> | null;
+  showFlame?: boolean;
+  isOwner?: boolean;
+  isRelayNode?: boolean;
+  serverId?: string;
+  prioritizeActivity?: boolean;
+  hideAvatar?: boolean;
+}
+
 export default function UserListItem({
   nickname,
   avatar,
@@ -136,7 +192,7 @@ export default function UserListItem({
   serverId = "",
   prioritizeActivity = false,
   hideAvatar = false,
-}) {
+}: UserListItemProps) {
   const { t } = useTranslation();
   const [isRowHovered, setIsRowHovered] = useState(false);
   const name = nickname || t("common.user");
@@ -241,7 +297,7 @@ export default function UserListItem({
           }}
         >
           <SmartAnimatedImage
-            src={banner}
+            src={banner ?? undefined}
             alt=""
             className="w-full h-full object-cover"
             animateOnHoverOnly={true}

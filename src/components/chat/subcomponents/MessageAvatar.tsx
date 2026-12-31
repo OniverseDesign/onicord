@@ -2,7 +2,25 @@ import React from "react";
 import SmartAnimatedImage from "../../ui/SmartAnimatedImage";
 import IconEstrella from "../../icons/Estrella.svg?react";
 
-export default function MessageAvatar({ src, avatar, name, nickname, nameColor, timestamp, isComplement }) {
+export interface MessageAvatarProps {
+  src?: string | null;
+  avatar?: string | null;
+  name?: string | null;
+  nickname?: string | null;
+  nameColor?: string | null;
+  timestamp?: number | null;
+  isComplement?: boolean;
+}
+
+export default function MessageAvatar({
+  src,
+  avatar,
+  name,
+  nickname,
+  nameColor,
+  timestamp,
+  isComplement,
+}: MessageAvatarProps) {
   const finalSrc = src || avatar;
   const finalName = name || nickname;
 

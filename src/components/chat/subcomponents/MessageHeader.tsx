@@ -2,7 +2,17 @@ import React, { useState, useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import MaterialIcon from "../../icons/MaterialIcon";
 
-export function EphemeralCountdownBadge({ expiresAt, compact = false }) {
+import type { TFunction } from "i18next";
+
+export interface EphemeralCountdownBadgeProps {
+  expiresAt?: number | null;
+  compact?: boolean;
+}
+
+export function EphemeralCountdownBadge({
+  expiresAt,
+  compact = false,
+}: EphemeralCountdownBadgeProps) {
   const { t } = useTranslation();
   const [remaining, setRemaining] = useState(() =>
     expiresAt ? Math.max(0, Math.ceil((expiresAt - Date.now()) / 1000)) : 0,
@@ -41,7 +51,11 @@ export function EphemeralCountdownBadge({ expiresAt, compact = false }) {
   );
 }
 
-export function formatFriendlyDate(ts, t, locale = "es") {
+export function formatFriendlyDate(
+  ts: number | string | Date,
+  t: TFunction,
+  locale = "es",
+): string {
   const date = new Date(ts);
   const now = new Date();
 
@@ -93,11 +107,23 @@ export function formatFriendlyDate(ts, t, locale = "es") {
   }
 }
 
-export function formatTime(ts) {
+export function formatTime(ts: number | string | Date): string {
   return new Date(ts).toLocaleTimeString("es", {
     hour: "2-digit",
     minute: "2-digit",
   });
+}
+
+export interface MessageHeaderProps {
+  nickname?: string;
+  nameColor?: string | null;
+  isComplement?: boolean;
+  isWebhook?: boolean;
+  timestamp: number | string | Date;
+  edited?: boolean;
+  isForwarded?: boolean;
+  isEphemeral?: boolean;
+  expiresAt?: number | null;
 }
 
 export default function MessageHeader({
@@ -110,7 +136,7 @@ export default function MessageHeader({
   isForwarded,
   isEphemeral,
   expiresAt,
-}) {
+}: MessageHeaderProps) {
   const { t, i18n } = useTranslation();
 
   return (

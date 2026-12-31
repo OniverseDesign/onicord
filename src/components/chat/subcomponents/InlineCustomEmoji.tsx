@@ -3,7 +3,22 @@ import { getMediaUrl } from "../../../lib/media";
 import { getCustomEmojiById } from "../../../lib/emojiData";
 import Tooltip from "../../ui/Tooltip";
 
-const resolvedUrlCache = new Map();
+const resolvedUrlCache = new Map<string, string>();
+
+export interface InlineCustomEmojiProps {
+  id?: string | null;
+  shortcode?: string;
+  ext?: string;
+  animated?: boolean;
+  sizeClass?: string;
+  className?: string;
+  showTooltip?: boolean;
+}
+
+interface SyncCompletePayload {
+  type?: string;
+  emojiId?: string;
+}
 
 export default function InlineCustomEmoji({
   id,
@@ -13,13 +28,13 @@ export default function InlineCustomEmoji({
   sizeClass = "w-5 h-5",
   className = "",
   showTooltip = true,
-}) {
-  const getInitialUrl = (targetId) => {
+}: InlineCustomEmojiProps) {
+  const getInitialUrl = (targetId: string | null | undefined): string | null => {
     if (!targetId) return null;
     if (resolvedUrlCache.has(targetId)) {
-      return resolvedUrlCache.get(targetId);
+      return resolvedUrlCache.get(targetId) ?? null;
     }
-    const local = getCustomEmojiById(targetId);
+    const local = getCustomEmojiById(targetId) as { localPath?: string } | null;
     if (local?.localPath) {
       const url = getMediaUrl(local.localPath);
       resolvedUrlCache.set(targetId, url);
@@ -28,7 +43,7 @@ export default function InlineCustomEmoji({
     return null;
   };
 
-  const [src, setSrc] = useState(() => getInitialUrl(id));
+  const [src, setSrc] = useState<string | null>(() => getInitialUrl(id));
 
   useEffect(() => {
     if (!id) {
@@ -46,9 +61,9 @@ export default function InlineCustomEmoji({
     setSrc(null);
 
     const resolveEmoji = () => {
-      window.electronAPI?.getEmojiPath?.(id).then((localPath) => {
+      window.electronAPI?.getEmojiPath?.(id).then((localPath: unknown) => {
         if (!isMounted) return;
-        if (localPath) {
+        if (typeof localPath === "string" && localPath) {
           const url = getMediaUrl(localPath);
           resolvedUrlCache.set(id, url);
           setSrc(url);
@@ -65,7 +80,7 @@ export default function InlineCustomEmoji({
 
     resolveEmoji();
 
-    const unsub = window.electronAPI?.onSyncComplete?.((data) => {
+    const unsub = window.electronAPI?.onSyncComplete?.((data: SyncCompletePayload) => {
       if (
         data?.type === "emoji_imported" ||
         data?.type === "emoji_pack_imported"

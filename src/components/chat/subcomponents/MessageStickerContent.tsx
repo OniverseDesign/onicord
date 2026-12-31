@@ -3,23 +3,46 @@ import { useTranslation } from "react-i18next";
 import SmartAnimatedImage from "../../ui/SmartAnimatedImage";
 import { getMediaUrl } from "../../../lib/media";
 
-export default function MessageStickerContent({ rawText, timestamp }) {
-  const { t } = useTranslation();
-  const [stickerSrc, setStickerSrc] = useState(null);
+interface StickerMeta {
+  stickerId?: string;
+  stickerName?: string;
+  ext?: string;
+  fallbackBase64?: string;
+  body?: unknown;
+}
 
-  const stickerMeta = (() => {
+interface SyncCompletePayload {
+  type?: string;
+  stickerId?: string;
+}
+
+export interface MessageStickerContentProps {
+  rawText: string;
+  timestamp?: number | null;
+}
+
+export default function MessageStickerContent({ rawText, timestamp }: MessageStickerContentProps) {
+  useTranslation();
+  const [stickerSrc, setStickerSrc] = useState<string | null>(null);
+
+  const stickerMeta = ((): StickerMeta | null => {
     try {
-      let parsed = JSON.parse(rawText);
+      let parsed: unknown = JSON.parse(rawText);
       if (parsed && typeof parsed === "object") {
-        if (parsed.body) {
-          if (typeof parsed.body === "string") {
-            try { parsed = JSON.parse(parsed.body); } catch (_) {}
-          } else if (typeof parsed.body === "object") {
-            parsed = parsed.body;
+        const record = parsed as Record<string, unknown>;
+        if (record.body) {
+          if (typeof record.body === "string") {
+            try {
+              parsed = JSON.parse(record.body);
+            } catch {
+              // keep original parsed payload
+            }
+          } else if (typeof record.body === "object") {
+            parsed = record.body;
           }
         }
       }
-      return parsed;
+      return parsed && typeof parsed === "object" ? (parsed as StickerMeta) : null;
     } catch (e) {
       console.error("Error parseando metadatos de sticker:", e);
       return null;
@@ -32,16 +55,16 @@ export default function MessageStickerContent({ rawText, timestamp }) {
 
     const loadSticker = () => {
       window.electronAPI
-        ?.getStickerPath(stickerMeta.stickerId)
-        .then((cachedPath) => {
+        ?.getStickerPath(stickerMeta.stickerId!)
+        .then((cachedPath: unknown) => {
           if (!isMounted) return;
 
-          if (cachedPath) {
+          if (typeof cachedPath === "string" && cachedPath) {
             setStickerSrc(getMediaUrl(cachedPath));
           } else if (stickerMeta.fallbackBase64) {
             setStickerSrc(stickerMeta.fallbackBase64);
-            window.electronAPI.saveStickerLocal({
-              id: stickerMeta.stickerId,
+            window.electronAPI?.saveStickerLocal({
+              id: stickerMeta.stickerId!,
               ext: stickerMeta.ext,
               base64Data: stickerMeta.fallbackBase64,
             });
@@ -49,7 +72,7 @@ export default function MessageStickerContent({ rawText, timestamp }) {
             setStickerSrc(null);
             // Request missing sticker over P2P mesh
             window.electronAPI?.requestSticker?.({
-              id: stickerMeta.stickerId,
+              id: stickerMeta.stickerId!,
               ext: stickerMeta.ext,
             });
           }
@@ -58,7 +81,7 @@ export default function MessageStickerContent({ rawText, timestamp }) {
 
     loadSticker();
 
-    const unsub = window.electronAPI?.onSyncComplete?.((data) => {
+    const unsub = window.electronAPI?.onSyncComplete?.((data: SyncCompletePayload) => {
       if (data?.type === "sticker_imported" || data?.type === "sticker_pack_imported") {
         if (!data?.stickerId || data.stickerId === stickerMeta.stickerId) {
           loadSticker();
