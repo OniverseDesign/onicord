@@ -14,12 +14,32 @@ import { soundEngine } from "../../lib/soundEngine";
 
 const DEFAULT_HEX = "#7f849c";
 
-const clamp = (val, min, max) => Math.min(max, Math.max(min, val));
+const clamp = (val: number, min: number, max: number): number => Math.min(max, Math.max(min, val));
+
+interface HsvColor {
+  h: number;
+  s: number;
+  v: number;
+}
+
+export type ColorPresetItem = string | { hex: string; name?: string | null };
+
+export interface ColorPickerPopoutProps {
+  value?: string;
+  onChange?: (hex: string) => void;
+  children: React.ReactNode;
+  side?: "top" | "bottom" | "left" | "right";
+  align?: "start" | "center" | "end";
+  presets?: ColorPresetItem[] | null;
+  disabled?: boolean;
+  className?: string;
+  stopDragPropagation?: boolean;
+}
 
 /**
  * Normalizes a CSS hex or rgb(...) string into a lowercase #rrggbb string.
  */
-function normalizeHex(value, fallback = DEFAULT_HEX) {
+function normalizeHex(value: string | null | undefined, fallback = DEFAULT_HEX): string {
   if (!value || typeof value !== "string") return fallback;
   const trimmed = value.trim().toLowerCase();
 
@@ -46,7 +66,7 @@ function normalizeHex(value, fallback = DEFAULT_HEX) {
   return fallback;
 }
 
-function hexToRgb(hex) {
+function hexToRgb(hex: string): [number, number, number] {
   const clean = normalizeHex(hex).slice(1);
   return [
     parseInt(clean.slice(0, 2), 16),
@@ -55,12 +75,12 @@ function hexToRgb(hex) {
   ];
 }
 
-function rgbToHex(r, g, b) {
-  const toHex = (n) => clamp(Math.round(n), 0, 255).toString(16).padStart(2, "0");
+function rgbToHex(r: number, g: number, b: number): string {
+  const toHex = (n: number) => clamp(Math.round(n), 0, 255).toString(16).padStart(2, "0");
   return `#${toHex(r)}${toHex(g)}${toHex(b)}`;
 }
 
-function rgbToHsv(r, g, b) {
+function rgbToHsv(r: number, g: number, b: number): HsvColor {
   const rn = r / 255;
   const gn = g / 255;
   const bn = b / 255;
@@ -82,7 +102,7 @@ function rgbToHsv(r, g, b) {
   return { h, s, v };
 }
 
-function hsvToRgb(h, s, v) {
+function hsvToRgb(h: number, s: number, v: number): [number, number, number] {
   const c = v * s;
   const x = c * (1 - Math.abs(((h / 60) % 2) - 1));
   const m = v - c;
@@ -118,7 +138,7 @@ function hsvToRgb(h, s, v) {
   ];
 }
 
-function hsvToHex(h, s, v) {
+function hsvToHex(h: number, s: number, v: number): string {
   const [r, g, b] = hsvToRgb(h, s, v);
   return rgbToHex(r, g, b);
 }
@@ -126,7 +146,7 @@ function hsvToHex(h, s, v) {
 /**
  * Returns true when a hex color is perceptually light (for contrasting icon/text color).
  */
-export function isLightHex(hex) {
+export function isLightHex(hex: string): boolean {
   const [r, g, b] = hexToRgb(hex);
   return (0.299 * r + 0.587 * g + 0.114 * b) / 255 > 0.6;
 }
@@ -134,7 +154,7 @@ export function isLightHex(hex) {
 /**
  * Converts a space-separated RGB string (e.g. "180 190 254") to lowercase #rrggbb.
  */
-export function rgbStringToHex(rawRgb) {
+export function rgbStringToHex(rawRgb: string | null | undefined): string {
   if (!rawRgb || typeof rawRgb !== "string") return DEFAULT_HEX;
   const parts = rawRgb.trim().split(/[\s,]+/).map(Number);
   if (parts.length < 3 || parts.slice(0, 3).some(Number.isNaN)) {
@@ -157,21 +177,21 @@ export default function ColorPickerPopout({
   disabled = false,
   className = "",
   stopDragPropagation = false,
-}) {
+}: ColorPickerPopoutProps) {
   const { t } = useTranslation();
   const [isOpen, setIsOpen] = useState(false);
   const [coords, setCoords] = useState({ top: 0, left: 0 });
-  const [hsv, setHsv] = useState(() => {
+  const [hsv, setHsv] = useState<HsvColor>(() => {
     const [r, g, b] = hexToRgb(normalizeHex(value));
     return rgbToHsv(r, g, b);
   });
   const [hexInput, setHexInput] = useState(() => normalizeHex(value).toUpperCase());
   const [isInputFocused, setIsInputFocused] = useState(false);
 
-  const triggerRef = useRef(null);
-  const popoutRef = useRef(null);
-  const svAreaRef = useRef(null);
-  const hueBarRef = useRef(null);
+  const triggerRef = useRef<HTMLSpanElement | null>(null);
+  const popoutRef = useRef<HTMLDivElement | null>(null);
+  const svAreaRef = useRef<HTMLDivElement | null>(null);
+  const hueBarRef = useRef<HTMLDivElement | null>(null);
 
   const currentHex = hsvToHex(hsv.h, hsv.s, hsv.v);
   const supportsEyeDropper =
@@ -286,17 +306,18 @@ export default function ColorPickerPopout({
   useEffect(() => {
     if (!isOpen) return;
 
-    const handleOutsidePointerDown = (e) => {
+    const handleOutsidePointerDown = (e: PointerEvent) => {
+      const target = e.target as Node | null;
       if (
-        popoutRef.current?.contains(e.target) ||
-        triggerRef.current?.contains(e.target)
+        (target && popoutRef.current?.contains(target)) ||
+        (target && triggerRef.current?.contains(target))
       ) {
         return;
       }
       setIsOpen(false);
     };
 
-    const handleKeyDown = (e) => {
+    const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         e.preventDefault();
         e.stopPropagation();
@@ -324,7 +345,7 @@ export default function ColorPickerPopout({
   }, [disabled, isOpen]);
 
   const commitHsv = useCallback(
-    (nextHsv) => {
+    (nextHsv: HsvColor) => {
       setHsv(nextHsv);
       const nextHex = hsvToHex(nextHsv.h, nextHsv.s, nextHsv.v);
       onChange?.(nextHex);
@@ -333,7 +354,7 @@ export default function ColorPickerPopout({
   );
 
   const commitHex = useCallback(
-    (hex) => {
+    (hex: string) => {
       const normalized = normalizeHex(hex, currentHex);
       const [r, g, b] = hexToRgb(normalized);
       setHsv(rgbToHsv(r, g, b));
@@ -344,7 +365,7 @@ export default function ColorPickerPopout({
   );
 
   const updateSvFromPointer = useCallback(
-    (clientX, clientY) => {
+    (clientX: number, clientY: number) => {
       if (!svAreaRef.current) return;
       const rect = svAreaRef.current.getBoundingClientRect();
       const s = clamp((clientX - rect.left) / rect.width, 0, 1);
@@ -359,7 +380,7 @@ export default function ColorPickerPopout({
   );
 
   const updateHueFromPointer = useCallback(
-    (clientX) => {
+    (clientX: number) => {
       if (!hueBarRef.current) return;
       const rect = hueBarRef.current.getBoundingClientRect();
       const ratio = clamp((clientX - rect.left) / rect.width, 0, 1);
@@ -373,13 +394,13 @@ export default function ColorPickerPopout({
     [onChange]
   );
 
-  const handleSvPointerDown = (e) => {
+  const handleSvPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     e.preventDefault();
     e.currentTarget.setPointerCapture(e.pointerId);
     updateSvFromPointer(e.clientX, e.clientY);
   };
 
-  const handleSvPointerMove = (e) => {
+  const handleSvPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.buttons === 0 && !e.currentTarget.hasPointerCapture?.(e.pointerId)) {
       return;
     }
@@ -388,19 +409,19 @@ export default function ColorPickerPopout({
     }
   };
 
-  const handleHuePointerDown = (e) => {
+  const handleHuePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     e.preventDefault();
     e.currentTarget.setPointerCapture(e.pointerId);
     updateHueFromPointer(e.clientX);
   };
 
-  const handleHuePointerMove = (e) => {
+  const handleHuePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.currentTarget.hasPointerCapture?.(e.pointerId)) {
       updateHueFromPointer(e.clientX);
     }
   };
 
-  const handleHexChange = (e) => {
+  const handleHexChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const raw = e.target.value;
     setHexInput(raw);
     const cleaned = raw.trim().replace(/^#/, "");
@@ -420,7 +441,7 @@ export default function ColorPickerPopout({
   };
 
   const handleEyeDropper = async () => {
-    if (!supportsEyeDropper) return;
+    if (!supportsEyeDropper || !window.EyeDropper) return;
     try {
       const dropper = new window.EyeDropper();
       const result = await dropper.open();

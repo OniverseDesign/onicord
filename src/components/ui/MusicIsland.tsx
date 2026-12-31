@@ -1,11 +1,53 @@
-import { useState, useEffect } from "react";
+import React, { useState, useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import MaterialIcon from "../icons/MaterialIcon";
 import MusicProgressBar from "./MusicProgressBar";
 import { useMusicPlaybackStore } from "../../stores/useMusicPlaybackStore";
 import { useCoverContrast } from "../../hooks/useCoverContrast";
 
-export default function MusicIsland({ musicState }) {
+export interface MusicTrackItem {
+  trackId?: string;
+  title?: string;
+  author?: string;
+  thumbnail?: string;
+  duration?: string;
+  source?: string;
+  originalUrl?: string;
+}
+
+export interface MusicIslandState {
+  currentTrack?: MusicTrackItem | null;
+  playlist?: MusicTrackItem[];
+  isPlaying?: boolean;
+  volume?: number;
+  setVolume?: (val: number) => void;
+  playHistory?: MusicTrackItem[];
+  repeatMode?: number;
+  audioRef?: React.RefObject<HTMLAudioElement | null>;
+  setPlaylist?: React.Dispatch<React.SetStateAction<MusicTrackItem[]>>;
+  hasJoinedMusic?: boolean | string;
+  setHasJoinedMusic?: (val: boolean | string) => void;
+  ignoreMusic?: () => void;
+  canManageMusic?: boolean;
+  removeFromQueue?: (id: string | undefined) => void;
+  reorderQueue?: (fromIdx: number, toIdx: number) => void;
+  pauseTrack?: () => void;
+  resumeTrack?: () => void;
+  skipTrack?: () => void;
+  stopTrack?: () => void;
+  playTrackNow?: (url: string) => void;
+  playFromQueue?: (index: number, track: MusicTrackItem) => void;
+  enqueueTrack?: (url: string) => void;
+  seekTo?: ((seconds: number) => void) | null;
+  toggleRepeat?: () => void;
+  setRepeatMode?: (mode: number) => void;
+}
+
+export interface MusicIslandProps {
+  musicState?: MusicIslandState | null;
+}
+
+export default function MusicIsland({ musicState }: MusicIslandProps) {
   const { t } = useTranslation();
   const isLoadingTrack = useMusicPlaybackStore((s) => s.isLoadingTrack);
 
@@ -38,9 +80,9 @@ export default function MusicIsland({ musicState }) {
   } = musicState || {};
 
   const [showQueue, setShowQueue] = useState(false);
-  const [activeTab, setActiveTab] = useState("queue");
-  const [draggedIdx, setDraggedIdx] = useState(null);
-  const [cachedTrack, setCachedTrack] = useState(currentTrack);
+  const [activeTab, setActiveTab] = useState<"queue" | "history">("queue");
+  const [draggedIdx, setDraggedIdx] = useState<number | null>(null);
+  const [cachedTrack, setCachedTrack] = useState<MusicTrackItem | null>(currentTrack);
 
   useEffect(() => {
     if (playlist.length === 0 && playHistory.length === 0) setShowQueue(false);
@@ -108,7 +150,11 @@ export default function MusicIsland({ musicState }) {
           "text-onicord-on-scrim/75 bg-onicord-on-scrim/10 border-onicord-on-scrim/15",
       };
 
-  const handleTabClick = (tabName, showState, setShowState) => {
+  const handleTabClick = (
+    tabName: "queue" | "history",
+    showState: boolean,
+    setShowState: React.Dispatch<React.SetStateAction<boolean>>
+  ) => {
     if (activeTab === tabName) {
       setShowState(!showState);
     } else {
@@ -145,7 +191,7 @@ export default function MusicIsland({ musicState }) {
     }
   };
 
-  const handlePlayTrack = (track, index) => {
+  const handlePlayTrack = (track: MusicTrackItem, index: number) => {
     if (activeTab === "queue") {
       if (canManageMusic) {
         playFromQueue?.(index, track);
@@ -166,7 +212,7 @@ export default function MusicIsland({ musicState }) {
     }
   };
 
-  const handleRemoveTrack = (id, e) => {
+  const handleRemoveTrack = (id: string | undefined, e: React.MouseEvent<HTMLButtonElement>) => {
     e.stopPropagation();
     if (!canManageMusic) return;
     if (removeFromQueue) {
@@ -176,7 +222,7 @@ export default function MusicIsland({ musicState }) {
     }
   };
 
-  const handleAddToQueue = (track, e) => {
+  const handleAddToQueue = (track: MusicTrackItem, e: React.MouseEvent<HTMLButtonElement>) => {
     e.stopPropagation();
     const url =
       track.originalUrl ||

@@ -1,7 +1,12 @@
-import { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import MaterialIcon from "../icons/MaterialIcon";
 import { cn } from "../../lib/cn";
+
+export interface InlineUserVolumeControlProps {
+  volume?: number;
+  onVolumeChange?: (volume: number) => void;
+}
 
 /**
  * Inline user volume slider and quick mute/reset controls rendered directly inside ContextMenu.
@@ -9,7 +14,7 @@ import { cn } from "../../lib/cn";
 export default function InlineUserVolumeControl({
   volume = 100,
   onVolumeChange,
-}) {
+}: InlineUserVolumeControlProps) {
   const { t } = useTranslation();
   const initialVol =
     typeof volume === "number"
@@ -31,7 +36,7 @@ export default function InlineUserVolumeControl({
   }, [volume]);
 
   const handleVolChange = useCallback(
-    (newVal) => {
+    (newVal: number) => {
       const clamped = Math.max(0, Math.min(200, Math.round(Number(newVal))));
       setCurrentVol(clamped);
       if (clamped > 0) {
@@ -42,7 +47,7 @@ export default function InlineUserVolumeControl({
     [onVolumeChange]
   );
 
-  const handleToggleMute = (e) => {
+  const handleToggleMute = (e: React.MouseEvent<HTMLButtonElement>) => {
     e.stopPropagation();
     if (currentVol > 0) {
       handleVolChange(0);

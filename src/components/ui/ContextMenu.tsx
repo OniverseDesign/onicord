@@ -1,9 +1,41 @@
-import { useEffect, useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import MaterialIcon from "../icons/MaterialIcon";
 import { cn } from "../../lib/cn";
 import { soundEngine } from "../../lib/soundEngine";
 import { useInternalClose } from "../../hooks/useAnimatedMount";
+
+export interface ContextMenuActionItem {
+  type?: "item";
+  label?: React.ReactNode;
+  icon?: React.ReactNode;
+  disabled?: boolean;
+  variant?: "danger" | "default" | string;
+  active?: boolean;
+  keepOpen?: boolean;
+  onClick?: () => void;
+  submenu?: ContextMenuEntry[];
+  submenuTitle?: React.ReactNode;
+}
+
+export interface ContextMenuCustomItem {
+  type: "custom";
+  key?: string | number;
+  render: () => React.ReactNode;
+}
+
+export type ContextMenuEntry = "SEPARATOR" | ContextMenuActionItem | ContextMenuCustomItem;
+
+export interface ContextMenuProps {
+  x: number;
+  y: number;
+  title?: React.ReactNode;
+  items: ContextMenuEntry[];
+  onClose: () => void;
+  className?: string;
+  zIndex?: string | number;
+  openUpward?: boolean;
+}
 
 export default function ContextMenu({
   x,
@@ -14,14 +46,18 @@ export default function ContextMenu({
   className,
   zIndex = "var(--z-popover, 50)",
   openUpward = false,
-}) {
-  const menuRef = useRef(null);
-  const submenuRef = useRef(null);
-  const submenuCloseTimerRef = useRef(null);
+}: ContextMenuProps) {
+  const menuRef = useRef<HTMLDivElement | null>(null);
+  const submenuRef = useRef<HTMLDivElement | null>(null);
+  const submenuCloseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const { isClosing, triggerClose } = useInternalClose(onClose, 110);
 
   const [coords, setCoords] = useState({ top: y, left: x });
-  const [activeSubmenu, setActiveSubmenu] = useState(null); // { idx, rect, item }
+  const [activeSubmenu, setActiveSubmenu] = useState<{
+    idx: number;
+    rect: DOMRect;
+    item: ContextMenuActionItem;
+  } | null>(null);
   const [submenuCoords, setSubmenuCoords] = useState({ top: 0, left: 0 });
 
   const clearSubmenuCloseTimer = () => {
@@ -31,7 +67,7 @@ export default function ContextMenu({
     }
   };
 
-  const openSubmenuForElement = (idx, item, el) => {
+  const openSubmenuForElement = (idx: number, item: ContextMenuActionItem, el: HTMLElement | null) => {
     clearSubmenuCloseTimer();
     if (!el || !Array.isArray(item?.submenu) || item.submenu.length === 0) {
       setActiveSubmenu(null);
@@ -57,28 +93,30 @@ export default function ContextMenu({
   }, []);
 
   useEffect(() => {
-    const handleOutsidePointerDown = (e) => {
+    const handleOutsidePointerDown = (e: PointerEvent) => {
+      const target = e.target as Node | null;
       if (e.button === 2) return;
-      if (menuRef.current && menuRef.current.contains(e.target)) {
+      if (target && menuRef.current && menuRef.current.contains(target)) {
         return;
       }
-      if (submenuRef.current && submenuRef.current.contains(e.target)) {
-        return;
-      }
-      triggerClose();
-    };
-
-    const handleOutsideContextMenu = (e) => {
-      if (menuRef.current && menuRef.current.contains(e.target)) {
-        return;
-      }
-      if (submenuRef.current && submenuRef.current.contains(e.target)) {
+      if (target && submenuRef.current && submenuRef.current.contains(target)) {
         return;
       }
       triggerClose();
     };
 
-    const handleKeyDown = (e) => {
+    const handleOutsideContextMenu = (e: MouseEvent) => {
+      const target = e.target as Node | null;
+      if (target && menuRef.current && menuRef.current.contains(target)) {
+        return;
+      }
+      if (target && submenuRef.current && submenuRef.current.contains(target)) {
+        return;
+      }
+      triggerClose();
+    };
+
+    const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         triggerClose();
       }
@@ -191,17 +229,18 @@ export default function ContextMenu({
               );
             }
 
-            const hasSubmenu = Array.isArray(item?.submenu) && item.submenu.length > 0;
+            const actionItem = item as ContextMenuActionItem;
+            const hasSubmenu = Array.isArray(actionItem?.submenu) && actionItem.submenu.length > 0;
             const isSubmenuOpen = hasSubmenu && activeSubmenu?.idx === idx;
 
             return (
               <button
                 key={`item-${idx}`}
                 type="button"
-                disabled={item.disabled}
+                disabled={actionItem.disabled}
                 onMouseEnter={(e) => {
-                  if (hasSubmenu && !item.disabled) {
-                    openSubmenuForElement(idx, item, e.currentTarget);
+                  if (hasSubmenu && !actionItem.disabled) {
+                    openSubmenuForElement(idx, actionItem, e.currentTarget);
                   } else {
                     scheduleCloseSubmenu();
                   }
@@ -214,31 +253,31 @@ export default function ContextMenu({
                 onClick={(e) => {
                   if (hasSubmenu) {
                     e.stopPropagation();
-                    openSubmenuForElement(idx, item, e.currentTarget);
+                    openSubmenuForElement(idx, actionItem, e.currentTarget);
                     return;
                   }
                   soundEngine.playNav("select");
-                  item.onClick();
+                  actionItem.onClick?.();
                   triggerClose();
                 }}
                 className={cn(
                   "onicord-context-menu-item",
-                  item.disabled
+                  actionItem.disabled
                     ? "opacity-40 cursor-not-allowed text-onicord-muted"
-                    : item.variant === "danger"
+                    : actionItem.variant === "danger"
                       ? "onicord-context-menu-item-danger"
                       : "onicord-context-menu-item-default",
                   isSubmenuOpen && "bg-onicord-hover text-onicord-text",
-                  item.active && !isSubmenuOpen && "bg-onicord-accent/15 text-onicord-accent font-semibold"
+                  actionItem.active && !isSubmenuOpen && "bg-onicord-accent/15 text-onicord-accent font-semibold"
                 )}
               >
-                <span className="truncate">{item.label}</span>
+                <span className="truncate">{actionItem.label}</span>
                 {hasSubmenu ? (
                   <span className="w-[25px] h-[25px] flex justify-center items-center text-sm opacity-70">
                     <MaterialIcon name="chevron_right" size="sm" />
                   </span>
-                ) : item.icon ? (
-                  <span className="w-[25px] h-[25px] flex justify-center items-center text-sm opacity-70">{item.icon}</span>
+                ) : actionItem.icon ? (
+                  <span className="w-[25px] h-[25px] flex justify-center items-center text-sm opacity-70">{actionItem.icon}</span>
                 ) : null}
               </button>
             );
@@ -268,7 +307,7 @@ export default function ContextMenu({
             </>
           )}
           <div className="space-y-0.5 max-h-80 overflow-y-auto minimal-scrollbar">
-            {activeSubmenu.item.submenu.map((subItem, subIdx) => {
+            {(activeSubmenu.item.submenu || []).map((subItem, subIdx) => {
               if (subItem === "SEPARATOR") {
                 return (
                   <div
@@ -277,31 +316,39 @@ export default function ContextMenu({
                   />
                 );
               }
+              if (subItem.type === "custom" && typeof subItem.render === "function") {
+                return (
+                  <div key={subItem.key || `sub-custom-${subIdx}`}>
+                    {subItem.render()}
+                  </div>
+                );
+              }
+              const actionSub = subItem as ContextMenuActionItem;
               return (
                 <button
                   key={`sub-item-${subIdx}`}
                   type="button"
-                  disabled={subItem.disabled}
+                  disabled={actionSub.disabled}
                   onClick={() => {
                     soundEngine.playNav("select");
-                    subItem.onClick();
-                    if (!subItem.keepOpen) {
+                    actionSub.onClick?.();
+                    if (!actionSub.keepOpen) {
                       triggerClose();
                     }
                   }}
                   className={cn(
                     "onicord-context-menu-item",
-                    subItem.disabled
+                    actionSub.disabled
                       ? "opacity-40 cursor-not-allowed text-onicord-muted"
-                      : subItem.variant === "danger"
+                      : actionSub.variant === "danger"
                         ? "onicord-context-menu-item-danger"
                         : "onicord-context-menu-item-default",
-                    subItem.active && "bg-onicord-accent/15 text-onicord-accent font-semibold"
+                    actionSub.active && "bg-onicord-accent/15 text-onicord-accent font-semibold"
                   )}
                 >
-                  <span className="truncate">{subItem.label}</span>
-                  {subItem.icon && (
-                    <span className="w-[25px] h-[25px] flex justify-center items-center text-sm opacity-70 shrink-0">{subItem.icon}</span>
+                  <span className="truncate">{actionSub.label}</span>
+                  {actionSub.icon && (
+                    <span className="w-[25px] h-[25px] flex justify-center items-center text-sm opacity-70 shrink-0">{actionSub.icon}</span>
                   )}
                 </button>
               );

@@ -8,7 +8,41 @@ import Text from "./Text";
 import { soundEngine } from "../../lib/soundEngine";
 import { useInternalClose } from "../../hooks/useAnimatedMount";
 
-function normalizeSearchText(text) {
+export interface ModalSectionFeature {
+  id: string;
+  label: string;
+  keywords?: string[];
+}
+
+export interface ModalSection {
+  id: string;
+  label: string;
+  icon?: string;
+  keywords?: string[];
+  features?: ModalSectionFeature[];
+}
+
+interface FilteredModalSection extends ModalSection {
+  matchedFeatures: ModalSectionFeature[];
+  sectionDirectMatch: boolean;
+}
+
+export interface ModalShellProps {
+  title?: React.ReactNode;
+  subtitle?: React.ReactNode;
+  sections?: ModalSection[];
+  activeSection?: string;
+  onSectionChange?: (sectionId: string, featureId?: string) => void;
+  onClose: () => void;
+  children?: React.ReactNode;
+  footer?: React.ReactNode;
+  sidebarFooter?: React.ReactNode;
+  searchable?: boolean;
+  searchPlaceholder?: string;
+  initialFeatureId?: string | null;
+}
+
+function normalizeSearchText(text: string | null | undefined): string {
   if (!text) return "";
   return text
     .toString()
@@ -31,11 +65,11 @@ export default function ModalShell({
   searchable = true,
   searchPlaceholder,
   initialFeatureId = null,
-}) {
+}: ModalShellProps) {
   const { t } = useTranslation();
   const effectivePlaceholder = searchPlaceholder || t("common.searchSettings", "Buscar ajustes...");
-  const contentRef = useRef(null);
-  const searchInputRef = useRef(null);
+  const contentRef = useRef<HTMLDivElement | null>(null);
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const { isClosing, triggerClose } = useInternalClose(onClose, 140);
 
@@ -49,7 +83,7 @@ export default function ModalShell({
   }, [triggerClose]);
 
   useEffect(() => {
-    const handleKeyDown = (e) => {
+    const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         handleClose();
       }
@@ -66,48 +100,53 @@ export default function ModalShell({
 
   const normalizedQuery = useMemo(() => normalizeSearchText(searchQuery), [searchQuery]);
 
-  const filteredSections = useMemo(() => {
+  const filteredSections = useMemo<FilteredModalSection[]>(() => {
     if (!Array.isArray(sections)) return [];
-    if (!normalizedQuery) return sections;
+    if (!normalizedQuery) {
+      return sections.map((s) => ({
+        ...s,
+        matchedFeatures: [],
+        sectionDirectMatch: true,
+      }));
+    }
 
-    return sections
-      .map((section) => {
-        const sectionLabelNorm = normalizeSearchText(section.label);
-        const sectionDirectMatch =
-          sectionLabelNorm.includes(normalizedQuery) ||
-          (Array.isArray(section.keywords) &&
-            section.keywords.some((kw) =>
-              normalizeSearchText(kw).includes(normalizedQuery)
-            ));
+    const result: FilteredModalSection[] = [];
+    for (const section of sections) {
+      const sectionLabelNorm = normalizeSearchText(section.label);
+      const sectionDirectMatch =
+        sectionLabelNorm.includes(normalizedQuery) ||
+        (Array.isArray(section.keywords) &&
+          section.keywords.some((kw) =>
+            normalizeSearchText(kw).includes(normalizedQuery)
+          ));
 
-        const matchedFeatures = (section.features || []).filter((feat) => {
-          if (normalizeSearchText(feat.label).includes(normalizedQuery)) return true;
-          if (
-            Array.isArray(feat.keywords) &&
-            feat.keywords.some((kw) => normalizeSearchText(kw).includes(normalizedQuery))
-          ) {
-            return true;
-          }
-          return false;
-        });
-
-        if (sectionDirectMatch || matchedFeatures.length > 0) {
-          return {
-            ...section,
-            matchedFeatures,
-            sectionDirectMatch,
-          };
+      const matchedFeatures = (section.features || []).filter((feat) => {
+        if (normalizeSearchText(feat.label).includes(normalizedQuery)) return true;
+        if (
+          Array.isArray(feat.keywords) &&
+          feat.keywords.some((kw) => normalizeSearchText(kw).includes(normalizedQuery))
+        ) {
+          return true;
         }
-        return null;
-      })
-      .filter(Boolean);
+        return false;
+      });
+
+      if (sectionDirectMatch || matchedFeatures.length > 0) {
+        result.push({
+          ...section,
+          matchedFeatures,
+          sectionDirectMatch,
+        });
+      }
+    }
+    return result;
   }, [sections, normalizedQuery]);
 
-  const scrollToFeature = useCallback((featureId) => {
+  const scrollToFeature = useCallback((featureId: string | null | undefined) => {
     if (!featureId) return;
     setTimeout(() => {
       if (!contentRef.current) return;
-      const target = contentRef.current.querySelector(
+      const target = contentRef.current.querySelector<HTMLElement>(
         `[data-setting-id="${featureId}"], #setting-${featureId}, #${featureId}`
       );
       if (target) {
@@ -123,7 +162,7 @@ export default function ModalShell({
   }, []);
 
   const handleSelectFeature = useCallback(
-    (sectionId, featureId) => {
+    (sectionId: string, featureId: string) => {
       soundEngine.playNav("select");
       onSectionChange?.(sectionId, featureId);
       scrollToFeature(featureId);
@@ -137,7 +176,7 @@ export default function ModalShell({
     }
   }, [initialFeatureId, activeSection, scrollToFeature]);
 
-  const handleSearchKeyDown = (e) => {
+  const handleSearchKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key === "Escape") {
       if (searchQuery) {
         e.stopPropagation();
@@ -330,7 +369,15 @@ export default function ModalShell({
   );
 }
 
-export function ModalField({ label, hint, children }) {
+export function ModalField({
+  label,
+  hint,
+  children,
+}: {
+  label?: React.ReactNode;
+  hint?: React.ReactNode;
+  children?: React.ReactNode;
+}) {
   return (
     <div className="">
       <label className="onicord-field-label">
@@ -346,26 +393,31 @@ export function ModalField({ label, hint, children }) {
   );
 }
 
-export const ModalInput = React.forwardRef(
-  ({ className = "", ...props }, ref) => {
-    return (
-      <input
-        ref={ref}
-        className={cn("onicord-input", className)}
-        {...props}
-      />
-    );
-  },
-);
+export const ModalInput = React.forwardRef<
+  HTMLInputElement,
+  React.InputHTMLAttributes<HTMLInputElement>
+>(({ className = "", ...props }, ref) => {
+  return (
+    <input
+      ref={ref}
+      className={cn("onicord-input", className)}
+      {...props}
+    />
+  );
+});
 
 ModalInput.displayName = "ModalInput";
+
+export interface ModalButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
+  variant?: "primary" | "danger" | "secondary" | string;
+}
 
 export function ModalButton({
   variant = "primary",
   children,
   className = "",
   ...props
-}) {
+}: ModalButtonProps) {
   const variantStyles =
     variant === "primary"
       ? "onicord-btn-primary"

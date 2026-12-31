@@ -1,7 +1,41 @@
-import { useState, useEffect, useRef, useMemo, useCallback } from "react";
+import React, { useState, useEffect, useRef, useMemo, useCallback } from "react";
 import { useTranslation } from "react-i18next";
 import MaterialIcon from "../icons/MaterialIcon";
-import SandboxedPluginFrame from "./SandboxedPluginFrame";
+import SandboxedPluginFrame, { type PluginWidgetDescriptor } from "./SandboxedPluginFrame";
+
+interface IslandWidgetDescriptor extends PluginWidgetDescriptor {
+  title?: string;
+  pluginName?: string;
+  description?: string;
+  content?: string;
+  icon?: string;
+  materialIcon?: string;
+  height?: number;
+  showInIsland?: boolean;
+  supportsLightMode?: boolean;
+}
+
+interface IslandServerPlugin {
+  id?: string;
+  name?: string;
+  enabled?: boolean;
+  config?: {
+    showInIsland?: boolean;
+    [key: string]: unknown;
+  };
+}
+
+interface IslandIframeWidgetProps {
+  widget: IslandWidgetDescriptor;
+  roomCode?: string;
+  profile?: { id?: string; nickname?: string | null; avatar?: string | null } | null;
+  server?: { roomCode?: string; name?: string; memberCount?: number; plugins?: IslandServerPlugin[] } | null;
+  voice?: Record<string, unknown> | null;
+  height?: number;
+  onActivity?: (data: unknown, senderPeerId: string | undefined) => void;
+  onIframeClick?: () => void;
+  onSummaryChange?: (text: string) => void;
+}
 
 function IslandIframeWidget({
   widget,
@@ -13,7 +47,7 @@ function IslandIframeWidget({
   onActivity,
   onIframeClick,
   onSummaryChange,
-}) {
+}: IslandIframeWidgetProps) {
   const widgetHeight = height || widget.height || 275;
 
   return (
@@ -36,18 +70,25 @@ function IslandIframeWidget({
   );
 }
 
-export default function PluginIsland({ roomCode, profile, server, voice }) {
+export interface PluginIslandProps {
+  roomCode?: string;
+  profile?: { id?: string; nickname?: string | null; avatar?: string | null } | null;
+  server?: { roomCode?: string; name?: string; memberCount?: number; plugins?: IslandServerPlugin[] } | null;
+  voice?: Record<string, unknown> | null;
+}
+
+export default function PluginIsland({ roomCode, profile, server, voice }: PluginIslandProps) {
   const { t } = useTranslation();
-  const [installedWidgets, setInstalledWidgets] = useState([]);
+  const [installedWidgets, setInstalledWidgets] = useState<IslandWidgetDescriptor[]>([]);
   const [currentIndex, setCurrentIndex] = useState(0);
 
   // Visibility state: defaults to capsule mode (56px)
   const [isPinned, setIsPinned] = useState(false);
   const [isHovered, setIsHovered] = useState(false);
   // Isolated summaries dictionary per addon/widget ({ [widgetKey]: { text, updatedAt } })
-  const [widgetSummaries, setWidgetSummaries] = useState({});
+  const [widgetSummaries, setWidgetSummaries] = useState<Record<string, { text: string; updatedAt: string }>>({});
 
-  const idleTimerRef = useRef(null);
+  const idleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const isExpanded = isPinned || isHovered;
 
   // 2-minute idle rest timer (120000ms)
@@ -115,8 +156,8 @@ export default function PluginIsland({ roomCode, profile, server, voice }) {
 
   const activeWidget = widgets[currentIndex] || widgets[0];
   const hasWidgets = Boolean(widgets.length > 0 && activeWidget);
-  const [cachedActiveWidget, setCachedActiveWidget] = useState(activeWidget);
-  const [cachedWidgets, setCachedWidgets] = useState(widgets);
+  const [cachedActiveWidget, setCachedActiveWidget] = useState<IslandWidgetDescriptor | undefined>(activeWidget);
+  const [cachedWidgets, setCachedWidgets] = useState<IslandWidgetDescriptor[]>(widgets);
 
   useEffect(() => {
     if (hasWidgets) {
@@ -128,11 +169,12 @@ export default function PluginIsland({ roomCode, profile, server, voice }) {
   const displayWidget = activeWidget || cachedActiveWidget;
   const displayWidgets = widgets.length > 0 ? widgets : cachedWidgets;
 
-  const handleSummaryChange = useCallback((text, widgetIndex) => {
+  const handleSummaryChange = useCallback((text: string, widgetIndex?: number) => {
     if (typeof text !== "string" || !text.trim()) return;
     const target = (widgets && widgetIndex !== undefined ? widgets[widgetIndex] : null) || activeWidget;
     if (!target) return;
     const key = target.id || target.pluginId;
+    if (!key) return;
     const now = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
     setWidgetSummaries((prev) => ({
       ...prev,
@@ -140,7 +182,7 @@ export default function PluginIsland({ roomCode, profile, server, voice }) {
     }));
   }, [widgets, activeWidget]);
 
-  const handleWidgetActivity = useCallback((data, senderPeerId, widgetIndex) => {
+  const handleWidgetActivity = useCallback((data: unknown, _senderPeerId: string | undefined, widgetIndex?: number) => {
     if (widgetIndex !== undefined && widgetIndex !== currentIndex) {
       setCurrentIndex(widgetIndex);
     }
@@ -148,19 +190,27 @@ export default function PluginIsland({ roomCode, profile, server, voice }) {
     resetIdleTimer();
 
     if (!data || typeof data !== "object") return;
+    const payload = data as {
+      summary?: unknown;
+      description?: unknown;
+      text?: unknown;
+      message?: unknown;
+      title?: unknown;
+    };
 
     // Generic activity summary provided by any addon
     const genericText =
-      data.summary ||
-      data.description ||
-      data.text ||
-      data.message ||
-      data.title;
+      payload.summary ||
+      payload.description ||
+      payload.text ||
+      payload.message ||
+      payload.title;
 
     if (typeof genericText === "string" && genericText.trim()) {
       const target = (widgets && widgetIndex !== undefined ? widgets[widgetIndex] : null) || activeWidget;
       if (!target) return;
       const key = target.id || target.pluginId;
+      if (!key) return;
       const now = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
       setWidgetSummaries((prev) => ({
         ...prev,
@@ -186,14 +236,14 @@ export default function PluginIsland({ roomCode, profile, server, voice }) {
     }
   };
 
-  const handleCapsuleClick = (e) => {
+  const handleCapsuleClick = (e: React.MouseEvent<HTMLDivElement>) => {
     e.stopPropagation();
     setIsPinned(true);
     setIsHovered(false);
     resetIdleTimer();
   };
 
-  const handlePrev = (e) => {
+  const handlePrev = (e?: React.MouseEvent<HTMLButtonElement>) => {
     e?.stopPropagation();
     if (widgets.length <= 1) return;
     const nextIdx = currentIndex > 0 ? currentIndex - 1 : widgets.length - 1;
@@ -201,7 +251,7 @@ export default function PluginIsland({ roomCode, profile, server, voice }) {
     resetIdleTimer();
   };
 
-  const handleNext = (e) => {
+  const handleNext = (e?: React.MouseEvent<HTMLButtonElement>) => {
     e?.stopPropagation();
     if (widgets.length <= 1) return;
     const nextIdx = currentIndex < widgets.length - 1 ? currentIndex + 1 : 0;

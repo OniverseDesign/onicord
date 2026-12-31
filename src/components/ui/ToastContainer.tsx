@@ -4,12 +4,60 @@ import MaterialIcon from "../icons/MaterialIcon";
 import SmartAnimatedImage from "./SmartAnimatedImage";
 import { soundEngine } from "../../lib/soundEngine";
 
+interface ToastButton {
+  label: string;
+  variant?: "support" | "primary" | "success" | "ghost" | string;
+  onClick?: () => void;
+}
+
+interface ToastActionObject {
+  type?: string;
+  roomCode?: string;
+  channelId?: string;
+  serverId?: string;
+  section?: string;
+  eventName?: string;
+  detail?: unknown;
+  url?: string;
+}
+
+type ToastAction = (() => void) | ToastActionObject | null;
+
+interface ToastEntry {
+  id: string | number;
+  title?: string;
+  message?: string;
+  type: string;
+  action: ToastAction;
+  avatar: string | null;
+  senderName: string | null;
+  icon: string | null;
+  buttons: ToastButton[] | null;
+  persistent: boolean;
+  onDismiss: (() => void) | null;
+}
+
+interface ToastEventDetail {
+  id?: string | number;
+  title?: string;
+  message?: string;
+  type?: string;
+  duration?: number;
+  action?: ToastAction;
+  avatar?: string | null;
+  senderName?: string | null;
+  icon?: string | null;
+  buttons?: ToastButton[];
+  persistent?: boolean;
+  onDismiss?: () => void;
+}
+
 export default function ToastContainer() {
   const { t } = useTranslation();
-  const [toasts, setToasts] = useState([]);
-  const timersRef = useRef(new Map());
+  const [toasts, setToasts] = useState<ToastEntry[]>([]);
+  const timersRef = useRef(new Map<string | number, ReturnType<typeof setTimeout>>());
 
-  const handleDismiss = useCallback((id) => {
+  const handleDismiss = useCallback((id: string | number) => {
     const timer = timersRef.current.get(id);
     if (timer) {
       clearTimeout(timer);
@@ -19,7 +67,7 @@ export default function ToastContainer() {
   }, []);
 
   useEffect(() => {
-    const handleToast = (e) => {
+    const handleToast = (e: Event) => {
       const {
         id,
         title,
@@ -33,10 +81,11 @@ export default function ToastContainer() {
         buttons,
         persistent,
         onDismiss,
-      } = e.detail || {};
+      } = (e as CustomEvent<ToastEventDetail>).detail || {};
 
-      const nextToast = {
-        id,
+      const resolvedId = id ?? `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+      const nextToast: ToastEntry = {
+        id: resolvedId,
         title,
         message,
         type: type || "info",
@@ -50,30 +99,30 @@ export default function ToastContainer() {
       };
 
       setToasts((prev) => {
-        if (id && prev.some((item) => item.id === id)) {
+        if (id !== undefined && prev.some((item) => item.id === id)) {
           return prev.map((item) => (item.id === id ? nextToast : item));
         }
         return [...prev, nextToast];
       });
 
-      const prevTimer = id ? timersRef.current.get(id) : null;
+      const prevTimer = timersRef.current.get(resolvedId);
       if (prevTimer) {
         clearTimeout(prevTimer);
-        timersRef.current.delete(id);
+        timersRef.current.delete(resolvedId);
       }
 
       if (!persistent && duration !== 0) {
         const timeoutId = setTimeout(() => {
-          timersRef.current.delete(id);
-          setToasts((prev) => prev.filter((t) => t.id !== id));
+          timersRef.current.delete(resolvedId);
+          setToasts((prev) => prev.filter((t) => t.id !== resolvedId));
         }, duration || 7500);
-        timersRef.current.set(id, timeoutId);
+        timersRef.current.set(resolvedId, timeoutId);
       }
     };
 
-    const handleDismissEvent = (e) => {
-      const id = e.detail?.id;
-      if (id) handleDismiss(id);
+    const handleDismissEvent = (e: Event) => {
+      const id = (e as CustomEvent<{ id?: string | number }>).detail?.id;
+      if (id !== undefined) handleDismiss(id);
     };
 
     window.addEventListener("onicord:toast", handleToast);
@@ -86,7 +135,7 @@ export default function ToastContainer() {
     };
   }, [handleDismiss]);
 
-  const handleToastClick = (toast) => {
+  const handleToastClick = (toast: ToastEntry) => {
     if (!toast.action) return;
 
     soundEngine.playNav("select");
@@ -160,7 +209,7 @@ export default function ToastContainer() {
 
   if (toasts.length === 0) return null;
 
-  const getTypeStyles = (type, isClickable) => {
+  const getTypeStyles = (type: string, isClickable: boolean) => {
     switch (type) {
       case "success":
         return {
@@ -240,7 +289,7 @@ export default function ToastContainer() {
                     isAvatar={true}
                   />
                 </div>
-              ) : toast.senderName && toast.action?.type === "navigate_channel" ? (
+              ) : toast.senderName && typeof toast.action === "object" && toast.action?.type === "navigate_channel" ? (
                 <div className="w-8 h-8 rounded-full shrink-0 shadow-sm flex items-center justify-center bg-onicord-accent text-onicord-on-accent font-bold text-xs select-none">
                   {(toast.senderName || "?").charAt(0).toUpperCase()}
                 </div>
@@ -308,7 +357,7 @@ export default function ToastContainer() {
             </div>
             </div>
 
-            {hasButtons && (
+            {hasButtons && toast.buttons && (
               <div className="flex flex-wrap items-center justify-end gap-2">
                 {toast.buttons.map((btn, idx) => (
                   <button

@@ -4,31 +4,39 @@ import FlamePopover from "./FlamePopover";
 import MaterialIcon from "../icons/MaterialIcon";
 import { cn } from "../../lib/cn";
 
+export interface FlameBadgeProps {
+  days?: number;
+  size?: "sm" | "md" | "lg";
+  showText?: boolean;
+  className?: string;
+  title?: string | null;
+  isServer?: boolean;
+}
+
 export default function FlameBadge({
   days = 0,
   size = "sm", // 'sm' | 'md' | 'lg'
   showText = true,
   className = "",
-  title = null,
   isServer = false,
-}) {
-  const [targetRect, setTargetRect] = useState(null);
+}: FlameBadgeProps) {
+  const [targetRect, setTargetRect] = useState<DOMRect | null>(null);
   const currentDays = Math.max(0, days || 0);
   const tier = getFlameTier(currentDays);
 
-  const sizeClasses = {
+  const sizeClasses: Record<"sm" | "md" | "lg", string> = {
     sm: "px-1.5 py-0.5 text-xs gap-0.2 pr-2",
     md: "px-2 py-1 text-xs gap-0.3 pr-2.5",
     lg: "px-2.5 py-1 text-sm gap-0.5 pr-2",
   };
 
-  const iconPresetSizes = {
+  const iconPresetSizes: Record<"sm" | "md" | "lg", string> = {
     sm: "sm", 
     md: "base", 
     lg: "lg", 
   };
 
-  const handleMouseEnter = (e) => {
+  const handleMouseEnter = (e: React.MouseEvent<HTMLDivElement>) => {
     setTargetRect(e.currentTarget.getBoundingClientRect());
   };
 
