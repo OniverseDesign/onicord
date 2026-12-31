@@ -14,7 +14,7 @@ interface Window {
   __ONICORD_STREAMER_MODE__?: boolean;
   _onicordQualityTimer?: ReturnType<typeof setTimeout> | ReturnType<typeof setInterval>;
   _onicordUserNick?: string;
-  voiceManager?: unknown;
+  voiceManager?: { localStream?: MediaStream | null; [key: string]: unknown };
   YT?: unknown;
   EyeDropper?: new () => { open: () => Promise<{ sRGBHex: string }> };
   webkitAudioContext?: typeof AudioContext;

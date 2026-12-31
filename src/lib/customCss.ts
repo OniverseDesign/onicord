@@ -4,7 +4,23 @@ export const STORAGE_WINDOW_MICA_KEY = "onicord_window_mica";
 export const RUNTIME_STYLE_TAG_ID = "onicord-runtime-styles";
 export const MAX_CUSTOM_CSS_BYTES = 512 * 1024; // 512 KB
 
-export const CUSTOM_CSS_QUICK_REFERENCE = [
+export interface CustomCssQuickRefItem {
+  token: string;
+  descKey: string;
+}
+
+export interface CustomCssState {
+  css: string;
+  enabled: boolean;
+}
+
+export interface CssBraceValidation {
+  valid: boolean;
+  unclosedCount: number;
+  extraClosingCount: number;
+}
+
+export const CUSTOM_CSS_QUICK_REFERENCE: CustomCssQuickRefItem[] = [
   { token: "var(--onicord-accent)", descKey: "accent" },
   { token: "var(--onicord-on-accent)", descKey: "onAccent" },
   { token: "var(--onicord-text)", descKey: "text" },
@@ -21,7 +37,7 @@ export const CUSTOM_CSS_QUICK_REFERENCE = [
 /**
  * Checks whether safe mode (?safecss=1) is active in the current URL.
  */
-export function isSafeCssMode() {
+export function isSafeCssMode(): boolean {
   if (typeof window === "undefined") return false;
   try {
     const params = new URLSearchParams(window.location.search);
@@ -34,7 +50,7 @@ export function isSafeCssMode() {
 /**
  * Reads persisted custom CSS and its enabled state from localStorage.
  */
-export function getCustomCSSState() {
+export function getCustomCSSState(): CustomCssState {
   if (typeof window === "undefined") {
     return { css: "", enabled: true };
   }
@@ -48,7 +64,7 @@ export function getCustomCSSState() {
  * Injects or clears the runtime custom CSS <style> tag using textContent.
  * Skips injection when safe mode (?safecss=1) is active.
  */
-export function applyCustomCSS(css, enabled = true) {
+export function applyCustomCSS(css: string, enabled = true): boolean {
   if (typeof document === "undefined") return false;
 
   const safeMode = isSafeCssMode();
@@ -74,7 +90,7 @@ export function applyCustomCSS(css, enabled = true) {
 /**
  * Persists custom CSS and enabled flag to localStorage and applies it to the DOM.
  */
-export function saveCustomCSSState(css, enabled = true) {
+export function saveCustomCSSState(css: string, enabled = true): boolean {
   if (typeof window !== "undefined") {
     if (css) {
       localStorage.setItem(STORAGE_CUSTOM_CSS_KEY, css);
@@ -89,7 +105,7 @@ export function saveCustomCSSState(css, enabled = true) {
 /**
  * Performs a lightweight brace balance check on CSS, ignoring comments and quoted strings.
  */
-export function validateCssBraces(css) {
+export function validateCssBraces(css?: string | null): CssBraceValidation {
   if (!css) {
     return { valid: true, unclosedCount: 0, extraClosingCount: 0 };
   }
@@ -125,7 +141,7 @@ export function validateCssBraces(css) {
 /**
  * Reads whether Windows Mica window translucency is enabled.
  */
-export function getWindowMicaEnabled() {
+export function getWindowMicaEnabled(): boolean {
   if (typeof window === "undefined") return false;
   return localStorage.getItem(STORAGE_WINDOW_MICA_KEY) === "true";
 }
@@ -133,7 +149,7 @@ export function getWindowMicaEnabled() {
 /**
  * Applies or removes Windows Mica translucency on both the DOM root and Electron window.
  */
-export async function applyWindowMica(enabled) {
+export async function applyWindowMica(enabled: boolean): Promise<unknown> {
   if (typeof document !== "undefined") {
     if (enabled) {
       document.documentElement.setAttribute("data-window-mica", "true");

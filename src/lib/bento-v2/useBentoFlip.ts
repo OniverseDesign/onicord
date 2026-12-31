@@ -1,15 +1,19 @@
-import { useCallback, useLayoutEffect, useRef } from "react";
+import { useCallback, useLayoutEffect, useRef, type RefObject } from "react";
 
-export function useBentoFlip(gridRef, layout, activeKey = null) {
-  const prevRectsRef = useRef(new Map());
-  const animationsRef = useRef(new Map());
-  const pendingFlipRef = useRef(false);
+export function useBentoFlip(
+  gridRef: RefObject<HTMLElement | null>,
+  layout: unknown,
+  activeKey: string | null = null
+): { captureRects: () => void } {
+  const prevRectsRef = useRef<Map<string, DOMRect>>(new Map());
+  const animationsRef = useRef<Map<string, Animation>>(new Map());
+  const pendingFlipRef = useRef<boolean>(false);
 
   const captureRects = useCallback(() => {
     const grid = gridRef.current;
     if (!grid) return;
 
-    const nextMap = new Map();
+    const nextMap = new Map<string, DOMRect>();
     const items = grid.querySelectorAll("[data-bento-key]");
     items.forEach((el) => {
       const key = el.getAttribute("data-bento-key");
@@ -26,7 +30,7 @@ export function useBentoFlip(gridRef, layout, activeKey = null) {
     if (!grid) return;
 
     const items = grid.querySelectorAll("[data-bento-key]");
-    const nextRects = new Map();
+    const nextRects = new Map<string, DOMRect>();
 
     items.forEach((el) => {
       const key = el.getAttribute("data-bento-key");

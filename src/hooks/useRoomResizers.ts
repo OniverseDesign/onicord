@@ -1,6 +1,11 @@
-import { useState, useRef, useEffect } from "react";
+import { useState, useRef, useEffect, type PointerEvent as ReactPointerEvent } from "react";
 
-export function useRoomResizers({ activeThreadMessage, setActiveThreadMessage }) {
+export interface UseRoomResizersParams {
+  activeThreadMessage?: unknown;
+  setActiveThreadMessage?: (msg: unknown) => void;
+}
+
+export function useRoomResizers({ activeThreadMessage, setActiveThreadMessage }: UseRoomResizersParams = {}) {
   const [leftWidth, setLeftWidth] = useState(365);
   const [rightWidth, setRightWidth] = useState(300);
   const [threadWidth, setThreadWidth] = useState(() => {
@@ -19,7 +24,7 @@ export function useRoomResizers({ activeThreadMessage, setActiveThreadMessage })
   const dragStartWidth = useRef(0);
 
   useEffect(() => {
-    const handlePointerMove = (e) => {
+    const handlePointerMove = (e: PointerEvent) => {
       if (isResizingLeft.current) {
         const deltaX = e.clientX - dragStartX.current;
         const newWidth = Math.max(
@@ -85,21 +90,21 @@ export function useRoomResizers({ activeThreadMessage, setActiveThreadMessage })
     return () => window.removeEventListener("resize", handleWindowResize);
   }, [activeThreadMessage, setActiveThreadMessage]);
 
-  const startResizeLeft = (e) => {
+  const startResizeLeft = (e: ReactPointerEvent<HTMLElement> | PointerEvent) => {
     isResizingLeft.current = true;
     dragStartX.current = e.clientX;
     dragStartWidth.current = leftWidth;
     document.body.style.cursor = "col-resize";
   };
 
-  const startResizeRight = (e) => {
+  const startResizeRight = (e: ReactPointerEvent<HTMLElement> | PointerEvent) => {
     isResizingRight.current = true;
     dragStartX.current = e.clientX;
     dragStartWidth.current = rightWidth;
     document.body.style.cursor = "col-resize";
   };
 
-  const startResizeThread = (e) => {
+  const startResizeThread = (e: ReactPointerEvent<HTMLElement> | PointerEvent) => {
     isResizingThread.current = true;
     dragStartX.current = e.clientX;
     dragStartWidth.current = threadWidth;

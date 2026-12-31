@@ -5,7 +5,7 @@ pdfjsLib.GlobalWorkerOptions.workerSrc = new URL(
   import.meta.url
 ).toString();
 
-function base64ToUint8Array(base64) {
+function base64ToUint8Array(base64: string): Uint8Array {
   const binary = atob(base64);
   const bytes = new Uint8Array(binary.length);
   for (let i = 0; i < binary.length; i++) {
@@ -14,11 +14,22 @@ function base64ToUint8Array(base64) {
   return bytes;
 }
 
+export interface ExtractedPdfTextResult {
+  text: string;
+  pageCount: number;
+  extractedPages: number;
+  truncated: boolean;
+}
+
 /**
  * Extracts readable text from a base64-encoded PDF inside the renderer process
  * using Onicord's Vite-bundled pdfjs-dist worker.
  */
-export async function extractPdfTextFromBase64(base64, maxPages = 8, maxChars = 16000) {
+export async function extractPdfTextFromBase64(
+  base64?: string | null,
+  maxPages = 8,
+  maxChars = 16000
+): Promise<ExtractedPdfTextResult> {
   if (!base64 || typeof base64 !== "string") {
     return { text: "", pageCount: 0, extractedPages: 0, truncated: false };
   }
@@ -30,7 +41,7 @@ export async function extractPdfTextFromBase64(base64, maxPages = 8, maxChars = 
   try {
     const pageCount = pdf.numPages || 0;
     const pagesToRead = Math.min(pageCount, Math.max(1, maxPages));
-    const chunks = [];
+    const chunks: string[] = [];
     let totalLen = 0;
     let truncated = pageCount > pagesToRead;
 
@@ -38,7 +49,7 @@ export async function extractPdfTextFromBase64(base64, maxPages = 8, maxChars = 
       const page = await pdf.getPage(pageNum);
       const content = await page.getTextContent();
       const pageText = (content?.items || [])
-        .map((item) => (typeof item?.str === "string" ? item.str : ""))
+        .map((item) => ("str" in item && typeof item.str === "string" ? item.str : ""))
         .join(" ")
         .replace(/\s+/g, " ")
         .trim();

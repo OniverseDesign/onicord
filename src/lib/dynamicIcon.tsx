@@ -1,4 +1,4 @@
-import React from "react";
+import React, { type SVGProps } from "react";
 
 // Exact SVG path data extracted from build/logo.svg
 export const SQUIRCLE_PATH =
@@ -10,7 +10,7 @@ export const STAR_PATH =
 /**
  * Normalizes an RGB string or hex to valid SVG color representation (e.g. "rgb(r, g, b)")
  */
-function normalizeColor(colorStr, fallback = "#cba6f7") {
+function normalizeColor(colorStr?: string | null, fallback = "#cba6f7"): string {
   if (!colorStr) return fallback;
   const str = String(colorStr).trim();
   if (
@@ -32,7 +32,10 @@ function normalizeColor(colorStr, fallback = "#cba6f7") {
 /**
  * Builds standard SVG string for Onicord logo with given colors.
  */
-export function generateLogoSvg({ accentColor = "#CBA6F7", bgColor = "#313244" } = {}) {
+export function generateLogoSvg({
+  accentColor = "#CBA6F7",
+  bgColor = "#313244",
+}: { accentColor?: string; bgColor?: string } = {}): string {
   const normAccent = normalizeColor(accentColor, "#CBA6F7");
   const normBg = normalizeColor(bgColor, "#313244");
 
@@ -45,7 +48,7 @@ export function generateLogoSvg({ accentColor = "#CBA6F7", bgColor = "#313244" }
 /**
  * Renders an SVG markup string into a high-resolution PNG Data URL via offscreen canvas.
  */
-export function renderSvgToPngDataUrl(svgString, size = 256) {
+export function renderSvgToPngDataUrl(svgString: string, size = 256): Promise<string | null> {
   return new Promise((resolve) => {
     try {
       if (typeof window === "undefined" || typeof document === "undefined") {
@@ -87,15 +90,23 @@ export function renderSvgToPngDataUrl(svgString, size = 256) {
   });
 }
 
-let updateTimer = null;
-let lastAccentColor = null;
-let lastBgColor = null;
+let updateTimer: ReturnType<typeof setTimeout> | null = null;
+let lastAccentColor: string | null = null;
+let lastBgColor: string | null = null;
 
 /**
  * Updates favicon and dispatches IPC call to Electron to update taskbar & system tray icon.
  * Debounced to keep performance optimal during slider drags.
  */
-export function updateDynamicAppIcon({ accentColor, bgColor, debounceMs = 90 }) {
+export function updateDynamicAppIcon({
+  accentColor,
+  bgColor,
+  debounceMs = 90,
+}: {
+  accentColor?: string;
+  bgColor?: string;
+  debounceMs?: number;
+}): void {
   if (typeof window === "undefined") return;
 
   const normAccent = normalizeColor(accentColor, "#CBA6F7");
@@ -121,7 +132,7 @@ export function updateDynamicAppIcon({ accentColor, bgColor, debounceMs = 90 }) 
 
     // 1. Update HTML document favicon
     try {
-      let link = document.querySelector("link[rel*='icon']");
+      let link = document.querySelector<HTMLLinkElement>("link[rel*='icon']");
       if (!link) {
         link = document.createElement("link");
         link.rel = "icon";
@@ -159,13 +170,18 @@ export function updateDynamicAppIcon({ accentColor, bgColor, debounceMs = 90 }) 
 /**
  * Declarative React component rendering the dynamic Onicord squircle logo.
  */
+export interface OnicordDynamicLogoProps extends SVGProps<SVGSVGElement> {
+  accentColor?: string;
+  bgColor?: string;
+}
+
 export function OnicordDynamicLogo({
   className = "w-6 h-6",
   accentColor = "var(--onicord-accent)",
   bgColor = "var(--onicord-bg-overlay)",
   style,
   ...props
-}) {
+}: OnicordDynamicLogoProps) {
   return (
     <svg
       xmlns="http://www.w3.org/2000/svg"

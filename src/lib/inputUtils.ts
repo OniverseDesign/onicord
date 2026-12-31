@@ -6,10 +6,11 @@
  * Checks if a given DOM element is an editable input, textarea, contenteditable,
  * or part of a rich text editor container.
  */
-export const isInputElement = (el) => {
+export const isInputElement = (el: unknown): boolean => {
   if (!el || typeof el !== "object") return false;
+  const node = el as Node & Partial<HTMLElement>;
   // If it's a DOM text node (nodeType === 3), check parent element
-  const targetEl = el.nodeType === 3 ? el.parentElement : el;
+  const targetEl = (node.nodeType === 3 ? node.parentElement : node) as Partial<HTMLElement> | null;
   if (!targetEl || typeof targetEl.getAttribute !== "function") return false;
 
   const tag = targetEl.tagName?.toLowerCase();
@@ -32,7 +33,7 @@ export const isInputElement = (el) => {
 /**
  * Checks if user is currently typing inside an input element anywhere in the document.
  */
-export const isTypingInInput = (e = null) => {
+export const isTypingInInput = (e: Event | null = null): boolean => {
   if (typeof document === "undefined") return false;
 
   let activeEl = document.activeElement;
@@ -64,7 +65,7 @@ export const isTypingInInput = (e = null) => {
  * (Ctrl, Alt, Meta). Single keys (and Shift + single key, e.g. typing capital letters)
  * should not trigger actions when typing in an input.
  */
-export const isSingleKeyShortcut = (shortcutStr) => {
+export const isSingleKeyShortcut = (shortcutStr?: string | null): boolean => {
   if (!shortcutStr) return false;
   const canonical = shortcutStr
     .toLowerCase()

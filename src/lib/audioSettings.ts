@@ -1,7 +1,36 @@
-export const NOISE_SUPPRESSION_MODES = ['off', 'standard', 'ai']
+export const NOISE_SUPPRESSION_MODES = ['off', 'standard', 'ai'] as const
+export type NoiseSuppressionMode = (typeof NOISE_SUPPRESSION_MODES)[number]
 
-export function resolveNoiseSuppressionMode(audio) {
-  if (NOISE_SUPPRESSION_MODES.includes(audio?.noiseSuppressionMode)) {
+export interface AudioSettings {
+  inputDeviceId: string
+  outputDeviceId: string
+  videoDeviceId: string
+  inputDeviceLabel: string
+  outputDeviceLabel: string
+  videoDeviceLabel: string
+  peerVolumes: Record<string, number>
+  inputVolume: number
+  outputVolume: number
+  autoVad: boolean
+  vadThreshold: number
+  noiseSuppression: boolean
+  noiseSuppressionMode: NoiseSuppressionMode
+  echoCancellation: boolean
+  autoGainControl: boolean
+  inputMode: string
+  pttHotkey: string
+  dynamicsCompression: boolean
+  autoDucking: boolean
+  autoDuckingAmount: number
+}
+
+export type PartialAudioSettings = Partial<AudioSettings> | null | undefined
+
+export function resolveNoiseSuppressionMode(audio?: PartialAudioSettings): NoiseSuppressionMode {
+  if (
+    audio?.noiseSuppressionMode &&
+    (NOISE_SUPPRESSION_MODES as readonly string[]).includes(audio.noiseSuppressionMode)
+  ) {
     return audio.noiseSuppressionMode
   }
   if (audio?.noiseSuppression === false) {
@@ -10,18 +39,18 @@ export function resolveNoiseSuppressionMode(audio) {
   return 'ai'
 }
 
-export function resolveBrowserNoiseSuppression(audio) {
+export function resolveBrowserNoiseSuppression(audio?: PartialAudioSettings): boolean {
   return resolveNoiseSuppressionMode(audio) === 'standard'
 }
 
-export function resolveBrowserAutoGainControl(audio) {
+export function resolveBrowserAutoGainControl(audio?: PartialAudioSettings): boolean {
   if (resolveNoiseSuppressionMode(audio) === 'ai') {
     return false
   }
   return audio?.autoGainControl !== undefined ? Boolean(audio.autoGainControl) : true
 }
 
-export const DEFAULT_AUDIO = {
+export const DEFAULT_AUDIO: AudioSettings = {
   inputDeviceId: '',
   outputDeviceId: '',
   videoDeviceId: '',
@@ -44,7 +73,7 @@ export const DEFAULT_AUDIO = {
   autoDuckingAmount: 50,
 }
 
-export function normalizeAudioSettings(audio) {
+export function normalizeAudioSettings(audio?: PartialAudioSettings): AudioSettings {
   const noiseSuppressionMode = resolveNoiseSuppressionMode(audio)
   return {
     inputDeviceId: audio?.inputDeviceId || '',
@@ -70,13 +99,16 @@ export function normalizeAudioSettings(audio) {
   }
 }
 
-export function getPeerVolumePercent(peerVolumes, peerId) {
+export function getPeerVolumePercent(
+  peerVolumes: Record<string, number> | null | undefined,
+  peerId: string
+): number {
   const v = peerVolumes?.[peerId]
   if (v === undefined || v === null) return 100
   return Math.min(200, Math.max(0, Number(v)))
 }
 
-export function peerVolumeToGain(percent) {
+export function peerVolumeToGain(percent: number): number {
   return Math.min(2, Math.max(0, percent / 100))
 }
 

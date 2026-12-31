@@ -2,10 +2,15 @@ import { useEffect, useRef, useState } from "react";
 
 const IDLE_TIMEOUT_MS = 5 * 60 * 1000; // 5 minutes AFK threshold
 
-export function useAfkTracker(explicitStatusMode = "online", onStatusChange, isInVoice = false, currentStatus = "online") {
-  const [isAfk, setIsAfk] = useState(explicitStatusMode === "online" && currentStatus === "idle");
-  const isAfkRef = useRef(explicitStatusMode === "online" && currentStatus === "idle");
-  const timeoutRef = useRef(null);
+export function useAfkTracker(
+  explicitStatusMode = "online",
+  onStatusChange?: (status: "online" | "idle") => void,
+  isInVoice = false,
+  currentStatus = "online"
+): boolean {
+  const [isAfk, setIsAfk] = useState<boolean>(explicitStatusMode === "online" && currentStatus === "idle");
+  const isAfkRef = useRef<boolean>(explicitStatusMode === "online" && currentStatus === "idle");
+  const timeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const onStatusChangeRef = useRef(onStatusChange);
   onStatusChangeRef.current = onStatusChange;
 
