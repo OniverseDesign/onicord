@@ -6,26 +6,24 @@
  * and formatted limits (1..9 and +9).
  */
 
-const BADGE_CACHE = new Map();
+const BADGE_CACHE = new Map<string, string>();
 const ONICORD_DANGER_COLOR = "#f38ba8"; // Official Catppuccin Mocha Red
 
-export function clearBadgeCache() {
+export function clearBadgeCache(): void {
   BADGE_CACHE.clear();
 }
 
 /**
  * Returns the onicord-danger color (#f38ba8).
  */
-function getDangerColor() {
+function getDangerColor(): string {
   return ONICORD_DANGER_COLOR;
 }
 
 /**
  * Generates a PNG Data URL (32x32) with a circular notification badge.
- * @param {number} count - Unread item count.
- * @returns {string|null} Data URL in image/png format, or null if count <= 0.
  */
-export function generateBadgeDataUrl(count) {
+export function generateBadgeDataUrl(count: number): string | null {
   const num = Number(count) || 0;
   if (num <= 0) return null;
 
@@ -36,8 +34,9 @@ export function generateBadgeDataUrl(count) {
   const dangerColor = getDangerColor();
   const cacheKey = `${text}_${dangerColor}_${fontSize}`;
 
-  if (BADGE_CACHE.has(cacheKey)) {
-    return BADGE_CACHE.get(cacheKey);
+  const cached = BADGE_CACHE.get(cacheKey);
+  if (cached) {
+    return cached;
   }
 
   if (typeof document === "undefined") return null;
@@ -84,7 +83,7 @@ export function generateBadgeDataUrl(count) {
  * Updates notification badge across Windows Taskbar, macOS Dock, and document title.
  * @param {number} count - Total unread message count.
  */
-export function updateAppBadge(count) {
+export function updateAppBadge(count: number): void {
   const num = Math.max(0, Number(count) || 0);
   if (num === 0) {
     clearBadgeCache();

@@ -1,4 +1,29 @@
-export const DEFAULT_GENERAL = {
+export type CloseBehavior = "quit" | "tray" | "headless";
+
+export interface GeneralSettings {
+  openAtLogin: boolean;
+  minimizeToTray: boolean;
+  closeBehavior: CloseBehavior;
+  startMinimized: boolean;
+  enableNotifications: boolean;
+  enableSoundEffects: boolean;
+  sfxLevel: number;
+  disableHardwareAcceleration: boolean;
+  language: string;
+  zoomLevel: number;
+  enableQuickSuggestions: boolean;
+  enableContinuousAnimations: boolean;
+  enableOpenGraph: boolean;
+  autoDownloadAppUpdates: boolean;
+  autoUpdatePlugins: boolean;
+  autoDownloadFiles: boolean;
+  autoDownloadMaxSizeMB: number;
+  downloadDirectory: string;
+  blurNsfwContent: boolean;
+  alwaysRelayVoice: boolean;
+}
+
+export const DEFAULT_GENERAL: GeneralSettings = {
   openAtLogin: false,
   minimizeToTray: true,
   closeBehavior: "tray",
@@ -21,8 +46,10 @@ export const DEFAULT_GENERAL = {
   alwaysRelayVoice: false,
 };
 
-export function normalizeGeneralSettings(general) {
-  let sfxLevel;
+export function normalizeGeneralSettings(
+  general?: Partial<GeneralSettings> | null
+): GeneralSettings {
+  let sfxLevel: number | undefined;
   if (general?.sfxLevel !== undefined) {
     sfxLevel = Math.max(0, Math.min(3, Number(general.sfxLevel)));
   } else {
@@ -40,12 +67,13 @@ export function normalizeGeneralSettings(general) {
     }
   }
 
-  const validCloseBehaviors = ["quit", "tray", "headless"];
-  const closeBehavior = validCloseBehaviors.includes(general?.closeBehavior)
-    ? general.closeBehavior
-    : general?.minimizeToTray === false
-      ? "quit"
-      : "tray";
+  const validCloseBehaviors: readonly CloseBehavior[] = ["quit", "tray", "headless"];
+  const closeBehavior: CloseBehavior =
+    general?.closeBehavior && validCloseBehaviors.includes(general.closeBehavior)
+      ? general.closeBehavior
+      : general?.minimizeToTray === false
+        ? "quit"
+        : "tray";
 
   return {
     openAtLogin: general?.openAtLogin !== undefined ? Boolean(general.openAtLogin) : false,
@@ -74,7 +102,7 @@ export function normalizeGeneralSettings(general) {
   };
 }
 
-export function getStoredGeneralSettings() {
+export function getStoredGeneralSettings(): GeneralSettings {
   try {
     if (typeof localStorage === "undefined") return { ...DEFAULT_GENERAL };
     const raw = localStorage.getItem("onicord_general_settings");

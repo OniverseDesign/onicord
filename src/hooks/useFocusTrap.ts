@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, type RefObject } from "react";
 
 const FOCUSABLE_SELECTOR = [
   'a[href]',
@@ -9,17 +9,25 @@ const FOCUSABLE_SELECTOR = [
   '[tabindex]:not([tabindex="-1"])',
 ].join(",");
 
+export interface UseFocusTrapOptions {
+  isOpen?: boolean;
+  onClose?: () => void;
+}
+
 /**
  * Lightweight focus trap for modals and dialogs.
  * Restores focus to the previously active element when closed and handles Escape.
  */
-export function useFocusTrap(containerRef, { isOpen = true, onClose } = {}) {
+export function useFocusTrap(
+  containerRef: RefObject<HTMLElement | null>,
+  { isOpen = true, onClose }: UseFocusTrapOptions = {}
+): void {
   useEffect(() => {
     if (!isOpen) return;
     const container = containerRef?.current;
-    const previouslyFocused = document.activeElement;
+    const previouslyFocused = document.activeElement as HTMLElement | null;
 
-    const handleKeyDown = (e) => {
+    const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape" && typeof onClose === "function") {
         e.preventDefault();
         e.stopPropagation();
@@ -28,7 +36,9 @@ export function useFocusTrap(containerRef, { isOpen = true, onClose } = {}) {
       }
 
       if (e.key !== "Tab" || !container) return;
-      const focusable = Array.from(container.querySelectorAll(FOCUSABLE_SELECTOR)).filter(
+      const focusable = Array.from(
+        container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)
+      ).filter(
         (el) => el.offsetParent !== null || el === document.activeElement,
       );
       if (focusable.length === 0) {

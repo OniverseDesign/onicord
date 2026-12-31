@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback } from "react";
 
-async function ensureMicPermission() {
+async function ensureMicPermission(): Promise<boolean> {
   try {
     const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
     stream.getTracks().forEach((t) => t.stop());
@@ -10,7 +10,13 @@ async function ensureMicPermission() {
   }
 }
 
-async function listAudioDevices() {
+interface MediaDeviceGroups {
+  inputs: MediaDeviceInfo[];
+  outputs: MediaDeviceInfo[];
+  videoInputs: MediaDeviceInfo[];
+}
+
+async function listAudioDevices(): Promise<MediaDeviceGroups> {
   const devices = await navigator.mediaDevices.enumerateDevices();
   const inputs = devices.filter((d) => d.kind === "audioinput");
   const outputs = devices.filter((d) => d.kind === "audiooutput");
@@ -18,11 +24,16 @@ async function listAudioDevices() {
   return { inputs, outputs, videoInputs };
 }
 
-export function useAudioDevices(active = true) {
-  const [inputs, setInputs] = useState([]);
-  const [outputs, setOutputs] = useState([]);
-  const [videoInputs, setVideoInputs] = useState([]);
-  const [devicesLoading, setDevicesLoading] = useState(false);
+export interface UseAudioDevicesResult extends MediaDeviceGroups {
+  devicesLoading: boolean;
+  refreshDevices: () => Promise<void>;
+}
+
+export function useAudioDevices(active = true): UseAudioDevicesResult {
+  const [inputs, setInputs] = useState<MediaDeviceInfo[]>([]);
+  const [outputs, setOutputs] = useState<MediaDeviceInfo[]>([]);
+  const [videoInputs, setVideoInputs] = useState<MediaDeviceInfo[]>([]);
+  const [devicesLoading, setDevicesLoading] = useState<boolean>(false);
 
   const refreshDevices = useCallback(async () => {
     if (!active) return;

@@ -1,4 +1,21 @@
-import { useRef, useEffect, useState, useCallback } from "react";
+import { useRef, useEffect, useState, useCallback, type Dispatch, type MutableRefObject, type RefObject, type SetStateAction } from "react";
+
+export interface ChatVirtualizerHandle {
+  scrollToEnd: (opts?: { behavior?: ScrollBehavior }) => void;
+  scrollToOffset: (offset: number, opts?: { behavior?: ScrollBehavior }) => void;
+}
+
+export interface UseChatScrollParams {
+  messages?: unknown[];
+  loading?: boolean;
+  visibleCount?: number;
+  setVisibleCount?: Dispatch<SetStateAction<number>>;
+  chatContainerRef?: RefObject<HTMLElement | null>;
+  bottomRef?: RefObject<HTMLElement | null>;
+  messagesCountRef?: MutableRefObject<number>;
+  virtualizerRef?: RefObject<ChatVirtualizerHandle | null>;
+  isForum?: boolean;
+}
 
 export function useChatScroll({
   messages = [],
@@ -10,24 +27,27 @@ export function useChatScroll({
   messagesCountRef: externalMessagesCountRef,
   virtualizerRef,
   isForum = false,
-}) {
-  const internalContainerRef = useRef(null);
-  const internalBottomRef = useRef(null);
-  const internalMessagesCountRef = useRef(0);
+}: UseChatScrollParams = {}) {
+  const internalContainerRef = useRef<HTMLElement | null>(null);
+  const internalBottomRef = useRef<HTMLElement | null>(null);
+  const internalMessagesCountRef = useRef<number>(0);
 
   const chatContainerRef = externalContainerRef || internalContainerRef;
   const bottomRef = externalBottomRef || internalBottomRef;
   const messagesCountRef = externalMessagesCountRef || internalMessagesCountRef;
 
-  const isAtBottomRef = useRef(true);
-  const isAtTopRef = useRef(true);
-  const isProgrammaticScrollingRef = useRef(false);
-  const scrollProgrammaticTimeoutRef = useRef(null);
-  const [isScrollingUpLoading, setIsScrollingUpLoading] = useState(false);
-  const [showScrollBottom, setShowScrollBottom] = useState(false);
+  const isAtBottomRef = useRef<boolean>(true);
+  const isAtTopRef = useRef<boolean>(true);
+  const isProgrammaticScrollingRef = useRef<boolean>(false);
+  const scrollProgrammaticTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [isScrollingUpLoading, setIsScrollingUpLoading] = useState<boolean>(false);
+  const [showScrollBottom, setShowScrollBottom] = useState<boolean>(false);
 
-  const scrollToBottom = useCallback((behavior = "smooth") => {
-    const cleanBehavior = (typeof behavior === "string" && ["auto", "smooth", "instant"].includes(behavior)) ? behavior : "smooth";
+  const scrollToBottom = useCallback((behavior: ScrollBehavior | string = "smooth") => {
+    const cleanBehavior: ScrollBehavior =
+      typeof behavior === "string" && ["auto", "smooth", "instant"].includes(behavior)
+        ? (behavior as ScrollBehavior)
+        : "smooth";
     const container = chatContainerRef.current;
     if (!container) return;
 
@@ -71,8 +91,11 @@ export function useChatScroll({
     }
   }, [chatContainerRef, virtualizerRef, messages.length]);
 
-  const scrollToTop = useCallback((behavior = "smooth") => {
-    const cleanBehavior = (typeof behavior === "string" && ["auto", "smooth", "instant"].includes(behavior)) ? behavior : "smooth";
+  const scrollToTop = useCallback((behavior: ScrollBehavior | string = "smooth") => {
+    const cleanBehavior: ScrollBehavior =
+      typeof behavior === "string" && ["auto", "smooth", "instant"].includes(behavior)
+        ? (behavior as ScrollBehavior)
+        : "smooth";
     const container = chatContainerRef.current;
     if (!container) return;
 
@@ -117,7 +140,7 @@ export function useChatScroll({
     const container = chatContainerRef.current;
     if (!container) return;
 
-    const handleWheel = (e) => {
+    const handleWheel = (e: WheelEvent) => {
       if (e.deltaY < -2) {
         isProgrammaticScrollingRef.current = false;
       }
@@ -141,9 +164,9 @@ export function useChatScroll({
     const container = chatContainerRef.current;
     if (!container) return;
 
-    let rafId = null;
+    let rafId: number | null = null;
     const handleContentResize = () => {
-      if (rafId) cancelAnimationFrame(rafId);
+      if (rafId !== null) cancelAnimationFrame(rafId);
       rafId = requestAnimationFrame(() => {
         if (isForum) {
           if (isAtTopRef.current) {
@@ -208,7 +231,7 @@ export function useChatScroll({
     const nuevoMensajeAgregado = messages.length > messagesCountRef.current;
 
     if (esHidratacionInicial || (nuevoMensajeAgregado && isAtBottomRef.current)) {
-      const performScroll = (behavior = "auto") => {
+      const performScroll = (behavior: ScrollBehavior = "auto") => {
         const container = chatContainerRef.current;
         if (!container) return;
 

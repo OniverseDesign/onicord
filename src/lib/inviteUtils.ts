@@ -3,14 +3,32 @@ export const WEB_INVITE_BASE_URL = "https://oniversedesign.github.io/onicord";
 const SECRET_RE = /^[A-Za-z0-9_-]{32,64}$/;
 const MANAGED_SECRET_RE = /^I:([A-Za-z0-9_-]{32,64})$/;
 
-export function formatManagedInviteToken(roomCode, inviteSecret = null) {
+export interface InviteUrlOptions {
+  isManagedInvite?: boolean;
+}
+
+export interface ParsedInviteUrl {
+  roomCode: string;
+  roomSecret: string | null;
+  inviteSecret: string | null;
+  isManagedInvite: boolean;
+  ip: string | null;
+  port: string | null;
+  fullUrl: string;
+}
+
+export function formatManagedInviteToken(roomCode?: string | null, inviteSecret: string | null = null): string {
   if (!roomCode) return "";
   const code = String(roomCode).trim().toUpperCase();
   const cleanSecret = typeof inviteSecret === "string" ? inviteSecret.trim() : "";
   return cleanSecret && SECRET_RE.test(cleanSecret) ? `${code}#I:${cleanSecret}` : code;
 }
 
-export function formatInviteToken(roomCode, secret = null, { isManagedInvite = false } = {}) {
+export function formatInviteToken(
+  roomCode?: string | null,
+  secret: string | null = null,
+  { isManagedInvite = false }: InviteUrlOptions = {}
+): string {
   if (!roomCode) return "";
   const code = String(roomCode).trim().toUpperCase();
   const cleanSecret = typeof secret === "string" ? secret.trim() : "";
@@ -27,7 +45,12 @@ export function formatInviteToken(roomCode, secret = null, { isManagedInvite = f
  * Generates a universal HTTPS invite link (clickable in web browsers and chats).
  * Optional secret/inviteSecret is attached in the URL fragment (#SECRET or #I:SECRET) so it is never sent to the static server.
  */
-export function getWebInviteUrl(roomCode, _serverName = null, secret = null, options = {}) {
+export function getWebInviteUrl(
+  roomCode?: string | null,
+  _serverName: string | null = null,
+  secret: string | null = null,
+  options: InviteUrlOptions = {}
+): string {
   if (!roomCode) return "";
   const params = new URLSearchParams();
   params.set("code", roomCode.toUpperCase());
@@ -44,7 +67,13 @@ export function getWebInviteUrl(roomCode, _serverName = null, secret = null, opt
 /**
  * Generates a universal HTTPS direct TCP connection link.
  */
-export function getWebDirectInviteUrl(ip, port, roomCode, secret = null, options = {}) {
+export function getWebDirectInviteUrl(
+  ip?: string | null,
+  port?: string | number | null,
+  roomCode?: string | null,
+  secret: string | null = null,
+  options: InviteUrlOptions = {}
+): string {
   if (!ip || !port || !roomCode) return "";
   const params = new URLSearchParams();
   params.set("ip", String(ip).trim());
@@ -63,7 +92,11 @@ export function getWebDirectInviteUrl(ip, port, roomCode, secret = null, options
 /**
  * Genera el protocolo nativo deep link onicord://
  */
-export function getNativeDeepLink(roomCode, secret = null, options = {}) {
+export function getNativeDeepLink(
+  roomCode?: string | null,
+  secret: string | null = null,
+  options: InviteUrlOptions = {}
+): string {
   if (!roomCode) return "";
   return `onicord://join/${formatInviteToken(roomCode, secret, options)}`;
 }
@@ -71,12 +104,22 @@ export function getNativeDeepLink(roomCode, secret = null, options = {}) {
 /**
  * Genera el protocolo nativo deep link directo onicord://
  */
-export function getNativeDirectDeepLink(ip, port, roomCode, secret = null, options = {}) {
+export function getNativeDirectDeepLink(
+  ip?: string | null,
+  port?: string | number | null,
+  roomCode?: string | null,
+  secret: string | null = null,
+  options: InviteUrlOptions = {}
+): string {
   if (!ip || !port || !roomCode) return "";
   return `onicord://direct:${String(ip).trim()}:${port}/${formatInviteToken(roomCode, secret, options)}`;
 }
 
-function parseFragmentSecret(rawFragment) {
+function parseFragmentSecret(rawFragment?: string | null): {
+  roomSecret: string | null;
+  inviteSecret: string | null;
+  isManagedInvite: boolean;
+} {
   const frag = typeof rawFragment === "string" ? rawFragment.trim() : "";
   if (!frag) return { roomSecret: null, inviteSecret: null, isManagedInvite: false };
   const managedMatch = frag.match(MANAGED_SECRET_RE);
@@ -93,7 +136,7 @@ function parseFragmentSecret(rawFragment) {
  * Parses any URL or raw string to verify whether it matches a valid Onicord invite link.
  * Supports managed expiring invites (`#I:SECRET`), v2 `#SECRET` fragments, and legacy v1 `<CODE>` links.
  */
-export function parseInviteUrl(urlStr) {
+export function parseInviteUrl(urlStr?: string | null): ParsedInviteUrl | null {
   if (!urlStr || typeof urlStr !== "string") return null;
   const cleanStr = urlStr.trim();
 
@@ -194,6 +237,6 @@ export function parseInviteUrl(urlStr) {
  * @param {string} urlStr - The URL or string to test
  * @returns {boolean} True if the URL matches an invite pattern
  */
-export function isInviteUrl(urlStr) {
+export function isInviteUrl(urlStr?: string | null): boolean {
   return Boolean(parseInviteUrl(urlStr));
 }

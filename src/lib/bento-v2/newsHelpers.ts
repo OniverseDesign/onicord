@@ -1,7 +1,14 @@
-export function normalizeCustomFeeds(list) {
+export interface CustomRssFeed {
+  url: string;
+  label: string;
+}
+
+export type RssFeedInput = string | Partial<CustomRssFeed> | null | undefined;
+
+export function normalizeCustomFeeds(list?: RssFeedInput[] | null): CustomRssFeed[] {
   if (!Array.isArray(list)) return [];
-  const seen = new Set();
-  const normalized = [];
+  const seen = new Set<string>();
+  const normalized: CustomRssFeed[] = [];
 
   for (const entry of list) {
     const rawUrl = typeof entry === "string" ? entry : entry?.url;
@@ -17,9 +24,9 @@ export function normalizeCustomFeeds(list) {
   return normalized;
 }
 
-export function autoDetectRssLabel(urlStr) {
+export function autoDetectRssLabel(urlStr?: string | null): string {
   try {
-    const u = new URL(urlStr);
+    const u = new URL(String(urlStr || ""));
     const host = u.hostname.toLowerCase();
     if (host.includes("reddit.com")) {
       const sub = u.pathname.match(/\/r\/([^/]+)/i);
@@ -37,10 +44,13 @@ export function autoDetectRssLabel(urlStr) {
   }
 }
 
-export function resolveRssDisplayLabel(feed, resolvedFeedLabels = {}) {
+export function resolveRssDisplayLabel(
+  feed: RssFeedInput,
+  resolvedFeedLabels: Record<string, string | undefined> = {}
+): string {
   const url = typeof feed === "string" ? feed : feed?.url;
   const customLabel = typeof feed === "string" ? "" : feed?.label;
   if (customLabel && customLabel.trim()) return customLabel.trim();
-  if (url && resolvedFeedLabels?.[url]) return resolvedFeedLabels[url];
+  if (url && resolvedFeedLabels?.[url]) return resolvedFeedLabels[url] as string;
   return autoDetectRssLabel(url);
 }

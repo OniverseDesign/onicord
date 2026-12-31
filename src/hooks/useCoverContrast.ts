@@ -5,23 +5,28 @@ const SAMPLE_SIZE = 24;
 const COVER_ALPHA = 0.7;
 const LIGHT_LUMINANCE_THRESHOLD = 0.42;
 
-const contrastCache = new Map();
+export interface CoverContrastResult {
+  isLight: boolean;
+  luminance: number;
+}
 
-const DEFAULT_CONTRAST = { isLight: false, luminance: 0 };
+const contrastCache = new Map<string, CoverContrastResult>();
 
-function toLinear(channel) {
+const DEFAULT_CONTRAST: CoverContrastResult = { isLight: false, luminance: 0 };
+
+function toLinear(channel: number): number {
   const s = channel / 255;
   return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
 }
 
-function getSurfaceRgb() {
+function getSurfaceRgb(): [number, number, number] {
   try {
     const raw = getComputedStyle(document.documentElement)
       .getPropertyValue("--onicord-bg-surface")
       .trim();
     const parts = raw.split(/\s+/).map(Number);
     if (parts.length === 3 && parts.every((n) => Number.isFinite(n))) {
-      return parts;
+      return [parts[0], parts[1], parts[2]];
     }
   } catch {
     // ignore
@@ -29,7 +34,7 @@ function getSurfaceRgb() {
   return [24, 24, 37];
 }
 
-function setCacheEntry(key, value) {
+function setCacheEntry(key: string, value: CoverContrastResult): void {
   if (contrastCache.has(key)) {
     contrastCache.delete(key);
   } else if (contrastCache.size >= MAX_CACHE_SIZE) {
@@ -39,7 +44,7 @@ function setCacheEntry(key, value) {
   contrastCache.set(key, value);
 }
 
-function analyzeImageLuminance(url) {
+function analyzeImageLuminance(url: string): Promise<CoverContrastResult> {
   return new Promise((resolve) => {
     const img = new Image();
     img.crossOrigin = "anonymous";
@@ -113,13 +118,13 @@ function getThemeKey() {
  * Samples an album cover image offscreen to compute WCAG relative luminance
  * and returns whether foreground text/icons should switch to dark ink.
  */
-export function useCoverContrast(imageUrl) {
-  const [themeKey, setThemeKey] = useState(getThemeKey);
+export function useCoverContrast(imageUrl?: string | null): CoverContrastResult {
+  const [themeKey, setThemeKey] = useState<string>(getThemeKey);
   const cacheKey = imageUrl ? `${themeKey}::${imageUrl}` : null;
 
-  const [contrast, setContrast] = useState(() =>
+  const [contrast, setContrast] = useState<CoverContrastResult>(() =>
     cacheKey && contrastCache.has(cacheKey)
-      ? contrastCache.get(cacheKey)
+      ? contrastCache.get(cacheKey) ?? DEFAULT_CONTRAST
       : DEFAULT_CONTRAST
   );
 
@@ -143,7 +148,7 @@ export function useCoverContrast(imageUrl) {
     }
 
     if (contrastCache.has(cacheKey)) {
-      const cached = contrastCache.get(cacheKey);
+      const cached = contrastCache.get(cacheKey) ?? DEFAULT_CONTRAST;
       setCacheEntry(cacheKey, cached);
       setContrast(cached);
       return;

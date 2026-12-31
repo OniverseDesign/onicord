@@ -1,16 +1,22 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 
+export interface AnimatedMountState {
+  shouldRender: boolean;
+  isAnimatingOut: boolean;
+}
+
+export interface InternalCloseState {
+  isClosing: boolean;
+  triggerClose: () => void;
+}
+
 /**
  * Hook to coordinate smooth mount and unmount exit animations in UI components.
- *
- * @param {boolean} isOpen - Desired visibility state.
- * @param {number} durationMs - Exit animation duration in milliseconds.
- * @returns {{ shouldRender: boolean, isAnimatingOut: boolean }}
  */
-export function useAnimatedMount(isOpen, durationMs = 150) {
-  const [shouldRender, setShouldRender] = useState(isOpen);
-  const [isAnimatingOut, setIsAnimatingOut] = useState(false);
-  const timeoutRef = useRef(null);
+export function useAnimatedMount(isOpen: boolean, durationMs = 150): AnimatedMountState {
+  const [shouldRender, setShouldRender] = useState<boolean>(isOpen);
+  const [isAnimatingOut, setIsAnimatingOut] = useState<boolean>(false);
+  const timeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Synchronous state adjustment when isOpen transitions to true
   if (isOpen && !shouldRender) {
@@ -48,14 +54,13 @@ export function useAnimatedMount(isOpen, durationMs = 150) {
 /**
  * Hook for components that initiate internal closing prior to notifying parent state.
  * Plays the exit animation before invoking the onClose callback.
- *
- * @param {Function} onCloseCallback - Callback invoked upon animation completion.
- * @param {number} durationMs - Exit animation duration in milliseconds.
- * @returns {{ isClosing: boolean, triggerClose: () => void }}
  */
-export function useInternalClose(onCloseCallback, durationMs = 150) {
-  const [isClosing, setIsClosing] = useState(false);
-  const closingRef = useRef(false);
+export function useInternalClose(
+  onCloseCallback?: () => void,
+  durationMs = 150
+): InternalCloseState {
+  const [isClosing, setIsClosing] = useState<boolean>(false);
+  const closingRef = useRef<boolean>(false);
 
   const triggerClose = useCallback(() => {
     if (closingRef.current) return;
