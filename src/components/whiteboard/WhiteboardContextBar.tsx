@@ -1,4 +1,4 @@
-import React from "react";
+import React, { type Dispatch, type SetStateAction } from "react";
 import { useTranslation } from "react-i18next";
 import {
   ChevronDown,
@@ -43,6 +43,73 @@ import {
 } from "./whiteboardConstants";
 import { renderShapeIcon, renderConnectorIcon } from "./whiteboardGeometry";
 import { cn } from "../../lib/cn";
+import type { WbElement } from "./WhiteboardElement";
+import type { CSSProperties } from "react";
+
+export interface WbCommonProps {
+  count: number;
+  hasGroup?: boolean;
+  allShapes?: boolean;
+  allConnectors?: boolean;
+  allStrokes?: boolean;
+  allColorable?: boolean;
+  allTextCapable?: boolean;
+  alignableCount: number;
+  hasLayerable?: boolean;
+  allLocked?: boolean;
+  anyLocked?: boolean;
+  hasDuplicatable?: boolean;
+  [key: string]: unknown;
+}
+
+export interface WbInlineFormats {
+  hasSelection?: boolean;
+  inlineSizeToken?: string | null;
+  inlineWeight?: number | null;
+  bold?: boolean;
+  italic?: boolean;
+  strike?: boolean;
+  bullet?: boolean;
+  [key: string]: unknown;
+}
+
+export interface WhiteboardContextBarProps {
+  contextBarPos: { x: number; y: number } | null;
+  canvasWidth: number;
+  canEdit?: boolean;
+  commonProps: WbCommonProps | null;
+  selectedElements: WbElement[];
+  selectedElement?: WbElement | null;
+  contextShapeOpen: boolean;
+  setContextShapeOpen: Dispatch<SetStateAction<boolean>>;
+  contextColorOpen: boolean;
+  setContextColorOpen: Dispatch<SetStateAction<boolean>>;
+  contextAlignOpen: boolean;
+  setContextAlignOpen: Dispatch<SetStateAction<boolean>>;
+  contextSizeOpen?: boolean;
+  setContextSizeOpen?: Dispatch<SetStateAction<boolean>>;
+  contextWeightOpen?: boolean;
+  setContextWeightOpen?: Dispatch<SetStateAction<boolean>>;
+  contextTextAlignOpen?: boolean;
+  setContextTextAlignOpen?: Dispatch<SetStateAction<boolean>>;
+  isEditing?: boolean;
+  activeInlineFormats?: WbInlineFormats | null;
+  onApplyTextFormat?: (format: string, value?: unknown) => void;
+  upsertBatch: (elements: WbElement[]) => void;
+  onModifyTable: (el: WbElement, action: string) => void;
+  onBringToFront: () => void;
+  onSendToBack: () => void;
+  onToggleLock: () => void;
+  onGroup: () => void;
+  onUngroup: () => void;
+  onAlign: (dir: string) => void;
+  onDistribute: (axis: string) => void;
+  onDeleteSelected: () => void;
+  onEditConnectorLabel?: (id: string) => void;
+  onExportSection: (el: WbElement) => void;
+  onExportSelection: () => void;
+  setSelectedIds: (ids: string[]) => void;
+}
 
 export default function WhiteboardContextBar({
   contextBarPos,
@@ -80,7 +147,7 @@ export default function WhiteboardContextBar({
   onExportSection,
   onExportSelection,
   setSelectedIds,
-}) {
+}: WhiteboardContextBarProps) {
   const { t } = useTranslation();
   if (!contextBarPos || !canEdit || !commonProps) return null;
 
@@ -104,17 +171,17 @@ export default function WhiteboardContextBar({
     firstTextEl?.style?.textAlign || (firstTextEl?.type === "shape" ? "center" : "left");
 
   const isBoldActive = hasSelection
-    ? activeInlineFormats.bold
+    ? activeInlineFormats?.bold
     : currentWeight >= 700;
   const isItalicActive = hasSelection
-    ? activeInlineFormats.italic
+    ? activeInlineFormats?.italic
     : firstTextEl?.style?.fontStyle === "italic";
   const isStrikeActive = hasSelection
-    ? activeInlineFormats.strike
+    ? activeInlineFormats?.strike
     : firstTextEl?.style?.textDecoration === "line-through";
   const isBulletActive = isEditing
     ? activeInlineFormats?.bullet
-    : Boolean(firstTextEl?.richText && firstTextEl.richText.includes("<ul>"));
+    : Boolean(typeof firstTextEl?.richText === "string" && firstTextEl.richText.includes("<ul>"));
 
   const closeAllMenus = () => {
     setContextShapeOpen(false);
@@ -154,7 +221,7 @@ export default function WhiteboardContextBar({
               }}
               className="flex items-center gap-1 px-2 py-1 rounded-xl hover:bg-onicord-hover text-xs transition-colors cursor-pointer"
             >
-              {renderShapeIcon(selectedElements[0]?.style?.shapeKind, 16)}
+              {renderShapeIcon(selectedElements[0]?.style?.shapeKind || "rect", 16)}
               <ChevronDown size={14} />
             </button>
           </Tooltip>
@@ -201,7 +268,7 @@ export default function WhiteboardContextBar({
               }}
               className="flex items-center gap-1 px-2 py-1 rounded-xl hover:bg-onicord-hover text-xs transition-colors cursor-pointer"
             >
-              {renderConnectorIcon(selectedElements[0]?.style?.connectorKind, 16)}
+              {renderConnectorIcon(String(selectedElements[0]?.style?.connectorKind || "arrow"), 16)}
               <ChevronDown size={14} />
             </button>
           </Tooltip>
@@ -743,7 +810,7 @@ export default function WhiteboardContextBar({
       )}
 
       {/* Export Section or Group/Selection PNG */}
-      {isSectionSelected && (
+      {isSectionSelected && selectedElement && (
         <Tooltip content="Exportar sección a PNG" side="top">
           <button
             type="button"

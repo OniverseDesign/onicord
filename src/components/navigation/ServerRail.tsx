@@ -1,4 +1,14 @@
-import { useState, useEffect, useMemo, useRef, useCallback } from "react";
+import {
+  useState,
+  useEffect,
+  useMemo,
+  useRef,
+  useCallback,
+  type MouseEvent,
+  type PointerEvent,
+  type MutableRefObject,
+  type RefObject,
+} from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import IconEstrella from "../icons/Estrella.svg?react";
@@ -6,8 +16,39 @@ import MaterialIcon from "../icons/MaterialIcon";
 import SmartAnimatedImage from "../ui/SmartAnimatedImage";
 import Tooltip from "../ui/Tooltip";
 import { soundEngine } from "../../lib/soundEngine";
-import { useServerRailDnd } from "./useServerRailDnd";
+import {
+  useServerRailDnd,
+  type RailFolder,
+  type RailOrderEntry,
+} from "./useServerRailDnd";
 import { useUpdateDownloaded } from "../../lib/updateState";
+
+type RailItem =
+  | { type: "folder"; id: string; folder: RailFolder }
+  | { type: "server"; id: string; server: RailServer };
+
+interface RailServer {
+  id: string;
+  name?: string;
+  icon?: string | null;
+  roomCode?: string;
+  [key: string]: unknown;
+}
+
+interface ServerIconProps {
+  server: RailServer;
+  active: boolean;
+  unreadCount: number;
+  onClick?: (e: MouseEvent<HTMLButtonElement>) => void;
+  onContextMenu?: (e: MouseEvent<HTMLButtonElement>, server: RailServer) => void;
+  isMuted: boolean;
+  isInsideFolder?: boolean;
+  isVoiceActive?: boolean;
+  onPointerDown?: (e: PointerEvent<HTMLButtonElement>) => void;
+  isDragging?: boolean;
+  isMergeTarget?: boolean;
+  suppressClickRef?: MutableRefObject<boolean>;
+}
 
 function ServerIcon({
   server,
@@ -22,7 +63,7 @@ function ServerIcon({
   isDragging = false,
   isMergeTarget = false,
   suppressClickRef,
-}) {
+}: ServerIconProps) {
   const hasUnread = unreadCount > 0 && !isMuted;
   const hasIcon = Boolean(server.icon);
 
@@ -83,7 +124,7 @@ function ServerIcon({
           >
             {hasIcon ? (
               <SmartAnimatedImage
-                src={server.icon}
+                src={server.icon ?? undefined}
                 alt=""
                 className="h-full w-full object-cover pointer-events-none"
               />
@@ -109,7 +150,13 @@ function ServerIcon({
   );
 }
 
-function FolderPreviewIcon({ folderServers, isMergeTarget = false }) {
+function FolderPreviewIcon({
+  folderServers,
+  isMergeTarget = false,
+}: {
+  folderServers: RailServer[];
+  isMergeTarget?: boolean;
+}) {
   return (
     <div
       className={`relative flex items-center justify-center rounded-[18px] transition-transform duration-fast ${
@@ -144,6 +191,22 @@ function FolderPreviewIcon({ folderServers, isMergeTarget = false }) {
   );
 }
 
+type ServerRailDndApi = ReturnType<typeof useServerRailDnd>;
+
+interface ServerFolderItemProps {
+  folder: RailFolder;
+  servers: RailServer[];
+  activeServerId: string | null | undefined;
+  currentVoiceServerId?: string | null;
+  onSelectServer?: (id: string | null) => void;
+  onServerContextMenu?: (e: MouseEvent<HTMLButtonElement>, server: RailServer) => void;
+  getServerUnreadCount?: (roomCode: string | undefined) => number;
+  mutedServers: string[];
+  dnd: ServerRailDndApi;
+  isDraggingFolder?: boolean;
+  isMergeTarget?: boolean;
+}
+
 function ServerFolderItem({
   folder,
   servers,
@@ -156,18 +219,21 @@ function ServerFolderItem({
   dnd,
   isDraggingFolder = false,
   isMergeTarget = false,
-}) {
+}: ServerFolderItemProps) {
   const [expanded, setExpanded] = useState(false);
 
   // Preserve the exact order of folder.serverIds
   const serverMap = useMemo(() => {
-    const map = new Map();
+    const map = new Map<string, RailServer>();
     for (const s of servers) map.set(s.id, s);
     return map;
   }, [servers]);
 
   const folderServers = useMemo(
-    () => (folder.serverIds || []).map((id) => serverMap.get(id)).filter(Boolean),
+    () =>
+      (folder.serverIds || [])
+        .map((id) => serverMap.get(id))
+        .filter((s): s is RailServer => Boolean(s)),
     [folder.serverIds, serverMap]
   );
 
@@ -175,7 +241,7 @@ function ServerFolderItem({
 
   const hasUnread = folderServers.some((s) => {
     const unread = getServerUnreadCount?.(s.roomCode) || 0;
-    const isMuted = mutedServers.includes(s.roomCode);
+    const isMuted = Boolean(s.roomCode && mutedServers.includes(s.roomCode));
     return unread > 0 && !isMuted;
   });
 
@@ -236,7 +302,6 @@ function ServerFolderItem({
             />
 
             <FolderPreviewIcon
-              folder={folder}
               folderServers={folderServers}
               isMergeTarget={isMergeTarget}
             />
@@ -278,7 +343,7 @@ function ServerFolderItem({
           {folderServers.map((server, idx) => {
             const active = activeServerId === server.id;
             const unreadCount = getServerUnreadCount?.(server.roomCode) || 0;
-            const isMuted = mutedServers.includes(server.roomCode);
+            const isMuted = Boolean(server.roomCode && mutedServers.includes(server.roomCode));
             const hasUnread = unreadCount > 0 && !isMuted;
             const isVoiceActive = currentVoiceServerId === server.id;
             const isServerDragging =
@@ -340,13 +405,35 @@ function ServerFolderItem({
 
           {isFolderInnerDrop &&
             activeDrag?.sourceFolderId !== folder.id &&
-            dropTarget.insertIndex >= folderServers.length && (
+            (dropTarget.insertIndex ?? 0) >= folderServers.length && (
               <div className="onicord-rail-drop-line my-0.5" />
             )}
         </div>
       )}
     </div>
   );
+}
+
+export interface ServerRailProps {
+  servers?: RailServer[];
+  folders?: RailFolder[];
+  serverOrder?: RailOrderEntry[];
+  activeServerId?: string | null;
+  currentVoiceServerId?: string | null;
+  activeView?: string | null;
+  onSelectView?: ((view: string) => void) | null;
+  onSelectHome?: () => void;
+  onSelectServer?: (id: string | null) => void;
+  onAdd?: () => void;
+  onServerContextMenu?: (e: MouseEvent<HTMLButtonElement>, server: RailServer) => void;
+  onOpenAppSettings?: () => void;
+  getServerUnreadCount?: (roomCode: string | undefined) => number;
+  mutedServers?: string[];
+  onUpdateFolders?: (nextFolders: RailFolder[]) => void;
+  onUpdateRailLayout?: (layout: {
+    serverFolders: RailFolder[];
+    serverOrder: RailOrderEntry[];
+  }) => void;
 }
 
 export default function ServerRail({
@@ -366,15 +453,21 @@ export default function ServerRail({
   mutedServers = [],
   onUpdateFolders,
   onUpdateRailLayout,
-}) {
+}: ServerRailProps) {
   const { t } = useTranslation();
   const hasUpdateDownloaded = Boolean(useUpdateDownloaded());
-  const scrollContainerRef = useRef(null);
+  const scrollContainerRef = useRef<HTMLDivElement | null>(null);
 
   const homeActive = activeView ? activeView === "home" : activeServerId === null;
 
   const commitLayout = useCallback(
-    ({ nextFolders, nextOrder }) => {
+    ({
+      nextFolders,
+      nextOrder,
+    }: {
+      nextFolders: RailFolder[];
+      nextOrder: RailOrderEntry[];
+    }) => {
       if (onUpdateRailLayout) {
         onUpdateRailLayout({ serverFolders: nextFolders, serverOrder: nextOrder });
       } else {
@@ -390,8 +483,8 @@ export default function ServerRail({
 
     const validServerIdsSet = new Set(servers.map((s) => s.id));
     let hasChanges = false;
-    const dissolvedMap = new Map();
-    const cleanedFolders = [];
+    const dissolvedMap = new Map<string, string | null>();
+    const cleanedFolders: RailFolder[] = [];
 
     for (const f of folders) {
       const validIds = (f.serverIds || []).filter((id) => validServerIdsSet.has(id));
@@ -407,10 +500,10 @@ export default function ServerRail({
     }
 
     if (hasChanges) {
-      const nextOrder = (serverOrder || []).flatMap((entry) => {
+      const nextOrder: RailOrderEntry[] = (serverOrder || []).flatMap((entry) => {
         if (entry?.type === "folder" && dissolvedMap.has(entry.id)) {
           const remaining = dissolvedMap.get(entry.id);
-          return remaining ? [{ type: "server", id: remaining }] : [];
+          return remaining ? [{ type: "server" as const, id: remaining }] : [];
         }
         return entry ? [entry] : [];
       });
@@ -419,12 +512,12 @@ export default function ServerRail({
   }, [servers, folders, serverOrder, commitLayout]);
 
   // Build unified top-level rail items (folders + standalone servers interleaved)
-  const railItems = useMemo(() => {
-    const serverMap = new Map();
+  const railItems = useMemo<RailItem[]>(() => {
+    const serverMap = new Map<string, RailServer>();
     for (const s of servers) serverMap.set(s.id, s);
 
-    const folderMap = new Map();
-    const groupedServerIds = new Set();
+    const folderMap = new Map<string, RailFolder>();
+    const groupedServerIds = new Set<string>();
     for (const f of folders) {
       const validIds = (f.serverIds || []).filter((id) => serverMap.has(id));
       if (validIds.length > 0) {
@@ -433,8 +526,8 @@ export default function ServerRail({
       }
     }
 
-    const result = [];
-    const seenKeys = new Set();
+    const result: RailItem[] = [];
+    const seenKeys = new Set<string>();
 
     if (Array.isArray(serverOrder) && serverOrder.length > 0) {
       for (const entry of serverOrder) {
@@ -444,14 +537,14 @@ export default function ServerRail({
 
         if (entry.type === "folder" && folderMap.has(entry.id)) {
           seenKeys.add(key);
-          result.push({ type: "folder", id: entry.id, folder: folderMap.get(entry.id) });
+          result.push({ type: "folder", id: entry.id, folder: folderMap.get(entry.id)! });
         } else if (
           entry.type === "server" &&
           serverMap.has(entry.id) &&
           !groupedServerIds.has(entry.id)
         ) {
           seenKeys.add(key);
-          result.push({ type: "server", id: entry.id, server: serverMap.get(entry.id) });
+          result.push({ type: "server", id: entry.id, server: serverMap.get(entry.id)! });
         }
       }
     }
@@ -505,7 +598,7 @@ export default function ServerRail({
   const draggedFolderServers = draggedFolder
     ? (draggedFolder.serverIds || [])
         .map((id) => servers.find((s) => s.id === id))
-        .filter(Boolean)
+        .filter((s): s is RailServer => Boolean(s))
     : [];
 
   return (
@@ -595,7 +688,7 @@ export default function ServerRail({
                   onClick={() => onSelectServer?.(item.server.id)}
                   onContextMenu={onServerContextMenu}
                   unreadCount={getServerUnreadCount?.(item.server.roomCode) || 0}
-                  isMuted={mutedServers.includes(item.server.roomCode)}
+                  isMuted={Boolean(item.server.roomCode && mutedServers.includes(item.server.roomCode))}
                   isVoiceActive={currentVoiceServerId === item.server.id}
                   isDragging={isDragging}
                   isMergeTarget={isMergeTarget}
@@ -615,7 +708,7 @@ export default function ServerRail({
 
         {Boolean(activeDrag?.sourceFolderId) &&
           dropTarget?.scope === "top-reorder" &&
-          dropTarget?.insertIndex >= railItems.length && (
+          (dropTarget?.insertIndex ?? 0) >= railItems.length && (
             <div className="onicord-rail-drop-line my-0.5" />
           )}
       </div>
@@ -676,7 +769,7 @@ export default function ServerRail({
         (draggedServer || draggedFolder) &&
         createPortal(
           <div
-            ref={ghostRef}
+            ref={ghostRef as RefObject<HTMLDivElement>}
             style={{
               position: "fixed",
               left: 0,
@@ -703,7 +796,6 @@ export default function ServerRail({
               </span>
             ) : (
               <FolderPreviewIcon
-                folder={draggedFolder}
                 folderServers={draggedFolderServers}
               />
             )}

@@ -1,4 +1,10 @@
-import { useEffect, useRef, useState } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type PointerEvent as ReactPointerEvent,
+  type RefObject,
+} from "react";
 import { useTranslation } from "react-i18next";
 
 import MaterialIcon from "../icons/MaterialIcon";
@@ -9,8 +15,9 @@ function useVoiceDucking() {
   const [duckMultiplier, setDuckMultiplier] = useState(1.0);
 
   useEffect(() => {
-    const handleDucking = (e) => {
-      setDuckMultiplier(e.detail?.duckMultiplier ?? 1.0);
+    const handleDucking = (e: Event) => {
+      const detail = (e as CustomEvent<{ duckMultiplier?: number }>).detail;
+      setDuckMultiplier(detail?.duckMultiplier ?? 1.0);
     };
     window.addEventListener("voice-ducking-change", handleDucking);
     return () => window.removeEventListener("voice-ducking-change", handleDucking);
@@ -19,9 +26,9 @@ function useVoiceDucking() {
   return duckMultiplier;
 }
 
-function useFullscreenAutoHide(isFullscreen) {
+function useFullscreenAutoHide(isFullscreen: boolean) {
   const [showControls, setShowControls] = useState(true);
-  const inactivityTimeoutRef = useRef(null);
+  const inactivityTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     if (!isFullscreen) {
@@ -65,7 +72,10 @@ function useFullscreenAutoHide(isFullscreen) {
   return showControls;
 }
 
-function useFloatingPipDrag(isMini, containerRef) {
+function useFloatingPipDrag(
+  isMini: boolean,
+  containerRef: RefObject<HTMLDivElement | null>
+) {
   const [position, setPosition] = useState(() => ({
     x: Math.max(10, (typeof window !== "undefined" ? window.innerWidth : 1280) - 360),
     y: Math.max(10, (typeof window !== "undefined" ? window.innerHeight : 720) - 250),
@@ -74,7 +84,7 @@ function useFloatingPipDrag(isMini, containerRef) {
   const isDragging = useRef(false);
   const lastPointerPos = useRef({ x: 0, y: 0 });
   const hasMoved = useRef(false);
-  const rafId = useRef(null);
+  const rafId = useRef<number | null>(null);
 
   useEffect(() => {
     return () => {
@@ -103,9 +113,10 @@ function useFloatingPipDrag(isMini, containerRef) {
     return () => window.removeEventListener("resize", handleResize);
   }, [isMini, containerRef]);
 
-  const handlePointerDown = (e) => {
+  const handlePointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
     if (!isMini) return;
-    if (e.target.closest("button") || e.target.closest("input")) return;
+    const target = e.target as Element | null;
+    if (target?.closest("button") || target?.closest("input")) return;
     isDragging.current = true;
     hasMoved.current = false;
     lastPointerPos.current = { x: e.clientX, y: e.clientY };
@@ -119,7 +130,7 @@ function useFloatingPipDrag(isMini, containerRef) {
     }
   };
 
-  const handlePointerMove = (e) => {
+  const handlePointerMove = (e: ReactPointerEvent<HTMLDivElement>) => {
     if (!isMini || !isDragging.current) return;
     const deltaX = e.clientX - lastPointerPos.current.x;
     const deltaY = e.clientY - lastPointerPos.current.y;
@@ -147,7 +158,7 @@ function useFloatingPipDrag(isMini, containerRef) {
     }
   };
 
-  const handlePointerUp = (e) => {
+  const handlePointerUp = (e: ReactPointerEvent<HTMLDivElement>) => {
     if (!isDragging.current) return;
     isDragging.current = false;
 
@@ -181,11 +192,25 @@ function useFloatingPipDrag(isMini, containerRef) {
   };
 }
 
-function useVideoStreamAttachment(videoRef, stream, { isLocal, isMuted, volume, duckMultiplier }) {
+function useVideoStreamAttachment(
+  videoRef: RefObject<HTMLVideoElement | null>,
+  stream: MediaStream | null | undefined,
+  {
+    isLocal,
+    isMuted,
+    volume,
+    duckMultiplier,
+  }: {
+    isLocal?: boolean;
+    isMuted?: boolean;
+    volume: number;
+    duckMultiplier: number;
+  }
+) {
   const volumeRef = useRef(volume);
   volumeRef.current = volume;
-  const isMutedRef = useRef(isMuted);
-  isMutedRef.current = isMuted;
+  const isMutedRef = useRef(Boolean(isMuted));
+  isMutedRef.current = Boolean(isMuted);
   const duckMultiplierRef = useRef(duckMultiplier);
   duckMultiplierRef.current = duckMultiplier;
 
@@ -209,9 +234,11 @@ function useVideoStreamAttachment(videoRef, stream, { isLocal, isMuted, volume, 
 
       const playPromise = videoEl.play();
       if (playPromise !== undefined) {
-        playPromise.catch((err) => {
-          if (!cancelled && err.name !== "AbortError") {
-            console.log("[Stream Display] Error en playback:", err.message);
+        playPromise.catch((err: unknown) => {
+          const name = err instanceof Error ? err.name : "";
+          const msg = err instanceof Error ? err.message : "";
+          if (!cancelled && name !== "AbortError") {
+            console.log("[Stream Display] Error en playback:", msg);
           }
         });
       }
@@ -249,14 +276,16 @@ function useVideoStreamAttachment(videoRef, stream, { isLocal, isMuted, volume, 
   useEffect(() => {
     const videoEl = videoRef.current;
     if (!videoEl) return;
-    const hasAudioTrack = videoEl.srcObject?.getAudioTracks().length > 0;
-    videoEl.muted = isLocal || !hasAudioTrack ? true : isMuted;
+    const srcObj = videoEl.srcObject as MediaStream | null;
+    const hasAudioTrack = (srcObj?.getAudioTracks().length ?? 0) > 0;
+    videoEl.muted = Boolean(isLocal || !hasAudioTrack ? true : isMuted);
   }, [isMuted, isLocal, stream, videoRef]);
 
   useEffect(() => {
     const videoEl = videoRef.current;
     if (!videoEl) return;
-    const hasAudioTrack = videoEl.srcObject?.getAudioTracks().length > 0;
+    const srcObj = videoEl.srcObject as MediaStream | null;
+    const hasAudioTrack = (srcObj?.getAudioTracks().length ?? 0) > 0;
     if (isLocal || isMuted || !hasAudioTrack) {
       videoEl.volume = 0;
       return;
@@ -265,7 +294,7 @@ function useVideoStreamAttachment(videoRef, stream, { isLocal, isMuted, volume, 
     const baseVol = volume / 100;
     const targetVol = Math.max(0, Math.min(1, baseVol * duckMultiplier));
 
-    let frameId;
+    let frameId = 0;
     const step = () => {
       if (!videoRef.current) return;
       const curr = videoRef.current.volume;
@@ -280,6 +309,25 @@ function useVideoStreamAttachment(videoRef, stream, { isLocal, isMuted, volume, 
     frameId = requestAnimationFrame(step);
     return () => cancelAnimationFrame(frameId);
   }, [volume, isMuted, isLocal, duckMultiplier, stream, videoRef]);
+}
+
+export interface StreamDisplayProps {
+  localStream?: MediaStream | null;
+  streamAuthorName?: string;
+  onStopStream?: () => void;
+  isMini?: boolean;
+  onToggleSize?: (() => void) | null;
+  isLocal?: boolean;
+  isFullscreen?: boolean;
+  onToggleFullscreen?: (() => void) | null;
+  localStreamMode?: string;
+  isLocalWebcamActive?: boolean;
+  isWebcamBusy?: boolean;
+  webcamPosition?: string;
+  webcamMirror?: boolean;
+  onToggleLocalWebcam?: (() => void) | null;
+  onChangeWebcamPosition?: ((pos: string) => void) | null;
+  onToggleWebcamMirror?: (() => void) | null;
 }
 
 export default function StreamDisplay({
@@ -299,10 +347,10 @@ export default function StreamDisplay({
   onToggleLocalWebcam = null,
   onChangeWebcamPosition = null,
   onToggleWebcamMirror = null,
-}) {
+}: StreamDisplayProps) {
   const { t } = useTranslation();
-  const videoRef = useRef(null);
-  const containerRef = useRef(null);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const containerRef = useRef<HTMLDivElement | null>(null);
   const [volume, setVolume] = useState(100);
   const [isMuted, setIsMuted] = useState(() => isLocal);
   const [IsPipClosed, setIsPipClosed] = useState(false);
@@ -349,7 +397,7 @@ export default function StreamDisplay({
     }
   };
 
-  const containerStyle = isMini
+  const containerStyle: React.CSSProperties = isMini
     ? {
         top: 0,
         left: 0,
@@ -382,7 +430,7 @@ export default function StreamDisplay({
         autoPlay
         playsInline
         muted={isMuted}
-        tabIndex="-1"
+        tabIndex={-1}
         disablePictureInPicture
         className={`w-full h-full object-contain ${isMini ? "z-10" : "z-0"}`}
       />
@@ -634,12 +682,20 @@ export default function StreamDisplay({
   );
 }
 
-function getMultiStreamGridClass(count, isMini) {
+function getMultiStreamGridClass(count: number, isMini: boolean) {
   if (count <= 1) return "grid-cols-1 grid-rows-1";
   if (count === 2) return isMini ? "grid-cols-2 grid-rows-1" : "grid-cols-1 sm:grid-cols-2 grid-rows-1";
   if (count <= 4) return "grid-cols-2 grid-rows-2";
   if (count <= 6) return "grid-cols-2 lg:grid-cols-3 grid-rows-2";
   return "grid-cols-3 auto-rows-fr";
+}
+
+export interface MultiStreamEntry {
+  id: string;
+  stream?: MediaStream | null;
+  authorName?: string;
+  isLocal?: boolean;
+  [key: string]: unknown;
 }
 
 function MultiStreamTile({
@@ -650,9 +706,17 @@ function MultiStreamTile({
   duckMultiplier,
   onSelect,
   isMini,
+}: {
+  entry: MultiStreamEntry;
+  isSelectedAudio: boolean;
+  isAudioMuted: boolean;
+  volume: number;
+  duckMultiplier: number;
+  onSelect: (id: string) => void;
+  isMini: boolean;
 }) {
   const { t } = useTranslation();
-  const tileVideoRef = useRef(null);
+  const tileVideoRef = useRef<HTMLVideoElement | null>(null);
   const tileMuted = Boolean(entry.isLocal || !isSelectedAudio || isAudioMuted);
 
   useVideoStreamAttachment(tileVideoRef, entry.stream, {
@@ -694,7 +758,7 @@ function MultiStreamTile({
           autoPlay
           playsInline
           muted={tileMuted}
-          tabIndex="-1"
+          tabIndex={-1}
           disablePictureInPicture
           className="w-full h-full object-contain"
         />
@@ -739,6 +803,17 @@ function MultiStreamTile({
   );
 }
 
+export interface MultiStreamDisplayProps {
+  streams?: MultiStreamEntry[];
+  activeAudioId?: string | null;
+  onSelectAudio?: (id: string) => void;
+  onStopWatching?: () => void;
+  isMini?: boolean;
+  onToggleSize?: (() => void) | null;
+  isFullscreen?: boolean;
+  onToggleFullscreen?: (() => void) | null;
+}
+
 export function MultiStreamDisplay({
   streams = [],
   activeAudioId = null,
@@ -748,9 +823,9 @@ export function MultiStreamDisplay({
   onToggleSize = null,
   isFullscreen = false,
   onToggleFullscreen = null,
-}) {
+}: MultiStreamDisplayProps) {
   const { t } = useTranslation();
-  const containerRef = useRef(null);
+  const containerRef = useRef<HTMLDivElement | null>(null);
   const [volume, setVolume] = useState(100);
   const [isMuted, setIsMuted] = useState(false);
 
@@ -767,7 +842,7 @@ export function MultiStreamDisplay({
   const activeEntry = streams.find((s) => s.id === activeAudioId) || null;
   const activeIsLocal = Boolean(activeEntry?.isLocal);
 
-  const containerStyle = isMini
+  const containerStyle: React.CSSProperties = isMini
     ? {
         top: 0,
         left: 0,

@@ -1,20 +1,71 @@
-import { useMemo, useState } from "react";
+import { useMemo, useState, type MouseEvent } from "react";
 import UserListItem from "../ui/UserListItem";
 import Tooltip from "../ui/Tooltip";
-import ContextMenu from "../ui/ContextMenu";
+import ContextMenu, { type ContextMenuActionItem } from "../ui/ContextMenu";
 import { useTranslation } from "react-i18next";
 import MaterialIcon from "../icons/MaterialIcon";
-import { groupMembersByActivity } from "../../lib/memberActivityGrouping";
+import {
+  groupMembersByActivity,
+  type ActivityGroup,
+  type ActivityMemberLike,
+} from "../../lib/memberActivityGrouping";
 import { useGamingSessionStore } from "../../stores/useGamingSessionStore";
 import { copyTextToClipboard } from "../../lib/clipboard";
 import { soundEngine } from "../../lib/soundEngine";
 
-const ACTIVITY_TYPE_ICON = {
+const ACTIVITY_TYPE_ICON: Record<string, string> = {
   game: "sports_esports",
   movie: "movie",
   music: "music_note",
   app: "apps",
 };
+
+interface SidebarRole {
+  id: string | number;
+  name?: string;
+  color?: string;
+  [key: string]: unknown;
+}
+
+interface SidebarServer {
+  groupByRoles?: boolean;
+  roles?: SidebarRole[];
+  [key: string]: unknown;
+}
+
+interface SidebarProfile {
+  id?: string;
+  [key: string]: unknown;
+}
+
+interface SidebarMember extends ActivityMemberLike {
+  nickname?: string;
+  avatar?: string | null;
+  banner?: string | null;
+  status?: string;
+  isSelf?: boolean;
+  isSpeaking?: boolean;
+  customStatus?: string | null;
+  channelName?: string | null;
+  role?: { id?: string | number; color?: string; [key: string]: unknown } | null;
+  flame?: Record<string, unknown> | null;
+  online?: boolean;
+}
+
+interface MembersSidebarProps {
+  members?: SidebarMember[];
+  voiceMembers?: SidebarMember[];
+  onMemberContextMenu?: (e: MouseEvent<HTMLElement>, member: SidebarMember) => void;
+  onUserClick?: (e: MouseEvent<HTMLElement>, member: SidebarMember) => void;
+  profile?: SidebarProfile | null;
+  roomCode?: string;
+  serverId?: string;
+  getChannelUnreadCount?: (roomCode: string | undefined, channelId: string) => number;
+  onMessageUser?: (member: SidebarMember) => void;
+  disableFlameSystem?: boolean;
+  ownerId?: string | null;
+  server?: SidebarServer | null;
+}
 
 export default function MembersSidebar({
   members,
@@ -29,9 +80,13 @@ export default function MembersSidebar({
   disableFlameSystem = false,
   ownerId = null,
   server = null,
-}) {
+}: MembersSidebarProps) {
   const { t } = useTranslation();
-  const [groupMenu, setGroupMenu] = useState(null);
+  const [groupMenu, setGroupMenu] = useState<{
+    x: number;
+    y: number;
+    group: ActivityGroup;
+  } | null>(null);
   const lanStatus = useGamingSessionStore((s) => s.lanStatus);
   const remotePlayStatus = useGamingSessionStore((s) => s.remotePlayStatus);
   const lanBusy = useGamingSessionStore((s) => s.lanBusy);
@@ -51,22 +106,23 @@ export default function MembersSidebar({
       return null;
     }
 
-    const roleMap = new Map();
+    const roleMap = new Map<string, { role: SidebarRole; members: SidebarMember[] }>();
     server.roles.forEach((role) => {
       roleMap.set(String(role.id), { role, members: [] });
     });
 
-    const remaining = [];
+    const remaining: SidebarMember[] = [];
     justOnline.forEach((u) => {
-      const roleId = u.role ? String(u.role.id) : null;
+      const m = u as SidebarMember;
+      const roleId = m.role ? String(m.role.id) : null;
       if (roleId && roleMap.has(roleId)) {
-        roleMap.get(roleId).members.push(u);
+        roleMap.get(roleId)?.members.push(m);
       } else {
-        remaining.push(u);
+        remaining.push(m);
       }
     });
 
-    const groups = [];
+    const groups: Array<{ role: SidebarRole; members: SidebarMember[] }> = [];
     server.roles.forEach((role) => {
       const entry = roleMap.get(String(role.id));
       if (entry && entry.members.length > 0) {
@@ -80,7 +136,11 @@ export default function MembersSidebar({
     };
   }, [justOnline, server?.groupByRoles, server?.roles]);
 
-  const renderUserList = (list, keyPrefix, { prioritizeActivity = false } = {}) => {
+  const renderUserList = (
+    list: SidebarMember[],
+    keyPrefix: string,
+    { prioritizeActivity = false }: { prioritizeActivity?: boolean } = {}
+  ) => {
     return list.map((m) => (
       <UserListItem
         key={`${keyPrefix}-${m.id || m.userId || m.peerId}`}
@@ -107,21 +167,21 @@ export default function MembersSidebar({
     ));
   };
 
-  const handleContextMenu = (e, member) => {
+  const handleContextMenu = (e: MouseEvent<HTMLElement>, member: SidebarMember) => {
     e.preventDefault();
     if (onMemberContextMenu) {
       onMemberContextMenu(e, member);
     }
   };
 
-  const handleClick = (e, member) => {
+  const handleClick = (e: MouseEvent<HTMLElement>, member: SidebarMember) => {
     e.preventDefault();
     if (onUserClick) {
       onUserClick(e, member);
     }
   };
 
-  const renderMessageButton = (member) => {
+  const renderMessageButton = (member: SidebarMember) => {
     const memberId = member.id || member.userId;
     if (member.isSelf || memberId === profile?.id) return null;
     const dmChannelId = "dm_" + [profile?.id, memberId].sort().join("_");
@@ -177,7 +237,9 @@ export default function MembersSidebar({
               {t("sidebar.voiceChannel")} — {inVoice.length}
             </h3>
             <ul className="space-y-1">
-              {inVoice.map((m) => (
+              {inVoice.map((rawM) => {
+                const m = rawM as SidebarMember;
+                return (
                 <UserListItem
                   key={`voice-${m.peerId}`}
                   nickname={m.nickname}
@@ -201,7 +263,8 @@ export default function MembersSidebar({
                   isOwner={(m.id || m.userId || m.peerId) === ownerId}
                   serverId={serverId || roomCode}
                 />
-              ))}
+                );
+              })}
             </ul>
           </section>
         )}
@@ -211,7 +274,7 @@ export default function MembersSidebar({
             lanStatus.active && lanStatus.voiceChannelId === group.channelId;
           const isRemotePlayActiveForGroup =
             remotePlayStatus.active && remotePlayStatus.voiceChannelId === group.channelId;
-          const handleGroupContextMenu = (e) => {
+          const handleGroupContextMenu = (e: MouseEvent<HTMLDivElement>) => {
             e.preventDefault();
             e.stopPropagation();
             setGroupMenu({ x: e.clientX, y: e.clientY, group });
@@ -343,7 +406,7 @@ export default function MembersSidebar({
                 </div>
               </div>
               <ul className="space-y-1">
-                {renderUserList(group.members, `activity-${group.key}`, {
+                {renderUserList(group.members as SidebarMember[], `activity-${group.key}`, {
                   prioritizeActivity: true,
                 })}
               </ul>
@@ -393,7 +456,9 @@ export default function MembersSidebar({
               {t("sidebar.offline")} — {offline.length}
             </h3>
             <ul className="space-y-1">
-              {offline.map((m) => (
+              {offline.map((rawM) => {
+                const m = rawM as SidebarMember;
+                return (
                 <UserListItem
                   key={`offline-${m.id || m.userId || m.peerId}`}
                   nickname={m.nickname}
@@ -413,7 +478,8 @@ export default function MembersSidebar({
                   isOwner={(m.id || m.userId || m.peerId) === ownerId}
                   serverId={serverId || roomCode}
                 />
-              ))}
+                );
+              })}
             </ul>
           </section>
         )}
@@ -422,7 +488,7 @@ export default function MembersSidebar({
         const g = groupMenu.group;
         const isLanForGroup = lanStatus.active && lanStatus.voiceChannelId === g.channelId;
         const isRpForGroup = remotePlayStatus.active && remotePlayStatus.voiceChannelId === g.channelId;
-        const items = [];
+        const items: ContextMenuActionItem[] = [];
         if (!isLanForGroup) {
           items.push({
             label: lanBusy
@@ -455,7 +521,7 @@ export default function MembersSidebar({
           items.push({
             label: t("lan.disconnect", "Desconectar LAN"),
             icon: <MaterialIcon name="link_off" size={16} />,
-            danger: true,
+            variant: "danger",
             onClick: () => leaveLanSession("manual"),
           });
         }
@@ -490,7 +556,7 @@ export default function MembersSidebar({
           items.push({
             label: t("remotePlay.endSession", "Finalizar Remote Play"),
             icon: <MaterialIcon name="call_end" size={16} />,
-            danger: true,
+            variant: "danger",
             onClick: () => leaveRemotePlaySession("manual"),
           });
         }

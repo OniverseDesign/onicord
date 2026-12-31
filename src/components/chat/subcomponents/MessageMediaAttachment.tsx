@@ -1,10 +1,55 @@
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect, useRef, type MouseEvent } from "react";
 import { useTranslation } from "react-i18next";
 import MaterialIcon from "../../icons/MaterialIcon";
 import ConfirmDialogModal from "../../modals/ConfirmDialogModal";
 import { getMediaUrl, formatBytes } from "../../../lib/media";
 export { formatBytes };
 import { refreshCustomEmojis } from "../../../lib/emojiData";
+
+export interface AttachmentFileData {
+  id: string;
+  name?: string;
+  size?: number;
+  isNsfw?: boolean;
+  isSpoiler?: boolean;
+  thumbnail?: string;
+  [key: string]: unknown;
+}
+
+export interface AttachmentMessage {
+  roomCode?: string;
+  [key: string]: unknown;
+}
+
+export interface AttachmentProgressEntry {
+  done?: boolean;
+  error?: string;
+  progress?: number;
+  localPath?: string;
+  [key: string]: unknown;
+}
+
+export interface AttachmentPreviewPayload {
+  localPath: string;
+  fileName?: string;
+  fileSize?: number;
+  isImage: boolean;
+  isVideo: boolean;
+  initialTime: number;
+}
+
+export interface MessageMediaAttachmentProps {
+  fileData?: AttachmentFileData | null;
+  msg: AttachmentMessage;
+  isMyMessage?: boolean;
+  profile?: { general?: { blurNsfwContent?: boolean }; [key: string]: unknown } | null;
+  server?: { allowExecutableFiles?: boolean; [key: string]: unknown } | null;
+  fileProgress?: Record<string, AttachmentProgressEntry>;
+  onDownloadFile?: (fileId: string, name?: string, size?: number) => void;
+  onCancelDownload?: (fileId: string) => void;
+  onOpenPreview?: (payload: AttachmentPreviewPayload) => void;
+  onShowAlert?: (title: string, message: string) => void;
+}
 
 export function getFileTypeIcon(fileName = "") {
   const ext = fileName.includes(".") ? fileName.slice(fileName.lastIndexOf(".")).toLowerCase() : "";
@@ -50,18 +95,22 @@ export default function MessageMediaAttachment({
   onCancelDownload = () => {},
   onOpenPreview = () => {},
   onShowAlert = () => {},
-}) {
+}: MessageMediaAttachmentProps) {
   const { t } = useTranslation();
-  const [overrideRemotePath, setOverrideRemotePath] = useState(null);
+  const [overrideRemotePath, setOverrideRemotePath] = useState<string | null>(null);
   const [isNsfwRevealed, setIsNsfwRevealed] = useState(false);
   const [isSpoilerRevealed, setIsSpoilerRevealed] = useState(false);
   const [isSpoilerHovered, setIsSpoilerHovered] = useState(false);
-  const [execWarningModal, setExecWarningModal] = useState({
+  const [execWarningModal, setExecWarningModal] = useState<{
+    isOpen: boolean;
+    mode: "blocked" | "confirm";
+    onConfirm: (() => void) | null;
+  }>({
     isOpen: false,
     mode: "blocked",
     onConfirm: null,
   });
-  const inlineVideoRef = useRef(null);
+  const inlineVideoRef = useRef<HTMLVideoElement | null>(null);
 
   const isNsfw = Boolean(fileData?.isNsfw);
   const isSpoiler = Boolean(fileData?.isSpoiler);
@@ -75,7 +124,7 @@ export default function MessageMediaAttachment({
   const isImage = ["jpg", "jpeg", "png", "gif", "webp", "svg"].includes(fileExtension);
   const isVideo = ["mp4", "webm", "mkv", "mov"].includes(fileExtension);
 
-  const status = fileProgress ? fileProgress[fileData?.id] : undefined;
+  const status = fileProgress && fileData?.id ? fileProgress[fileData.id] : undefined;
   const isDownloading = status && !status.done && status.error === undefined;
   const isCompleted = isMyMessage || status?.done === true;
 
@@ -123,7 +172,7 @@ export default function MessageMediaAttachment({
 
   const executeFileAction = async () => {
     if (isCompleted) {
-      let pathStr = activePath;
+      let pathStr: string | null | undefined = activePath;
       if (!pathStr && isMyMessage && fileData?.id && msg.roomCode && window.electronAPI?.fetchUploadedLocalPath) {
         pathStr = await window.electronAPI.fetchUploadedLocalPath(msg.roomCode, fileData.id);
       }
@@ -140,7 +189,7 @@ export default function MessageMediaAttachment({
         }
 
         onOpenPreview({
-          localPath: pathStr,
+          localPath: pathStr ?? undefined,
           fileName: fileData?.name,
           fileSize: fileData?.size,
           isImage,
@@ -150,10 +199,10 @@ export default function MessageMediaAttachment({
         return;
       }
     }
-    onDownloadFile(fileData.id, fileData.name, fileData.size);
+    onDownloadFile(fileData!.id, fileData?.name, fileData?.size);
   };
 
-  const handleFileActionClick = async (e) => {
+  const handleFileActionClick = async (e?: MouseEvent<HTMLElement>) => {
     if (e) {
       e.preventDefault();
       e.stopPropagation();
@@ -189,7 +238,7 @@ export default function MessageMediaAttachment({
     await executeFileAction();
   };
 
-  const handleInstallPackClick = async (e) => {
+  const handleInstallPackClick = async (e?: MouseEvent<HTMLButtonElement>) => {
     if (e) {
       e.preventDefault();
       e.stopPropagation();
@@ -197,44 +246,51 @@ export default function MessageMediaAttachment({
     if (!activePath) return;
 
     try {
-      const response = window.electronAPI?.importMediaPackAuto
+      const response = (window.electronAPI?.importMediaPackAuto
         ? await window.electronAPI.importMediaPackAuto(activePath)
-        : await window.electronAPI.importStickerPackRaw(activePath);
+        : await window.electronAPI?.importStickerPackRaw?.(activePath)) as {
+        success?: boolean;
+        type?: string;
+        name?: string;
+        ids?: string[];
+        count?: number;
+      } | null;
 
       if (response && response.success) {
+        const packName = response.name || "";
         if (response.type === "emojis") {
           const EMOJI_PACKS_KEY = "onicord_emoji_packs";
           const savedEmojiPacks = JSON.parse(
             localStorage.getItem(EMOJI_PACKS_KEY) || "{}",
-          );
-          savedEmojiPacks[response.name] = response.ids || [];
+          ) as Record<string, string[]>;
+          savedEmojiPacks[packName] = response.ids || [];
           localStorage.setItem(EMOJI_PACKS_KEY, JSON.stringify(savedEmojiPacks));
           refreshCustomEmojis();
 
           onShowAlert(
             t("chat.emojisPack.installSuccessTitle", "Instalación Exitosa"),
-            t(
-              "chat.emojisPack.installSuccessDesc",
-              { name: response.name, count: response.count },
-              `¡Pack "${response.name}" instalado con éxito!\nSe indexaron ${response.count} emojis en tu biblioteca.`,
-            ),
+            t("chat.emojisPack.installSuccessDesc", {
+              name: packName,
+              count: response.count,
+              defaultValue: `¡Pack "${packName}" instalado con éxito!\nSe indexaron ${response.count} emojis en tu biblioteca.`,
+            }),
           );
         } else {
           const PACKS_KEY = "onicord_sticker_packs_v1";
           const savedPacks = JSON.parse(
             localStorage.getItem(PACKS_KEY) || "{}",
-          );
+          ) as Record<string, string[]>;
 
-          savedPacks[response.name] = response.ids || [];
+          savedPacks[packName] = response.ids || [];
           localStorage.setItem(PACKS_KEY, JSON.stringify(savedPacks));
 
           onShowAlert(
             t("chat.stickers.installSuccessTitle", "Installation Successful"),
-            t(
-              "chat.stickers.installSuccessDesc",
-              { name: response.name, count: response.count },
-              `¡Pack "${response.name}" instalado con éxito!\nSe indexaron ${response.count} stickers en tu biblioteca.`,
-            ),
+            t("chat.stickers.installSuccessDesc", {
+              name: packName,
+              count: response.count,
+              defaultValue: `¡Pack "${packName}" instalado con éxito!\nSe indexaron ${response.count} stickers en tu biblioteca.`,
+            }),
           );
         }
       }

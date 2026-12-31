@@ -1,4 +1,13 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, {
+  useEffect,
+  useRef,
+  useState,
+  type MouseEvent as ReactMouseEvent,
+  type PointerEvent as ReactPointerEvent,
+  type MutableRefObject,
+  type RefObject,
+  type CSSProperties,
+} from "react";
 import { useTranslation } from "react-i18next";
 import { Lock } from "lucide-react";
 import { cn } from "../../lib/cn";
@@ -7,10 +16,65 @@ import SmartAnimatedImage from "../ui/SmartAnimatedImage";
 import { resolveWbTextSize } from "./whiteboardConstants";
 import { WhiteboardRichEditor, RichTextReadOnly } from "./whiteboardRichText";
 
+export interface WbPoint {
+  x: number;
+  y: number;
+  rx?: number;
+  ry?: number;
+}
+
+export interface WbElementStyle {
+  fill?: string;
+  stroke?: string;
+  strokeWidth?: number;
+  strokeStyle?: string;
+  shapeKind?: string;
+  borderRadius?: number;
+  color?: string;
+  fontWeight?: number;
+  fontStyle?: string;
+  textDecoration?: string;
+  textAlign?: string;
+  isHighlighter?: boolean;
+  textSize?: string;
+  fontSize?: number;
+  [key: string]: unknown;
+}
+
+export interface WbElement {
+  id: string;
+  type: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  rotation?: number;
+  zIndex?: number;
+  deleted?: boolean;
+  locked?: boolean;
+  text?: string;
+  authorName?: string;
+  style?: WbElementStyle;
+  points?: WbPoint[];
+  rows?: number;
+  cols?: number;
+  cells?: string[][];
+  roomCode?: string;
+  fileId?: string;
+  fileName?: string;
+  fileSize?: number;
+  thumbnail?: string | null;
+  stickerId?: string;
+  stickerName?: string;
+  ext?: string;
+  updatedAt?: number;
+  [key: string]: unknown;
+}
+
 /**
  * Builds an SVG path string for a closed polygon with exact circular corner fillets (Figma/Illustrator style)
  */
-function roundedPolygonPath(pts, radius) {
+function roundedPolygonPath(pts: WbPoint[], radius: number) {
   if (!pts || pts.length < 3) return "";
   if (!radius || radius <= 0.5) {
     return pts.map((p, i) => `${i === 0 ? "M" : "L"} ${p.x} ${p.y}`).join(" ") + " Z";
@@ -50,7 +114,7 @@ function roundedPolygonPath(pts, radius) {
 /**
  * Renders SVG geometry for a shape element
  */
-export function ShapeSvg({ el }) {
+export function ShapeSvg({ el }: { el: WbElement }) {
   const { w, h, style = {} } = el;
   const fill = style.fill || "#D8B4FE";
   const stroke = style.stroke || "#6B21A8";
@@ -171,8 +235,14 @@ export function ShapeSvg({ el }) {
 /**
  * Resolves and renders a P2P-shared image element on the whiteboard
  */
-function WhiteboardImage({ el, autoDownload = true }) {
-  const [src, setSrc] = useState(() => el.thumbnail || null);
+function WhiteboardImage({
+  el,
+  autoDownload = true,
+}: {
+  el: WbElement;
+  autoDownload?: boolean;
+}) {
+  const [src, setSrc] = useState<string | null>(() => el.thumbnail || null);
   const [isDownloading, setIsDownloading] = useState(false);
 
   useEffect(() => {
@@ -181,45 +251,54 @@ function WhiteboardImage({ el, autoDownload = true }) {
     const fileId = el.fileId;
     if (!fileId || !roomCode || !window.electronAPI) return;
 
-    const unsubProgress = window.electronAPI.onFileProgress?.((data) => {
-      if (!data || data.fileId !== fileId) return;
-      if (data.done) {
+    const unsubProgress = window.electronAPI?.onFileProgress?.((data: unknown) => {
+      const payload = data as {
+        fileId?: string;
+        done?: boolean;
+        localPath?: string;
+        error?: unknown;
+      } | null;
+      if (!payload || payload.fileId !== fileId) return;
+      if (payload.done) {
         setIsDownloading(false);
-        if (data.localPath) {
-          setSrc(getMediaUrl(data.localPath));
-        } else if (window.electronAPI.fetchMediaLocalPath) {
+        if (payload.localPath) {
+          setSrc(getMediaUrl(payload.localPath));
+        } else if (window.electronAPI?.fetchMediaLocalPath) {
           window.electronAPI.fetchMediaLocalPath(fileId, roomCode).then((diskPath) => {
             if (!cancelled && diskPath) setSrc(getMediaUrl(diskPath));
           });
         }
-      } else if (data.error) {
+      } else if (payload.error) {
         setIsDownloading(false);
       }
     });
 
     const resolveImage = async () => {
       try {
-        let localPath = null;
-        if (window.electronAPI.fetchUploadedLocalPath) {
-          localPath = await window.electronAPI.fetchUploadedLocalPath(roomCode, fileId);
+        const api = window.electronAPI;
+        if (!api) return;
+        let localPath: string | null | undefined = null;
+        if (api.fetchUploadedLocalPath) {
+          localPath = await api.fetchUploadedLocalPath(roomCode, fileId);
         }
-        if (!localPath && window.electronAPI.fetchMediaLocalPath) {
-          localPath = await window.electronAPI.fetchMediaLocalPath(fileId, roomCode);
+        if (!localPath && api.fetchMediaLocalPath) {
+          localPath = await api.fetchMediaLocalPath(fileId, roomCode);
         }
         if (localPath) {
           if (!cancelled) setSrc(getMediaUrl(localPath));
           return;
         }
-        if (autoDownload && window.electronAPI.downloadFile) {
+        if (autoDownload && api.downloadFile) {
           if (!cancelled) setIsDownloading(true);
-          await window.electronAPI.downloadFile(
+          await api.downloadFile(
             roomCode,
             fileId,
             el.fileName || "image.png",
-            el.fileSize || 0
+            el.fileSize || 0,
+            undefined
           );
-          if (window.electronAPI.fetchMediaLocalPath) {
-            const postPath = await window.electronAPI.fetchMediaLocalPath(fileId, roomCode);
+          if (api.fetchMediaLocalPath) {
+            const postPath = await api.fetchMediaLocalPath(fileId, roomCode);
             if (!cancelled && postPath) {
               setSrc(getMediaUrl(postPath));
               setIsDownloading(false);
@@ -261,8 +340,8 @@ function WhiteboardImage({ el, autoDownload = true }) {
 /**
  * Resolves and renders a P2P-synced sticker element on the whiteboard
  */
-function WhiteboardSticker({ el }) {
-  const [stickerSrc, setStickerSrc] = useState(null);
+function WhiteboardSticker({ el }: { el: WbElement }) {
+  const [stickerSrc, setStickerSrc] = useState<string | null>(null);
 
   useEffect(() => {
     if (!el.stickerId) return;
@@ -270,10 +349,10 @@ function WhiteboardSticker({ el }) {
 
     const loadSticker = () => {
       window.electronAPI
-        ?.getStickerPath?.(el.stickerId)
+        ?.getStickerPath?.(el.stickerId!)
         .then((cachedPath) => {
           if (!isMounted) return;
-          if (cachedPath) {
+          if (typeof cachedPath === "string" && cachedPath) {
             setStickerSrc(getMediaUrl(cachedPath));
           } else {
             setStickerSrc(null);
@@ -287,9 +366,10 @@ function WhiteboardSticker({ el }) {
 
     loadSticker();
 
-    const unsub = window.electronAPI?.onSyncComplete?.((data) => {
-      if (data?.type === "sticker_imported" || data?.type === "sticker_pack_imported") {
-        if (!data?.stickerId || data.stickerId === el.stickerId) {
+    const unsub = window.electronAPI?.onSyncComplete?.((data: unknown) => {
+      const payload = data as { type?: string; stickerId?: string } | null;
+      if (payload?.type === "sticker_imported" || payload?.type === "sticker_pack_imported") {
+        if (!payload?.stickerId || payload.stickerId === el.stickerId) {
           loadSticker();
         }
       }
@@ -322,6 +402,30 @@ function WhiteboardSticker({ el }) {
 /**
  * Renders an individual interactive whiteboard object (sticky, shape, text, section, stamp, image, table, sticker)
  */
+export interface WhiteboardElementProps {
+  el: WbElement;
+  isSelected?: boolean;
+  isEditing?: boolean;
+  editingBy?: { nickname?: string; [key: string]: unknown } | null;
+  canEdit?: boolean;
+  autoDownload?: boolean;
+  activeEditorRef?:
+    | MutableRefObject<HTMLDivElement | null>
+    | RefObject<HTMLDivElement>
+    | null;
+  onPointerDown: (e: ReactPointerEvent<Element>, el: WbElement) => void;
+  onDoubleClick: (e: ReactMouseEvent<HTMLDivElement>, el: WbElement) => void;
+  onTextChange: (id: string, text: string) => void;
+  onRichTextChange?: (id: string, plain: string, rich: unknown) => void;
+  onEditorSelectionChange?: (...args: unknown[]) => void;
+  onTableCellChange?: (id: string, row: number, col: number, value: string) => void;
+  onFinishEdit: () => void;
+  onResizeStart: (e: ReactPointerEvent<HTMLDivElement>, el: WbElement, dir: string) => void;
+  onRadiusStart?: (e: ReactPointerEvent<HTMLDivElement>, el: WbElement) => void;
+  onRotateStart?: (e: ReactPointerEvent<HTMLDivElement>, el: WbElement) => void;
+  onConnectStart?: (e: ReactPointerEvent<HTMLDivElement>, el: WbElement, side: string) => void;
+}
+
 export default function WhiteboardElement({
   el,
   isSelected,
@@ -341,9 +445,9 @@ export default function WhiteboardElement({
   onRadiusStart,
   onRotateStart,
   onConnectStart,
-}) {
+}: WhiteboardElementProps) {
   const { t } = useTranslation();
-  const textareaRef = useRef(null);
+  const textareaRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     if (isEditing && el.type === "section" && textareaRef.current) {
@@ -373,14 +477,14 @@ export default function WhiteboardElement({
     el.style,
     el.type === "text" ? "lg" : "sm"
   );
-  const blockTextStyle = {
+  const blockTextStyle: CSSProperties = {
     color: textColor,
     fontSize: sizeToken.cssVar,
     lineHeight: sizeToken.lhVar,
     fontWeight: el.style?.fontWeight ?? (el.type === "sticky" ? 400 : 600),
     fontStyle: el.style?.fontStyle || "normal",
     textDecoration: el.style?.textDecoration || "none",
-    textAlign: el.style?.textAlign || (el.type === "shape" ? "center" : "left"),
+    textAlign: (el.style?.textAlign || (el.type === "shape" ? "center" : "left")) as CSSProperties["textAlign"],
   };
 
   const handles = ["nw", "ne", "sw", "se"];
@@ -432,9 +536,11 @@ export default function WhiteboardElement({
           {isEditing ? (
             <WhiteboardRichEditor
               el={el}
-              editorRef={activeEditorRef || textareaRef}
-              onChange={(id, plain, rich) =>
-                onRichTextChange ? onRichTextChange(id, plain, rich) : onTextChange(id, plain)
+              editorRef={
+                (activeEditorRef || textareaRef) as MutableRefObject<HTMLDivElement | null>
+              }
+              onChange={(id: string | undefined, plain: string, rich: unknown) =>
+                id && (onRichTextChange ? onRichTextChange(id, plain, rich) : onTextChange(id, plain))
               }
               onFinishEdit={onFinishEdit}
               onSelectionChange={onEditorSelectionChange}
@@ -470,9 +576,11 @@ export default function WhiteboardElement({
               <div className="w-full max-h-full overflow-y-auto">
                 <WhiteboardRichEditor
                   el={el}
-                  editorRef={activeEditorRef || textareaRef}
-                  onChange={(id, plain, rich) =>
-                    onRichTextChange ? onRichTextChange(id, plain, rich) : onTextChange(id, plain)
+                  editorRef={
+                    (activeEditorRef || textareaRef) as MutableRefObject<HTMLDivElement | null>
+                  }
+                  onChange={(id: string | undefined, plain: string, rich: unknown) =>
+                    id && (onRichTextChange ? onRichTextChange(id, plain, rich) : onTextChange(id, plain))
                   }
                   onFinishEdit={onFinishEdit}
                   onSelectionChange={onEditorSelectionChange}
@@ -498,9 +606,11 @@ export default function WhiteboardElement({
           {isEditing ? (
             <WhiteboardRichEditor
               el={el}
-              editorRef={activeEditorRef || textareaRef}
-              onChange={(id, plain, rich) =>
-                onRichTextChange ? onRichTextChange(id, plain, rich) : onTextChange(id, plain)
+              editorRef={
+                (activeEditorRef || textareaRef) as MutableRefObject<HTMLDivElement | null>
+              }
+              onChange={(id: string | undefined, plain: string, rich: unknown) =>
+                id && (onRichTextChange ? onRichTextChange(id, plain, rich) : onTextChange(id, plain))
               }
               onFinishEdit={onFinishEdit}
               onSelectionChange={onEditorSelectionChange}

@@ -1,10 +1,10 @@
-import { useState, useRef } from "react";
+import { useState, useRef, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import MaterialIcon from "../icons/MaterialIcon";
 import AvatarPicker from "../ui/AvatarPicker";
 import { formatBytes } from "../../lib/media";
 
-const CATEGORY_KEYS = {
+const CATEGORY_KEYS: Record<string, string> = {
   profile: "profileSetup.catProfile",
   servers: "profileSetup.catServers",
   addons: "profileSetup.catAddons",
@@ -12,7 +12,7 @@ const CATEGORY_KEYS = {
   emojis: "profileSetup.catEmojis",
 };
 
-const CATEGORY_FALLBACKS = {
+const CATEGORY_FALLBACKS: Record<string, string> = {
   profile: "Perfil y Cuenta",
   servers: "Servidores + Mensajes",
   addons: "Complementos",
@@ -20,19 +20,66 @@ const CATEGORY_FALLBACKS = {
   emojis: "Emojis",
 };
 
-function applyRestoredPacks(restoreResult) {
-  const targets = [
+interface BackupRestoreResult {
+  restoredEmojiPacks?: Record<string, string[]>;
+  restoredStickerPacks?: Record<string, string[]>;
+  [key: string]: unknown;
+}
+
+interface InspectedBackup {
+  canceled?: boolean;
+  valid?: boolean;
+  filePath?: string;
+  fileName?: string;
+  fileSize?: number;
+  createdAt?: string;
+  categories?: string[];
+  profile?: {
+    nickname?: string;
+    avatar?: string | null;
+    [key: string]: unknown;
+  };
+  [key: string]: unknown;
+}
+
+interface BackupProgressState {
+  step?: string;
+  percent?: number;
+  [key: string]: unknown;
+}
+
+export interface ProfileSetupProfile {
+  id?: string;
+  nickname?: string;
+  avatar?: string | null;
+  customStatus?: string;
+  audio?: Record<string, unknown>;
+  [key: string]: unknown;
+}
+
+export interface ProfileSetupProps {
+  initialProfile?: ProfileSetupProfile | null;
+  onComplete: (profile: ProfileSetupProfile) => void;
+  onRestoreComplete?: () => void;
+}
+
+function applyRestoredPacks(restoreResult: BackupRestoreResult | null | undefined) {
+  const targets: Array<[string, Record<string, string[]> | undefined]> = [
     ["onicord_emoji_packs", restoreResult?.restoredEmojiPacks],
     ["onicord_stickers_packs", restoreResult?.restoredStickerPacks],
   ];
   for (const [storageKey, incoming] of targets) {
     if (!incoming || Object.keys(incoming).length === 0) continue;
     try {
-      const existing = JSON.parse(localStorage.getItem(storageKey) || "{}");
-      const merged = { ...existing };
+      const existing = JSON.parse(
+        localStorage.getItem(storageKey) || "{}"
+      ) as Record<string, unknown>;
+      const merged: Record<string, unknown> = { ...existing };
       for (const [packName, ids] of Object.entries(incoming)) {
         if (!Array.isArray(ids) || ids.length === 0) continue;
-        const prevIds = Array.isArray(merged[packName]) ? merged[packName] : [];
+        const prevIds = Array.isArray(merged[packName])
+          ? (merged[packName] as string[])
+          : [];
         merged[packName] = Array.from(new Set([...prevIds, ...ids]));
       }
       localStorage.setItem(storageKey, JSON.stringify(merged));
@@ -40,7 +87,7 @@ function applyRestoredPacks(restoreResult) {
   }
 }
 
-function formatDate(isoString, lang = "es") {
+function formatDate(isoString: string | undefined, lang = "es") {
   if (!isoString) return "";
   try {
     return new Intl.DateTimeFormat(lang, {
@@ -56,13 +103,19 @@ function formatDate(isoString, lang = "es") {
 }
 
 // ─── ONIPKG RESTORE PANEL ─────────────────────────────────────────────────────
-function OnipkgRestorePanel({ onBack, onRestoreComplete }) {
+function OnipkgRestorePanel({
+  onBack,
+  onRestoreComplete,
+}: {
+  onBack: () => void;
+  onRestoreComplete?: () => void;
+}) {
   const { t, i18n } = useTranslation();
-  const [step, setStep] = useState("idle"); // idle | inspected | restoring | done
-  const [inspectedBackup, setInspectedBackup] = useState(null);
-  const [selectedCats, setSelectedCats] = useState([]);
-  const [error, setError] = useState(null);
-  const [progress, setProgress] = useState(null);
+  const [step, setStep] = useState<"idle" | "inspected" | "restoring" | "done">("idle"); // idle | inspected | restoring | done
+  const [inspectedBackup, setInspectedBackup] = useState<InspectedBackup | null>(null);
+  const [selectedCats, setSelectedCats] = useState<string[]>([]);
+  const [error, setError] = useState<string | null>(null);
+  const [progress, setProgress] = useState<BackupProgressState | null>(null);
   const [avatarError, setAvatarError] = useState(false);
   const api = window.electronAPI;
 
@@ -78,44 +131,47 @@ function OnipkgRestorePanel({ onBack, onRestoreComplete }) {
     }
     setError(null);
     try {
-      const res = await api.backupOpenDialog();
+      const res = (await api.backupOpenDialog()) as InspectedBackup;
       if (!res.canceled && res.valid) {
         setInspectedBackup(res);
         setSelectedCats(res.categories || ["profile", "servers"]);
         setAvatarError(false);
         setStep("inspected");
       }
-    } catch (err) {
+    } catch (err: unknown) {
       setError(
-        err.message ||
+        (err instanceof Error ? err.message : "") ||
           t("profileSetup.readBackupError", "Error al leer el archivo de copia.")
       );
     }
   };
 
-  const handleToggleCat = (catId) => {
+  const handleToggleCat = (catId: string) => {
     setSelectedCats((prev) =>
       prev.includes(catId) ? prev.filter((c) => c !== catId) : [...prev, catId]
     );
   };
 
   const handleRestore = async () => {
-    if (!inspectedBackup || selectedCats.length === 0) return;
+    if (!inspectedBackup?.filePath || selectedCats.length === 0) return;
     setStep("restoring");
     setError(null);
 
-    let unsub = null;
+    let unsub: (() => void) | null = null;
     if (api?.onBackupProgress) {
-      unsub = api.onBackupProgress((data) => setProgress(data));
+      unsub = api.onBackupProgress((data) => setProgress(data as BackupProgressState));
     }
 
     try {
-      const res = await api.backupRestore(inspectedBackup.filePath, selectedCats);
+      const res = (await api!.backupRestore(
+        inspectedBackup.filePath,
+        selectedCats
+      )) as BackupRestoreResult;
       applyRestoredPacks(res);
       setStep("done");
-    } catch (err) {
+    } catch (err: unknown) {
       setError(
-        err.message ||
+        (err instanceof Error ? err.message : "") ||
           t(
             "profileSetup.restoreGenericError",
             "Error durante la restauración."
@@ -343,26 +399,30 @@ function OnipkgRestorePanel({ onBack, onRestoreComplete }) {
 }
 
 // ─── MAIN PROFILE SETUP COMPONENT ─────────────────────────────────────────────
-export default function ProfileSetup({ initialProfile, onComplete, onRestoreComplete }) {
+export default function ProfileSetup({
+  initialProfile,
+  onComplete,
+  onRestoreComplete,
+}: ProfileSetupProps) {
   const { t } = useTranslation();
   const [nickname, setNickname] = useState(initialProfile?.nickname ?? "");
   const [customStatus, setCustomStatus] = useState(initialProfile?.customStatus ?? "");
-  const [avatar, setAvatar] = useState(initialProfile?.avatar ?? null);
+  const [avatar, setAvatar] = useState<string | null>(initialProfile?.avatar ?? null);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState(null);
+  const [error, setError] = useState<string | null>(null);
   const [showRestore, setShowRestore] = useState(false);
-  const fileRef = useRef(null);
+  const fileRef = useRef<HTMLInputElement | null>(null);
 
   const profileReady = nickname.trim().length >= 2;
   const isElectron = Boolean(window.electronAPI);
 
-  const handleSubmit = async (e) => {
+  const handleSubmit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!profileReady) return;
     setBusy(true);
     setError(null);
     try {
-      const profile = {
+      const profile: ProfileSetupProfile = {
         id: initialProfile?.id,
         nickname: nickname.trim(),
         avatar,
@@ -370,12 +430,15 @@ export default function ProfileSetup({ initialProfile, onComplete, onRestoreComp
         audio: initialProfile?.audio,
       };
       const saved = window.electronAPI?.saveProfile
-        ? await window.electronAPI.saveProfile(profile)
+        ? ((await window.electronAPI.saveProfile(
+            profile as Parameters<typeof window.electronAPI.saveProfile>[0]
+          )) as ProfileSetupProfile)
         : { ...profile, id: profile.id || crypto.randomUUID() };
       onComplete(saved);
-    } catch (err) {
+    } catch (err: unknown) {
       setError(
-        err.message || t("profileSetup.saveError", "No se pudo guardar el perfil.")
+        (err instanceof Error ? err.message : "") ||
+          t("profileSetup.saveError", "No se pudo guardar el perfil.")
       );
     } finally {
       setBusy(false);
@@ -433,7 +496,7 @@ export default function ProfileSetup({ initialProfile, onComplete, onRestoreComp
                 <AvatarPicker
                   ref={fileRef}
                   src={avatar}
-                  onChange={setAvatar}
+                  onChange={(val) => setAvatar(typeof val === "string" ? val : null)}
                   onError={setError}
                   initial={nickname.trim() ? nickname.trim().charAt(0).toUpperCase() : ""}
                   fallbackIcon="person"

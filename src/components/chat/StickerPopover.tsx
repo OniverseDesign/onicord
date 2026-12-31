@@ -1,4 +1,10 @@
-import { useState, useEffect, useLayoutEffect, useRef } from "react";
+import {
+  useState,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  type MouseEvent as ReactMouseEvent,
+} from "react";
 import { useTranslation } from "react-i18next";
 import { createPortal } from "react-dom";
 import MaterialIcon from "../icons/MaterialIcon";
@@ -10,7 +16,33 @@ import { soundEngine } from "../../lib/soundEngine";
 const STORAGE_USO_KEY = "onicord_stickers_uso";
 const PACKS_KEY = "onicord_stickers_packs";
 
-const calculateStickerCoords = (targetRect) => {
+export interface StickerItem {
+  id: string;
+  ext?: string;
+  localPath?: string;
+  [key: string]: unknown;
+}
+
+interface StickerPackGroup {
+  title: string;
+  stickers: StickerItem[];
+  iconName?: string;
+}
+
+export interface StickerSharePayload {
+  id: string;
+  name: string;
+  packRawString: string;
+}
+
+export interface StickerPopoverProps {
+  targetRect: DOMRect | null;
+  onSelectSticker: (stk: StickerItem) => void;
+  onClose: () => void;
+  onSharePackDirect?: (payload: StickerSharePayload) => void;
+}
+
+const calculateStickerCoords = (targetRect: DOMRect | null) => {
   if (!targetRect) return { top: 0, left: 0 };
 
   const popoverWidth = 320;
@@ -37,12 +69,12 @@ export default function StickerPopover({
   onSelectSticker,
   onClose,
   onSharePackDirect,
-}) {
+}: StickerPopoverProps) {
   const { t } = useTranslation();
   const [loading, setLoading] = useState(true);
-  const [topStickers, setTopStickers] = useState([]);
-  const [groupedPacks, setGroupedPacks] = useState([]);
-  const [looseStickers, setLooseStickers] = useState([]);
+  const [topStickers, setTopStickers] = useState<StickerItem[]>([]);
+  const [groupedPacks, setGroupedPacks] = useState<StickerPackGroup[]>([]);
+  const [looseStickers, setLooseStickers] = useState<StickerItem[]>([]);
   const [searchTerm, setSearchTerm] = useState("");
   const [activeTab, setActiveTab] = useState("top");
   const [coords, setCoords] = useState(() => calculateStickerCoords(targetRect));
@@ -52,11 +84,11 @@ export default function StickerPopover({
     msg: "",
   });
 
-  const popoverRef = useRef(null);
-  const scrollContainerRef = useRef(null);
-  const sectionRefs = useRef({});
+  const popoverRef = useRef<HTMLDivElement | null>(null);
+  const scrollContainerRef = useRef<HTMLDivElement | null>(null);
+  const sectionRefs = useRef<Record<string, HTMLDivElement | null>>({});
   const isClickScrolling = useRef(false);
-  const scrollTimeoutRef = useRef(null);
+  const scrollTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const hasUserInteractedTab = useRef(false);
 
   // Play open sound on mount
@@ -77,13 +109,15 @@ export default function StickerPopover({
     }
 
     window.electronAPI.listLocalStickers().then((list) => {
-      const listaBase = list || [];
+      const listaBase = (list || []) as StickerItem[];
 
       try {
         const historialUso = JSON.parse(
           localStorage.getItem(STORAGE_USO_KEY) || "{}"
-        );
-        const savedPacks = JSON.parse(localStorage.getItem(PACKS_KEY) || "{}");
+        ) as Record<string, number>;
+        const savedPacks = JSON.parse(
+          localStorage.getItem(PACKS_KEY) || "{}"
+        ) as Record<string, string[]>;
 
         const clasificadosPorUso = [...listaBase]
           .sort((a, b) => (historialUso[b.id] || 0) - (historialUso[a.id] || 0))
@@ -92,16 +126,16 @@ export default function StickerPopover({
 
         setTopStickers(clasificadosPorUso);
 
-        const idsAsignados = new Set();
+        const idsAsignados = new Set<string>();
 
-        const estructuraPacks = Object.keys(savedPacks)
+        const estructuraPacks: StickerPackGroup[] = Object.keys(savedPacks)
           .map((titulo) => {
             const idsDeEstePack = savedPacks[titulo] || [];
             idsDeEstePack.forEach((id) => idsAsignados.add(id));
 
             const itemsStickers = idsDeEstePack
               .map((id) => listaBase.find((s) => s.id === id))
-              .filter(Boolean);
+              .filter((s): s is StickerItem => Boolean(s));
 
             return {
               title: titulo,
@@ -136,9 +170,10 @@ export default function StickerPopover({
   useEffect(() => {
     procesarColeccion();
 
-    const handleClickOutside = (e) => {
-      if (e.target.closest(".onicord-chat-toolbar-btn")) return;
-      if (popoverRef.current && !popoverRef.current.contains(e.target)) {
+    const handleClickOutside = (e: MouseEvent) => {
+      const target = e.target as Element | null;
+      if (target?.closest(".onicord-chat-toolbar-btn")) return;
+      if (popoverRef.current && target && !popoverRef.current.contains(target)) {
         onClose();
       }
     };
@@ -151,11 +186,11 @@ export default function StickerPopover({
     };
   }, [onClose]);
 
-  const handleStickerClick = (stk) => {
+  const handleStickerClick = (stk: StickerItem) => {
     try {
       const historialUso = JSON.parse(
         localStorage.getItem(STORAGE_USO_KEY) || "{}"
-      );
+      ) as Record<string, number>;
       historialUso[stk.id] = (historialUso[stk.id] || 0) + 1;
       localStorage.setItem(STORAGE_USO_KEY, JSON.stringify(historialUso));
     } catch (e) {}
@@ -164,7 +199,10 @@ export default function StickerPopover({
     onClose();
   };
 
-  const handleSharePackClick = async (e, pack) => {
+  const handleSharePackClick = async (
+    e: ReactMouseEvent<HTMLButtonElement>,
+    pack: StickerPackGroup
+  ) => {
     e.preventDefault();
     e.stopPropagation();
 
@@ -175,12 +213,12 @@ export default function StickerPopover({
     }));
 
     try {
-      const result = await window.electronAPI.exportStickerPack({
+      const result = (await window.electronAPI?.exportStickerPack?.({
         packName: pack.title,
         stickersList: stickersMetaList,
-      });
+      })) as { fileName?: string; packRawString?: string } | null | undefined;
 
-      if (result && onSharePackDirect) {
+      if (result && result.fileName && result.packRawString && onSharePackDirect) {
         onSharePackDirect({
           id: `opk-${crypto.randomUUID().slice(0, 8)}`,
           name: result.fileName,
@@ -205,7 +243,7 @@ export default function StickerPopover({
 
     const scrollTop = container.scrollTop;
 
-    const tabsToCheck = [];
+    const tabsToCheck: Array<{ id: string }> = [];
     if (topStickers.length > 0) tabsToCheck.push({ id: "top" });
     groupedPacks.forEach((_, idx) => tabsToCheck.push({ id: `pack-${idx}` }));
     if (looseStickers.length > 0) tabsToCheck.push({ id: "loose" });
@@ -238,7 +276,7 @@ export default function StickerPopover({
     }
   };
 
-  const handleTabClick = (tabId) => {
+  const handleTabClick = (tabId: string) => {
     soundEngine.playNav("select");
     hasUserInteractedTab.current = true;
     setActiveTab(tabId);
@@ -261,8 +299,8 @@ export default function StickerPopover({
     if (!searchTerm.trim()) return [];
     const query = searchTerm.toLowerCase().trim();
 
-    const allStickersMap = new Map();
-    const addSticker = (s) => {
+    const allStickersMap = new Map<string, StickerItem>();
+    const addSticker = (s: StickerItem) => {
       if (s && s.id && !allStickersMap.has(s.id)) {
         allStickersMap.set(s.id, s);
       }
@@ -281,7 +319,7 @@ export default function StickerPopover({
 
   const filteredResults = getFilteredSearchResults();
 
-  const renderStickerGrid = (stickersList, keyPrefix) => (
+  const renderStickerGrid = (stickersList: StickerItem[], keyPrefix: string) => (
     <div className="grid grid-cols-4 gap-1.5 pt-1">
       {stickersList.map((stk) => (
         <button
@@ -432,7 +470,9 @@ export default function StickerPopover({
           {topStickers.length > 0 && (
             <div
               key="top"
-              ref={(el) => (sectionRefs.current["top"] = el)}
+              ref={(el) => {
+                sectionRefs.current["top"] = el;
+              }}
               className="space-y-1.5"
             >
               <h4 className="text-2xs font-bold text-onicord-muted uppercase tracking-wider pl-1 border-b border-onicord-border pb-1">
@@ -446,7 +486,9 @@ export default function StickerPopover({
           {groupedPacks.map((pack, idx) => (
             <div
               key={`pack-${idx}`}
-              ref={(el) => (sectionRefs.current[`pack-${idx}`] = el)}
+              ref={(el) => {
+                sectionRefs.current[`pack-${idx}`] = el;
+              }}
               className="space-y-1.5 animate-fade-in"
             >
               <h4 className="text-2xs font-bold text-onicord-muted uppercase tracking-wider pl-1 border-b border-onicord-border pb-1 flex items-center justify-between gap-2">
@@ -468,7 +510,9 @@ export default function StickerPopover({
           {looseStickers.length > 0 && (
             <div
               key="loose"
-              ref={(el) => (sectionRefs.current["loose"] = el)}
+              ref={(el) => {
+                sectionRefs.current["loose"] = el;
+              }}
               className="space-y-1.5 animate-fade-in"
             >
               <h4 className="text-2xs font-bold text-onicord-muted uppercase tracking-wider pl-1 border-b border-onicord-border pb-1">

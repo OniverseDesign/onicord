@@ -370,7 +370,7 @@ export function evaluateMessage({
   if (cfg.rules.caps?.enabled) {
     const minLength = Math.max(4, Number(cfg.rules.caps.minLength) || 12);
     const threshold = Math.min(100, Math.max(50, Number(cfg.rules.caps.thresholdPercent) || 75));
-    const letters = text.match(/[a-zA-ZáéíóúÁÉÍÓÚñÑ]/g) || [];
+    const letters: string[] = text.match(/[a-zA-ZáéíóúÁÉÍÓÚñÑ]/g) || [];
     if (letters.length >= minLength) {
       const upperCount = letters.filter((ch) => ch === ch.toUpperCase() && ch !== ch.toLowerCase()).length;
       const percent = (upperCount / letters.length) * 100;

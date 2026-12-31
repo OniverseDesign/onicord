@@ -1,6 +1,28 @@
+import type { DragEvent, MouseEvent } from "react";
 import { useTranslation } from "react-i18next";
 import UserListItem from "../ui/UserListItem";
 import MaterialIcon from "../icons/MaterialIcon";
+
+export interface VoiceUserItemProps {
+  userId?: string | null;
+  peerId?: string | null;
+  channelId?: string | null;
+  nickname?: string;
+  avatar?: string | null;
+  muted?: boolean;
+  deafened?: boolean;
+  isSelf?: boolean;
+  isStreaming?: boolean;
+  isSpeaking?: boolean;
+  activity?: unknown;
+  nameColor?: string | null;
+  connectionType?: string;
+  onContextMenu?: (e: MouseEvent<HTMLElement>) => void;
+  onJoinStream?: (peerId: string | null | undefined) => void;
+  draggable?: boolean;
+  onDragStart?: ((e: DragEvent<HTMLLIElement>) => void) | null;
+  hideAvatar?: boolean;
+}
 
 export default function VoiceUserItem({
   userId,
@@ -21,7 +43,7 @@ export default function VoiceUserItem({
   draggable = false,
   onDragStart = null,
   hideAvatar = false,
-}) {
+}: VoiceUserItemProps) {
   const { t } = useTranslation();
   const showRedBorder = muted || deafened;
   const status = showRedBorder ? "muted" : "voice";
@@ -94,7 +116,7 @@ export default function VoiceUserItem({
         status={status}
         isSpeaking={isSpeaking}
         isSelf={isSelf}
-        activity={false}
+        activity={null}
         avatarSize="sm"
         showStatusDot={false} 
         rightSlot={rightIcons}

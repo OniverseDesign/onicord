@@ -249,7 +249,10 @@ export interface ElectronAPIOverrides {
   onChatMessage: (callback: (message: ChatMessage) => void) => () => void;
   onSyncComplete: (callback: (data: SyncCompleteEvent) => void) => () => void;
   onServerUpdated: (callback: (server: SavedServer) => void) => () => void;
-  joinVoice: (channelId: string) => Promise<VoiceStateSnapshot>;
+  joinVoice: (
+    channelId: string,
+    options?: { muted?: boolean; deafened?: boolean; roomCode?: string }
+  ) => Promise<VoiceStateSnapshot & { error?: string }>;
   leaveVoice: () => Promise<VoiceStateSnapshot>;
   setVoiceMuted: (muted: boolean) => Promise<VoiceStateSnapshot>;
   sendVoiceSignal: (toPeerId: string, channelId: string, signal: unknown) => Promise<{ ok: boolean }>;
