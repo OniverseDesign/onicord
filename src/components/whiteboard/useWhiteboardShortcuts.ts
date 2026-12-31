@@ -1,6 +1,46 @@
-import { useEffect } from "react";
+import { useEffect, type MutableRefObject } from "react";
 import { canonicalizeShortcut } from "../../lib/defaultKeybindings";
 import { createWbId } from "./whiteboardConstants";
+
+interface WhiteboardShortcutElement {
+  id: string;
+  type?: string;
+  deleted?: boolean;
+  locked?: boolean;
+  x?: number;
+  y?: number;
+  [key: string]: unknown;
+}
+
+interface KeybindingEntry {
+  action: string;
+  shortcut?: string;
+}
+
+export interface UseWhiteboardShortcutsParams {
+  canEdit?: boolean;
+  editingId: string | null;
+  setEditingId: (id: string | null) => void;
+  selectedIds: string[];
+  setSelectedIds: (ids: string[]) => void;
+  elementsMapRef: MutableRefObject<Map<string, WhiteboardShortcutElement>>;
+  wbKeybindings: KeybindingEntry[];
+  spacePressed: MutableRefObject<boolean>;
+  setActiveTool: (tool: string) => void;
+  setOpenMenu: (menu: string | null) => void;
+  setContextColorOpen: (open: boolean) => void;
+  setContextShapeOpen: (open: boolean) => void;
+  setContextAlignOpen: (open: boolean) => void;
+  handleUndo: () => void;
+  handleRedo: () => void;
+  deleteSelectedElements: () => void;
+  groupSelectedElements: () => void;
+  ungroupSelectedElements: () => void;
+  bringToFrontSelected: () => void;
+  sendToBackSelected: () => void;
+  toggleLockSelected: () => void;
+  upsertBatch: (items: WhiteboardShortcutElement[]) => unknown;
+}
 
 export function useWhiteboardShortcuts({
   canEdit,
@@ -25,14 +65,15 @@ export function useWhiteboardShortcuts({
   sendToBackSelected,
   toggleLockSelected,
   upsertBatch,
-}) {
+}: UseWhiteboardShortcutsParams): void {
   useEffect(() => {
-    const onKeyDown = (e) => {
-      const tag = document.activeElement?.tagName;
+    const onKeyDown = (e: KeyboardEvent) => {
+      const activeEl = document.activeElement as HTMLElement | null;
+      const tag = activeEl?.tagName;
       const isTyping =
         tag === "INPUT" ||
         tag === "TEXTAREA" ||
-        document.activeElement?.isContentEditable ||
+        Boolean(activeEl?.isContentEditable) ||
         editingId !== null;
 
       if (e.code === "Space" && !isTyping) {
@@ -86,7 +127,7 @@ export function useWhiteboardShortcuts({
         canEdit
       ) {
         e.preventDefault();
-        const dups = [];
+        const dups: WhiteboardShortcutElement[] = [];
         selectedIds.forEach((id) => {
           const src = elementsMapRef.current.get(id);
           if (src && !src.deleted && src.type !== "connector") {
@@ -136,7 +177,7 @@ export function useWhiteboardShortcuts({
 
       if (!canEdit) return;
       if (["Control", "Shift", "Alt", "Meta"].includes(e.key)) return;
-      const parts = [];
+      const parts: string[] = [];
       if (e.ctrlKey) parts.push("ctrl");
       if (e.altKey) parts.push("alt");
       if (e.shiftKey) parts.push("shift");
@@ -171,7 +212,7 @@ export function useWhiteboardShortcuts({
       else if (matchedWb.action === "wb_tool_section") setActiveTool("section");
     };
 
-    const onKeyUp = (e) => {
+    const onKeyUp = (e: KeyboardEvent) => {
       if (e.code === "Space") {
         spacePressed.current = false;
       }

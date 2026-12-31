@@ -1,28 +1,64 @@
+import React from "react";
 import MaterialIcon from "../components/icons/MaterialIcon";
 import { copyTextToClipboard, readTextFromClipboard } from "./clipboard";
 import { setSelectionOffsets } from "./inputFormatter";
+
+export interface InputContextMenuData {
+  start?: number;
+  end?: number;
+  hasSelection?: boolean;
+}
+
+export interface BuildInputContextMenuItemsParams {
+  t: (key: string, defaultValue?: string) => string;
+  data?: InputContextMenuData;
+  input?: string;
+  setInput: (value: string) => void;
+  inputRef?: React.RefObject<HTMLElement | HTMLTextAreaElement | null>;
+  isTextarea?: boolean;
+}
+
+export interface InputContextMenuItem {
+  label: string;
+  icon: React.ReactElement;
+  disabled?: boolean;
+  onClick: () => Promise<void>;
+}
 
 /**
  * Builds Cut / Copy / Paste items for the rich chat input context menu.
  * `data` = { start, end, hasSelection } captured when the menu was opened.
  */
-export function buildInputContextMenuItems({ t, data = {}, input, setInput, inputRef, isTextarea = false }) {
+export function buildInputContextMenuItems({
+  t,
+  data = {},
+  input,
+  setInput,
+  inputRef,
+  isTextarea = false,
+}: BuildInputContextMenuItemsParams): InputContextMenuItem[] {
   const text = typeof input === "string" ? input : "";
-  const hasOffsets = Number.isInteger(data.start) && Number.isInteger(data.end);
-  const start = hasOffsets ? Math.min(data.start, data.end) : text.length;
-  const end = hasOffsets ? Math.max(data.start, data.end) : text.length;
+  const hasOffsets = typeof data.start === "number" && Number.isInteger(data.start) &&
+    typeof data.end === "number" && Number.isInteger(data.end);
+  const start = hasOffsets ? Math.min(data.start!, data.end!) : text.length;
+  const end = hasOffsets ? Math.max(data.start!, data.end!) : text.length;
   const hasSelection = end > start;
   const selectedText = text.slice(start, end);
 
-  const restoreCaret = (pos) => {
+  const restoreCaret = (pos: number) => {
     requestAnimationFrame(() => {
       const el = inputRef?.current;
       if (!el) return;
       el.focus();
       try {
-        if (isTextarea) el.setSelectionRange(pos, pos);
-        else setSelectionOffsets(el, pos, pos);
-      } catch (_) {}
+        if (isTextarea && "setSelectionRange" in el) {
+          el.setSelectionRange(pos, pos);
+        } else {
+          setSelectionOffsets(el, pos, pos);
+        }
+      } catch {
+        // ignore focus/selection errors
+      }
     });
   };
 

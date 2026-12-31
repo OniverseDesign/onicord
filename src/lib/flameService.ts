@@ -2,7 +2,49 @@ import { notificationManager } from "./notificationManager";
 import i18n from "../i18n/config";
 import { soundEngine } from "./soundEngine";
 
-export const FLAME_TIERS = [
+export interface FlameTier {
+  minDays: number;
+  maxDays: number;
+  name: string;
+  color: string;
+  badgeBg: string;
+  glow: string;
+  animate: string;
+  isLegendary?: boolean;
+}
+
+export interface FlameRecord {
+  currentStreak?: number;
+  highestStreak?: number;
+  lastInteractionDate?: string | null;
+  serverId?: string;
+  createdAt?: number;
+}
+
+export type FlameDataInput = FlameRecord | Record<string, FlameRecord>;
+
+export interface EvaluatedUserFlame {
+  currentStreak: number;
+  highestStreak: number;
+  lastInteractionDate: string | null;
+  interactedToday: boolean;
+  isDecayed: boolean;
+  isReset: boolean;
+}
+
+export interface StreakMilestoneEvent {
+  userId?: string;
+  streakDays: number;
+  tier: FlameTier;
+}
+
+export interface FlameProfileLike {
+  id?: string;
+  flame?: FlameDataInput;
+  [key: string]: unknown;
+}
+
+export const FLAME_TIERS: FlameTier[] = [
   {
     minDays: 0,
     maxDays: 0,
@@ -69,7 +111,7 @@ export const FLAME_TIERS = [
   },
 ];
 
-export function getFlameTier(days = 0) {
+export function getFlameTier(days = 0): FlameTier {
   const d = Math.max(0, days || 0);
   return (
     FLAME_TIERS.find((t) => d >= t.minDays && d <= t.maxDays) ||
@@ -77,7 +119,7 @@ export function getFlameTier(days = 0) {
   );
 }
 
-export function getTodayStr() {
+export function getTodayStr(): string {
   const d = new Date();
   const year = d.getFullYear();
   const month = String(d.getMonth() + 1).padStart(2, "0");
@@ -85,7 +127,7 @@ export function getTodayStr() {
   return `${year}-${month}-${day}`;
 }
 
-export function getDaysDifference(dateStr1, dateStr2) {
+export function getDaysDifference(dateStr1: string | null | undefined, dateStr2: string | null | undefined): number {
   if (!dateStr1 || !dateStr2) return 999;
   
   const [y1, m1, d1] = dateStr1.split("-").map(Number);
@@ -98,23 +140,23 @@ export function getDaysDifference(dateStr1, dateStr2) {
   return Math.floor(diffTime / (1000 * 60 * 60 * 24));
 }
 
-export function evaluateUserFlame(rawFlameData = {}, serverId = "") {
-  const rawFlame = rawFlameData || {};
-  let flameData = {};
+export function evaluateUserFlame(rawFlameData: FlameDataInput | null | undefined = {}, serverId = ""): EvaluatedUserFlame {
+  const rawFlame = (rawFlameData || {}) as Record<string, unknown>;
+  let flameData: FlameRecord = {};
 
   if (rawFlame && typeof rawFlame === "object") {
     if (serverId) {
       if (rawFlame[serverId] && typeof rawFlame[serverId] === "object") {
-        flameData = rawFlame[serverId];
+        flameData = rawFlame[serverId] as FlameRecord;
       } else if ("currentStreak" in rawFlame && rawFlame.serverId === serverId) {
-        flameData = rawFlame;
+        flameData = rawFlame as FlameRecord;
       }
     } else {
       if (!("currentStreak" in rawFlame)) {
-        let latestServerFlame = null;
+        let latestServerFlame: FlameRecord | null = null;
         let latestDate = "";
         Object.keys(rawFlame).forEach((key) => {
-          const val = rawFlame[key];
+          const val = rawFlame[key] as FlameRecord | undefined;
           if (val && typeof val === "object" && val.lastInteractionDate) {
             if (!latestDate || val.lastInteractionDate > latestDate) {
               latestDate = val.lastInteractionDate;
@@ -124,7 +166,7 @@ export function evaluateUserFlame(rawFlameData = {}, serverId = "") {
         });
         flameData = latestServerFlame || {};
       } else {
-        flameData = rawFlame;
+        flameData = rawFlame as FlameRecord;
       }
     }
   }
@@ -182,14 +224,17 @@ export function evaluateUserFlame(rawFlameData = {}, serverId = "") {
   };
 }
 
-const milestoneListeners = new Set();
+type MilestoneListener = (event: StreakMilestoneEvent) => void;
+const milestoneListeners = new Set<MilestoneListener>();
 
-export function subscribeStreakMilestone(callback) {
+export function subscribeStreakMilestone(callback: MilestoneListener): () => void {
   milestoneListeners.add(callback);
-  return () => milestoneListeners.delete(callback);
+  return () => {
+    milestoneListeners.delete(callback);
+  };
 }
 
-function notifyMilestoneReached(userId, streakDays, tier) {
+function notifyMilestoneReached(userId: string | undefined, streakDays: number, tier: FlameTier): void {
   milestoneListeners.forEach((cb) => {
     try {
       cb({ userId, streakDays, tier });
@@ -199,27 +244,27 @@ function notifyMilestoneReached(userId, streakDays, tier) {
   });
 }
 
-export function recordUserInteraction(userProfile = {}, serverId = "") {
+export function recordUserInteraction(userProfile: FlameProfileLike | null | undefined = {}, serverId = ""): FlameDataInput {
   const profileObj = userProfile || {};
   if (!serverId) return profileObj.flame || {};
 
-  const userFlame = profileObj.flame || {};
-  let serverFlame = userFlame;
+  const userFlame = (profileObj.flame || {}) as Record<string, unknown>;
+  let serverFlame: FlameRecord = {};
 
   // Extract this server's specific flame if it's already a map, or if we need to initialize one
   const isMap = userFlame && typeof userFlame === "object" && !("currentStreak" in userFlame);
   if (isMap) {
-    serverFlame = userFlame[serverId] || {};
+    serverFlame = (userFlame[serverId] as FlameRecord | undefined) || {};
   } else if (userFlame && typeof userFlame === "object" && "currentStreak" in userFlame) {
     // If it's a legacy single-server flame, migrate it to the map
-    serverFlame = userFlame.serverId === serverId ? userFlame : {};
+    serverFlame = userFlame.serverId === serverId ? (userFlame as FlameRecord) : {};
   }
 
   const currentFlame = evaluateUserFlame(serverFlame);
   const today = getTodayStr();
 
   if (currentFlame.interactedToday) {
-    return userFlame; 
+    return userFlame as FlameDataInput; 
   }
 
   // Check if streak decayed or reset prior to this new interaction
@@ -248,15 +293,15 @@ export function recordUserInteraction(userProfile = {}, serverId = "") {
   const nextHighest = Math.max(currentFlame.highestStreak || 0, nextStreak);
   const nextTier = getFlameTier(nextStreak);
 
-  const updatedServerFlame = {
+  const updatedServerFlame: FlameRecord = {
     currentStreak: nextStreak,
     highestStreak: nextHighest,
     lastInteractionDate: today,
     serverId,
   };
 
-  const updatedFlameMap = isMap
-    ? { ...userFlame, [serverId]: updatedServerFlame }
+  const updatedFlameMap: Record<string, FlameRecord> = isMap
+    ? { ...(userFlame as Record<string, FlameRecord>), [serverId]: updatedServerFlame }
     : { [serverId]: updatedServerFlame };
 
   if (!prevTier || (nextTier && nextTier.minDays > (prevTier?.minDays || 0))) {
@@ -265,7 +310,7 @@ export function recordUserInteraction(userProfile = {}, serverId = "") {
       i18n.t("flame.streakEvolvedTitle", { tier: nextTier?.name || "siguiente nivel" }),
       i18n.t("flame.continuousDays", { count: nextStreak })
     );
-    notifyMilestoneReached(userProfile.id, nextStreak, nextTier);
+    notifyMilestoneReached(profileObj.id, nextStreak, nextTier);
   } else {
     soundEngine.playCue("success");
     notificationManager.showToast(
@@ -277,7 +322,11 @@ export function recordUserInteraction(userProfile = {}, serverId = "") {
   return updatedFlameMap;
 }
 
-export function triggerServerFlameInteraction(profile, serverOrId, onProfileChange = null) {
+export function triggerServerFlameInteraction(
+  profile: FlameProfileLike | null | undefined,
+  serverOrId: string | { roomCode?: string; id?: string } | null | undefined,
+  onProfileChange: ((profile: FlameProfileLike) => void) | null = null
+): FlameDataInput | null {
   const serverId =
     typeof serverOrId === "string"
       ? serverOrId
@@ -292,7 +341,7 @@ export function triggerServerFlameInteraction(profile, serverOrId, onProfileChan
     return null;
   }
 
-  const nextProf = { ...profile, flame: updatedFlame };
+  const nextProf: FlameProfileLike = { ...profile, flame: updatedFlame };
   onProfileChange?.(nextProf);
 
   if (typeof window !== "undefined") {
@@ -300,10 +349,10 @@ export function triggerServerFlameInteraction(profile, serverOrId, onProfileChan
       new CustomEvent("onicord:profile-updated", { detail: nextProf })
     );
     if (window.electronAPI?.saveProfile) {
-      Promise.resolve(window.electronAPI.saveProfile(nextProf))
+      Promise.resolve(window.electronAPI.saveProfile(nextProf as unknown as Parameters<typeof window.electronAPI.saveProfile>[0]))
         .then((saved) => {
           if (saved) {
-            onProfileChange?.(saved);
+            onProfileChange?.(saved as unknown as FlameProfileLike);
             window.dispatchEvent(
               new CustomEvent("onicord:profile-updated", { detail: saved })
             );
@@ -318,7 +367,7 @@ export function triggerServerFlameInteraction(profile, serverOrId, onProfileChan
   return updatedFlame;
 }
 
-export function formatDateStr(timestamp) {
+export function formatDateStr(timestamp: number | null | undefined): string {
   if (!timestamp) return getTodayStr();
   const d = new Date(timestamp);
   const year = d.getFullYear();
@@ -327,16 +376,19 @@ export function formatDateStr(timestamp) {
   return `${year}-${month}-${day}`;
 }
 
-export function evaluateServerFlame(server = {}, membersList = []) {
+export function evaluateServerFlame(
+  server: { roomCode?: string; id?: string; createdAt?: number; flame?: FlameRecord } = {},
+  membersList: Array<{ flame?: FlameDataInput }> = []
+): { serverStreak: number; isAtRisk: boolean; isReset: boolean } {
   const isServerObject = typeof server === "object" && server !== null && ("roomCode" in server || "createdAt" in server);
-  const serverFlame = isServerObject ? (server.flame || {}) : server;
+  const serverFlame = isServerObject ? (server.flame || {}) : (server as FlameRecord);
 
   const createdAt = (isServerObject ? server.createdAt : null) || serverFlame.createdAt || Date.now();
   const todayStr = getTodayStr();
   const createdStr = formatDateStr(createdAt);
-  const serverAgeDays = getDaysDifference(createdStr, todayStr) + 1;
+  void getDaysDifference(createdStr, todayStr);
 
-  const serverId = isServerObject ? (server.roomCode || server.id) : "";
+  const serverId = isServerObject ? (server.roomCode || server.id || "") : "";
 
   const activeUserStreaks = membersList.map(
     (m) => evaluateUserFlame(m?.flame || {}, serverId).currentStreak

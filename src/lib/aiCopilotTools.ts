@@ -17,7 +17,9 @@ export const INTERNAL_PROTOCOL_PREFIXES = [
   "[FILE_ATTACHMENT]:",
 ];
 
-export const TOOL_RISK_LEVELS = {
+export type ToolRiskLevel = "read" | "write" | "sensitive";
+
+export const TOOL_RISK_LEVELS: Record<string, ToolRiskLevel> = {
   read_channel_history: "read",
   get_room_members: "read",
   get_room_overview: "read",
@@ -49,19 +51,19 @@ export const TOOL_RISK_LEVELS = {
   update_app_setting: "sensitive",
 };
 
-export function isLocalEndpoint(baseUrl) {
+export function isLocalEndpoint(baseUrl: string | null | undefined): boolean {
   const raw = String(baseUrl || "").trim();
   if (!raw) return false;
   try {
     const parsed = new URL(raw);
     const host = String(parsed.hostname || "").toLowerCase();
     return host === "127.0.0.1" || host === "localhost" || host === "::1" || host === "[::1]";
-  } catch (_) {
+  } catch {
     return false;
   }
 }
 
-export function containsReservedProtocolPrefix(text) {
+export function containsReservedProtocolPrefix(text: unknown): boolean {
   const raw = String(text || "");
   if (!raw.trim()) return false;
   const lines = raw.split(/\r?\n/);
@@ -75,7 +77,12 @@ export function containsReservedProtocolPrefix(text) {
   return false;
 }
 
-export function shouldAutoApproveTool(config, toolName) {
+export interface CopilotConfigLike {
+  approvalMode?: string;
+  autoApproveTools?: Record<string, boolean | undefined>;
+}
+
+export function shouldAutoApproveTool(config: CopilotConfigLike | null | undefined, toolName: string): boolean {
   const risk = TOOL_RISK_LEVELS[toolName] || "write";
   if (risk === "sensitive") {
     return false; // Always requires manual confirmation, immune to Turbo
@@ -93,7 +100,12 @@ const VALID_SHAPE_KINDS = new Set(WB_SHAPES.map((s) => s.kind));
 const VALID_CONNECTOR_KINDS = new Set(WB_CONNECTORS.map((c) => c.kind));
 const COLOR_BY_ID = new Map(WB_COLORS.map((c) => [c.id, c]));
 
-export const SAFE_APP_SETTINGS_SCHEMA = {
+export type SafeSettingSpec =
+  | { type: "enum"; values: string[]; label: string }
+  | { type: "number"; min: number; max: number; integer: boolean; label: string }
+  | { type: "boolean"; label: string };
+
+export const SAFE_APP_SETTINGS_SCHEMA: Record<string, SafeSettingSpec> = {
   themeMode: {
     type: "enum",
     values: ["dark", "light"],
@@ -184,7 +196,9 @@ export const SAFE_APP_SETTINGS_SCHEMA = {
   },
 };
 
-export function validateSafeSettingPatch(key, rawValue) {
+export function validateSafeSettingPatch(key: string, rawValue: unknown):
+  | { ok: true; value: string | number | boolean; spec: SafeSettingSpec }
+  | { ok: false; forbidden?: boolean; error: string } {
   const spec = SAFE_APP_SETTINGS_SCHEMA[key];
   if (!spec) {
     return {
@@ -222,19 +236,36 @@ export function validateSafeSettingPatch(key, rawValue) {
   return { ok: false, error: "Unsupported setting type." };
 }
 
-function extractUrls(text) {
+function extractUrls(text: unknown): string[] {
   if (typeof text !== "string" || !text) return [];
   const matches = text.match(/https?:\/\/[^\s<>()]+/gi);
   return matches ? Array.from(new Set(matches)).slice(0, 6) : [];
 }
 
-function decodePluginEmbed(rawText) {
+interface DecodedPluginEmbed {
+  pluginId?: string;
+  type: string;
+  summary: string;
+}
+
+function decodePluginEmbed(rawText: unknown): DecodedPluginEmbed | null {
   if (typeof rawText !== "string") return null;
   const idx = rawText.indexOf("[PLUGIN_EMBED]:");
   if (idx === -1) return null;
   const jsonPart = rawText.slice(idx + "[PLUGIN_EMBED]:".length).trim();
   try {
-    const parsed = JSON.parse(jsonPart);
+    const parsed = JSON.parse(jsonPart) as {
+      pluginId?: string;
+      type?: string;
+      data?: {
+        question?: string;
+        options?: Array<{ text?: string; voters?: unknown[] }>;
+        title?: string;
+        providerName?: string;
+        url?: string;
+        subtitle?: string;
+      };
+    };
     const data = parsed?.data || {};
     const type = parsed?.type || "embed";
     if (type === "poll") {
@@ -259,12 +290,28 @@ function decodePluginEmbed(rawText) {
       type,
       summary: `${data.title || type}${data.url ? ` (${data.url})` : ""}${data.subtitle ? ` — ${data.subtitle}` : ""}`,
     };
-  } catch (_) {
+  } catch {
     return null;
   }
 }
 
-export function extractAttachmentInfo(msg) {
+export interface AiMessageLike {
+  id?: string;
+  text?: unknown;
+  content?: unknown;
+  filePath?: string | null;
+  fileName?: string | null;
+  fileSize?: number | null;
+  fileType?: string | null;
+  authorId?: string | null;
+  authorNickname?: string | null;
+  authorName?: string | null;
+  complementName?: string | null;
+  reactions?: Record<string, string[]> | null;
+  timestamp?: number;
+}
+
+export function extractAttachmentInfo(msg: AiMessageLike | null | undefined) {
   if (!msg) return null;
   if (msg.filePath || msg.fileName) {
     return {
@@ -293,7 +340,7 @@ export function extractAttachmentInfo(msg) {
   }
 }
 
-export function summarizeMessageForAi(msg, maxChars = 600) {
+export function summarizeMessageForAi(msg: AiMessageLike | null | undefined, maxChars = 600) {
   if (!msg) return null;
   const rawText = String(msg.text || msg.content || "");
   const embed = decodePluginEmbed(rawText);
@@ -326,11 +373,70 @@ export function summarizeMessageForAi(msg, maxChars = 600) {
 
 export const MAX_WHITEBOARD_ELEMENTS_PER_CALL = 40;
 
+export interface DiagramNodeInput {
+  id?: string;
+  label?: string;
+  text?: string;
+  type?: string;
+  shape?: string;
+  color?: string;
+  col?: number;
+  row?: number;
+  x?: number;
+  y?: number;
+  w?: number;
+  h?: number;
+}
+
+export interface DiagramEdgeInput {
+  from?: string;
+  to?: string;
+  connector?: string;
+  label?: string;
+  color?: string;
+}
+
+export interface BuiltDiagramNode {
+  id: string;
+  type: "text" | "shape";
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  text: string;
+  style: Record<string, unknown>;
+}
+
+export interface BuiltDiagramEdge {
+  id: string;
+  type: "connector";
+  fromId: string;
+  fromSide: "right" | "left" | "bottom" | "top";
+  toId: string;
+  toSide: "right" | "left" | "bottom" | "top";
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  text?: string;
+  style: Record<string, unknown>;
+}
+
 /**
  * Builds validated WhiteboardElement objects (shapes, text, tables, connectors)
  * with automatic grid/flow layout when coordinates are omitted.
  */
-export function buildDiagramElements({ nodes = [], edges = [], startX = 120, startY = 120 } = {}) {
+export function buildDiagramElements({
+  nodes = [],
+  edges = [],
+  startX = 120,
+  startY = 120,
+}: {
+  nodes?: DiagramNodeInput[];
+  edges?: DiagramEdgeInput[];
+  startX?: number;
+  startY?: number;
+} = {}) {
   const safeNodes = Array.isArray(nodes) ? nodes : [];
   const safeEdges = Array.isArray(edges) ? edges : [];
 
@@ -343,8 +449,8 @@ export function buildDiagramElements({ nodes = [], edges = [], startX = 120, sta
     throw new Error("At least one node is required to create a whiteboard diagram.");
   }
 
-  const idMap = new Map();
-  const createdNodes = [];
+  const idMap = new Map<string, string>();
+  const createdNodes: BuiltDiagramNode[] = [];
   const baseX = Number.isFinite(Number(startX)) ? Number(startX) : 120;
   const baseY = Number.isFinite(Number(startY)) ? Number(startY) : 120;
   const cols = Math.max(1, Math.min(4, Math.ceil(Math.sqrt(safeNodes.length))));
@@ -356,19 +462,19 @@ export function buildDiagramElements({ nodes = [], edges = [], startX = 120, sta
     const wbId = createWbId();
     idMap.set(key, wbId);
 
-    const col = Number.isInteger(node?.col) ? node.col : index % cols;
-    const row = Number.isInteger(node?.row) ? node.row : Math.floor(index / cols);
+    const col = Number.isInteger(node?.col) ? node.col! : index % cols;
+    const row = Number.isInteger(node?.row) ? node.row! : Math.floor(index / cols);
 
     const x = Number.isFinite(Number(node?.x)) ? Number(node.x) : baseX + col * cellW;
     const y = Number.isFinite(Number(node?.y)) ? Number(node.y) : baseY + row * cellH;
     const w = Math.max(80, Math.min(480, Number(node?.w) || 180));
     const h = Math.max(48, Math.min(360, Number(node?.h) || 76));
 
-    const color = COLOR_BY_ID.get(node?.color) || COLOR_BY_ID.get("lavender");
-    const shapeKind = VALID_SHAPE_KINDS.has(node?.shape) ? node.shape : "rect";
+    const color = (node?.color ? COLOR_BY_ID.get(node.color) : undefined) || COLOR_BY_ID.get("lavender")!;
+    const shapeKind = node?.shape && VALID_SHAPE_KINDS.has(node.shape) ? node.shape : "rect";
     const isTextOnly = node?.type === "text";
 
-    const element = isTextOnly
+    const element: BuiltDiagramNode = isTextOnly
       ? {
           id: wbId,
           type: "text",
@@ -407,8 +513,8 @@ export function buildDiagramElements({ nodes = [], edges = [], startX = 120, sta
     createdNodes.push(element);
   });
 
-  const nodeByWbId = new Map(createdNodes.map((n) => [n.id, n]));
-  const createdEdges = [];
+  const nodeByWbId = new Map<string, BuiltDiagramNode>(createdNodes.map((n) => [n.id, n]));
+  const createdEdges: BuiltDiagramEdge[] = [];
 
   for (const edge of safeEdges) {
     const fromWbId = idMap.get(String(edge?.from || ""));
@@ -426,8 +532,8 @@ export function buildDiagramElements({ nodes = [], edges = [], startX = 120, sta
     const fromSide = horizontal ? (dx >= 0 ? "right" : "left") : dy >= 0 ? "bottom" : "top";
     const toSide = horizontal ? (dx >= 0 ? "left" : "right") : dy >= 0 ? "top" : "bottom";
 
-    const connectorKind = VALID_CONNECTOR_KINDS.has(edge?.connector) ? edge.connector : "arrow";
-    const edgeColor = COLOR_BY_ID.get(edge?.color);
+    const connectorKind = edge?.connector && VALID_CONNECTOR_KINDS.has(edge.connector) ? edge.connector : "arrow";
+    const edgeColor = edge?.color ? COLOR_BY_ID.get(edge.color) : undefined;
 
     createdEdges.push({
       id: createWbId(),

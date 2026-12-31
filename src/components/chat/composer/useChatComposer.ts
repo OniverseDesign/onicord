@@ -15,24 +15,60 @@ import {
   subscribeCustomEmojis,
 } from "../../../lib/emojiData";
 
-export function useChatComposer({ profile, peers }) {
+export interface ComposerSelectionState {
+  start: number;
+  end: number;
+  x: number;
+  y: number;
+  left: number;
+  top: number;
+  placement: "top" | "bottom";
+  containerBounds: {
+    left: number;
+    right: number;
+    width: number;
+  };
+}
+
+export interface ActiveEmojiQuery {
+  query: string;
+  startIndex: number;
+  endIndex: number;
+}
+
+interface ComposerPeerLike {
+  id?: string;
+  nickname?: string;
+  [key: string]: unknown;
+}
+
+export interface UseChatComposerParams {
+  profile?: {
+    id?: string;
+    nickname?: string;
+    [key: string]: unknown;
+  } | null;
+  peers?: Record<string, ComposerPeerLike> | ComposerPeerLike[] | null;
+}
+
+export function useChatComposer({ profile, peers }: UseChatComposerParams) {
   const [input, setInput] = useState("");
-  const [selection, setSelection] = useState(null);
+  const [selection, setSelection] = useState<ComposerSelectionState | null>(null);
   const [isInputFocused, setIsInputFocused] = useState(false);
   const [showCommandsPopup, setShowCommandsPopup] = useState(false);
   const [showMentionsPopup, setShowMentionsPopup] = useState(false);
-  const [emojiQuery, setEmojiQuery] = useState(null);
-  const [stickersTargetRect, setStickersTargetRect] = useState(null);
-  const [emojisTargetRect, setEmojisTargetRect] = useState(null);
+  const [emojiQuery, setEmojiQuery] = useState<ActiveEmojiQuery | null>(null);
+  const [stickersTargetRect, setStickersTargetRect] = useState<DOMRect | null>(null);
+  const [emojisTargetRect, setEmojisTargetRect] = useState<DOMRect | null>(null);
   const [customEmojiVersion, setCustomEmojiVersion] = useState(0);
 
   useEffect(() => {
     return subscribeCustomEmojis(() => setCustomEmojiVersion((v) => v + 1));
   }, []);
 
-  const tyrannyInputRef = useRef(null);
+  const tyrannyInputRef = useRef<HTMLDivElement | null>(null);
   const isLocalTypingRef = useRef(false);
-  const emojiQueryRef = useRef(null);
+  const emojiQueryRef = useRef<ActiveEmojiQuery | null>(null);
 
   useEffect(() => {
     emojiQueryRef.current = emojiQuery;
@@ -106,7 +142,7 @@ export function useChatComposer({ profile, peers }) {
 
       // Vertical position: 8px above the top of the selected text line
       let topY = textRect.top - 8;
-      let placement = "top";
+      let placement: "top" | "bottom" = "top";
 
       // If too close to the top of the screen (less than 48px), flip below
       if (topY < 48) {
@@ -259,7 +295,7 @@ export function useChatComposer({ profile, peers }) {
 
   // Process typed input for live :shortcode: replacement and :query autocomplete
   const processComposerInput = useCallback(
-    (rawText) => {
+    (rawText: string): string => {
       const el = tyrannyInputRef.current;
       let cursorPos = rawText.length;
       let isCollapsed = true;
@@ -321,7 +357,7 @@ export function useChatComposer({ profile, peers }) {
 
   // Insert emoji at caret
   const handleSelectEmoji = useCallback(
-    (emoji) => {
+    (emoji: string) => {
       const el = tyrannyInputRef.current;
       if (!el) {
         setInput((prev) => `${prev || ""}${emoji}`);
@@ -361,7 +397,7 @@ export function useChatComposer({ profile, peers }) {
   );
 
   // Apply markdown formatting (bold, italic, strike, spoiler, etc.)
-  const applyFormatting = useCallback((prefix, suffix = prefix) => {
+  const applyFormatting = useCallback((prefix: string, suffix = prefix) => {
     const inputEl = tyrannyInputRef.current;
     if (!inputEl) return;
 

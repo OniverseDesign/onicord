@@ -12,7 +12,22 @@ export const MAX_DISMISSALS = 2;
 
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
 
-const DEFAULT_STATE = {
+declare global {
+  interface Window {
+    __ONICORD_STREAMER_MODE__?: boolean;
+  }
+}
+
+export interface SupportPromptState {
+  firstSeenAt: number | null;
+  sessionsCount: number;
+  lastShownAt: number | null;
+  dismissCount: number;
+  dismissedPermanently: boolean;
+  supportedAt: number | null;
+}
+
+const DEFAULT_STATE: SupportPromptState = {
   firstSeenAt: null,
   sessionsCount: 0,
   lastShownAt: null,
@@ -21,18 +36,18 @@ const DEFAULT_STATE = {
   supportedAt: null,
 };
 
-export function getSupportPromptState() {
+export function getSupportPromptState(): SupportPromptState {
   try {
     const raw = localStorage.getItem(SUPPORT_PROMPT_STORAGE_KEY);
     if (!raw) return { ...DEFAULT_STATE };
-    const parsed = JSON.parse(raw);
+    const parsed = JSON.parse(raw) as Partial<SupportPromptState>;
     return { ...DEFAULT_STATE, ...(parsed && typeof parsed === "object" ? parsed : {}) };
   } catch {
     return { ...DEFAULT_STATE };
   }
 }
 
-function saveSupportPromptState(state) {
+function saveSupportPromptState(state: SupportPromptState): SupportPromptState {
   try {
     localStorage.setItem(SUPPORT_PROMPT_STORAGE_KEY, JSON.stringify(state));
   } catch {
@@ -41,7 +56,7 @@ function saveSupportPromptState(state) {
   return state;
 }
 
-export function recordAppSession(now = Date.now()) {
+export function recordAppSession(now = Date.now()): SupportPromptState {
   const state = getSupportPromptState();
   const next = {
     ...state,
@@ -116,7 +131,7 @@ export function openSupportUrl(url = KOFI_URL) {
   }
 }
 
-export function canShowSupportPromptInContext() {
+export function canShowSupportPromptInContext(): boolean {
   const voiceState = useVoiceStore.getState();
   if (voiceState.activeVoiceChannelId || voiceState.isScreenSharing) return false;
   if (window.__ONICORD_STREAMER_MODE__) return false;
@@ -125,7 +140,7 @@ export function canShowSupportPromptInContext() {
   return true;
 }
 
-export function triggerSupportToast({ force = false } = {}) {
+export function triggerSupportToast({ force = false }: { force?: boolean } = {}): boolean {
   const now = Date.now();
   if (!force) {
     if (!shouldShowSupportPrompt(now)) return false;
