@@ -23,23 +23,41 @@ self.onmessage = function(e) {
 };
 `;
 
-const RESOLUTION_PRESETS = {
+const RESOLUTION_PRESETS: Record<string, { width: number; height: number }> = {
   original: { width: 1920, height: 1080 },
   "1080": { width: 1920, height: 1080 },
   "720": { width: 1280, height: 720 },
   "480": { width: 854, height: 480 },
 };
 
+export interface AcquireWebcamStreamOptions {
+  deviceId?: string;
+  resolution?: string;
+  gameMode?: boolean;
+  isPipOverlay?: boolean;
+}
+
+export type PipPosition = "bottom-right" | "bottom-left" | "top-right" | "top-left";
+
+export interface WebcamCompositorOptions {
+  mode?: "screen" | "camera";
+  position?: PipPosition;
+  mirror?: boolean;
+  fps?: number;
+  gameMode?: boolean;
+  width?: number;
+  height?: number;
+}
+
 /**
  * Acquires a video-only MediaStream from the requested camera device.
- * Never requests microphone audio because voice audio is already handled by VoicePeerManager.
  */
 export async function acquireWebcamStream({
   deviceId = "",
   resolution = "720",
   gameMode = false,
   isPipOverlay = false,
-} = {}) {
+}: AcquireWebcamStreamOptions = {}): Promise<MediaStream> {
   const targetRes = isPipOverlay
     ? RESOLUTION_PRESETS["720"]
     : RESOLUTION_PRESETS[resolution] || RESOLUTION_PRESETS["720"];
@@ -98,10 +116,10 @@ export const DESKTOP_AUDIO_CONSTRAINTS = {
  * Captures system loopback audio on Electron without keeping any video track.
  * Used when sharing only the webcam while system audio is enabled.
  */
-export async function acquireSystemAudioOnlyStream() {
+export async function acquireSystemAudioOnlyStream(): Promise<MediaStream | null> {
   try {
     const audioOnly = await navigator.mediaDevices.getUserMedia({
-      audio: DESKTOP_AUDIO_CONSTRAINTS,
+      audio: DESKTOP_AUDIO_CONSTRAINTS as unknown as MediaTrackConstraints,
       video: false,
     });
     if (audioOnly.getAudioTracks().length > 0) {
@@ -119,7 +137,7 @@ export async function acquireSystemAudioOnlyStream() {
     if (!screenSource) return null;
 
     const desktopStream = await navigator.mediaDevices.getUserMedia({
-      audio: DESKTOP_AUDIO_CONSTRAINTS,
+      audio: DESKTOP_AUDIO_CONSTRAINTS as unknown as MediaTrackConstraints,
       video: {
         mandatory: {
           chromeMediaSource: "desktop",
@@ -128,7 +146,7 @@ export async function acquireSystemAudioOnlyStream() {
           maxHeight: 16,
           maxFrameRate: 1,
         },
-      },
+      } as unknown as MediaTrackConstraints,
     });
 
     desktopStream.getVideoTracks().forEach((t) => {
@@ -142,12 +160,19 @@ export async function acquireSystemAudioOnlyStream() {
     }
     desktopStream.getTracks().forEach((t) => t.stop());
   } catch (err) {
-    console.warn("[WebcamCompositor] No se pudo capturar audio del sistema:", err?.message);
+    console.warn("[WebcamCompositor] No se pudo capturar audio del sistema:", err instanceof Error ? err.message : err);
   }
   return null;
 }
 
-function drawRoundedRectPath(ctx, x, y, w, h, r) {
+function drawRoundedRectPath(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  r: number
+): void {
   const radius = Math.min(r, w / 2, h / 2);
   if (typeof ctx.roundRect === "function") {
     ctx.roundRect(x, y, w, h, radius);
@@ -165,7 +190,14 @@ function drawRoundedRectPath(ctx, x, y, w, h, r) {
   ctx.closePath();
 }
 
-function drawVideoCover(ctx, videoEl, dx, dy, dw, dh) {
+function drawVideoCover(
+  ctx: CanvasRenderingContext2D,
+  videoEl: HTMLVideoElement,
+  dx: number,
+  dy: number,
+  dw: number,
+  dh: number
+): void {
   const vw = videoEl.videoWidth || dw;
   const vh = videoEl.videoHeight || dh;
   if (!vw || !vh) return;
@@ -190,12 +222,33 @@ function drawVideoCover(ctx, videoEl, dx, dy, dw, dh) {
 }
 
 export class WebcamStreamCompositor {
-  constructor(screenStream = null, webcamStream = null, options = {}) {
+  screenStream: MediaStream | null;
+  webcamStream: MediaStream | null;
+  mode: "screen" | "camera";
+  position: PipPosition;
+  sizeRatio: number;
+  mirror: boolean;
+  fps: number;
+  _destroyed: boolean;
+  _worker: Worker | null;
+  _workerUrl: string | null;
+  _fallbackTimer: ReturnType<typeof setInterval> | null;
+  _canvas: HTMLCanvasElement;
+  _ctx: CanvasRenderingContext2D | null;
+  _screenVideo: HTMLVideoElement | null;
+  _camVideo: HTMLVideoElement | null;
+  outputStream: MediaStream | null;
+
+  constructor(
+    screenStream: MediaStream | null = null,
+    webcamStream: MediaStream | null = null,
+    options: WebcamCompositorOptions = {}
+  ) {
     this.screenStream = screenStream;
     this.webcamStream = webcamStream;
     this.mode =
       options.mode ||
-      (screenStream?.getVideoTracks()?.length > 0 ? "screen" : "camera");
+      ((screenStream?.getVideoTracks()?.length || 0) > 0 ? "screen" : "camera");
     this.position = options.position || "bottom-right";
     this.sizeRatio = 0.22; // Fixed 22% width, 16:9 rounded rectangle
     this.mirror = options.mirror !== false;
@@ -237,7 +290,7 @@ export class WebcamStreamCompositor {
     this._startRenderLoop();
   }
 
-  _createHiddenVideo() {
+  _createHiddenVideo(): HTMLVideoElement {
     const video = document.createElement("video");
     video.muted = true;
     video.playsInline = true;
@@ -245,7 +298,7 @@ export class WebcamStreamCompositor {
     return video;
   }
 
-  _attachVideoSource(videoEl, stream) {
+  _attachVideoSource(videoEl: HTMLVideoElement | null, stream: MediaStream | null): void {
     if (!videoEl) return;
     videoEl.srcObject = stream || null;
     if (stream) {
@@ -256,10 +309,10 @@ export class WebcamStreamCompositor {
     }
   }
 
-  _syncCanvasDimensions() {
+  _syncCanvasDimensions(): void {
     if (this.mode === "screen") {
-      const sw = this._screenVideo?.videoWidth;
-      const sh = this._screenVideo?.videoHeight;
+      const sw = this._screenVideo?.videoWidth ?? 0;
+      const sh = this._screenVideo?.videoHeight ?? 0;
       if (sw > 0 && sh > 0) {
         if (this._canvas.width !== sw || this._canvas.height !== sh) {
           this._canvas.width = sw;
@@ -267,8 +320,8 @@ export class WebcamStreamCompositor {
         }
       }
     } else {
-      const cw = this._camVideo?.videoWidth;
-      const ch = this._camVideo?.videoHeight;
+      const cw = this._camVideo?.videoWidth ?? 0;
+      const ch = this._camVideo?.videoHeight ?? 0;
       if (cw > 0 && ch > 0) {
         if (this._canvas.width !== cw || this._canvas.height !== ch) {
           this._canvas.width = cw;
@@ -350,7 +403,8 @@ export class WebcamStreamCompositor {
     }
   }
 
-  _drawWebcamPip(ctx, cw, ch) {
+  _drawWebcamPip(ctx: CanvasRenderingContext2D, cw: number, ch: number): void {
+    if (!this._camVideo) return;
     const pipW = Math.max(140, Math.round(cw * this.sizeRatio));
     const pipH = Math.round((pipW * 9) / 16);
     const margin = Math.max(14, Math.round(cw * 0.018));
@@ -407,7 +461,7 @@ export class WebcamStreamCompositor {
     ctx.restore();
   }
 
-  _drawCameraPausedState(ctx, cw, ch) {
+  _drawCameraPausedState(ctx: CanvasRenderingContext2D, cw: number, ch: number): void {
     const cx = cw / 2;
     const cy = ch / 2;
     const r = Math.min(cw, ch) * 0.08;
@@ -438,7 +492,7 @@ export class WebcamStreamCompositor {
     ctx.restore();
   }
 
-  setWebcamStream(nextCamStream) {
+  setWebcamStream(nextCamStream: MediaStream | null): void {
     if (this._destroyed) return;
     if (this.webcamStream && this.webcamStream !== nextCamStream) {
       this.webcamStream.getTracks().forEach((track) => {
@@ -453,7 +507,7 @@ export class WebcamStreamCompositor {
     this._renderFrame();
   }
 
-  setPosition(nextPosition) {
+  setPosition(nextPosition: PipPosition): void {
     if (
       nextPosition === "bottom-right" ||
       nextPosition === "bottom-left" ||
@@ -465,7 +519,7 @@ export class WebcamStreamCompositor {
     }
   }
 
-  setMirror(mirrorBool) {
+  setMirror(mirrorBool: boolean): void {
     this.mirror = Boolean(mirrorBool);
     this._renderFrame();
   }

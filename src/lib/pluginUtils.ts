@@ -2,13 +2,48 @@
  * Onicord Plugin Utilities & Classification Engine
  */
 
+import type { TFunction } from "i18next";
+
+export type PluginScope = "server" | "client" | "hybrid";
+
+export interface PluginLocalizedEntry {
+  name?: string;
+  description?: string;
+  commands?: Record<string, unknown>;
+}
+
+export interface PluginLike {
+  id?: string;
+  name?: string;
+  description?: string;
+  scope?: string;
+  permissions?: string[];
+  commands?: unknown;
+  dashboardWidgets?: unknown;
+  locales?: Record<string, PluginLocalizedEntry | undefined>;
+}
+
+export interface PluginLocalizedMeta {
+  name: string;
+  description: string;
+  commands?: Record<string, unknown>;
+}
+
+export interface ScopeBadgeInfo {
+  key: PluginScope;
+  label: string;
+  description: string;
+  icon: string;
+  badgeClass: string;
+}
+
 /**
  * Compares two semantic version strings (e.g. v1.0.0 vs v1.0.1).
  * Returns true if catalogVer is strictly newer than installedVer.
  */
-export function isNewerVersion(catalogVer, installedVer) {
+export function isNewerVersion(catalogVer?: string | null, installedVer?: string | null): boolean {
   if (!catalogVer || !installedVer) return false;
-  const clean = (v) =>
+  const clean = (v: string): number[] =>
     String(v)
       .replace(/^v/i, "")
       .trim()
@@ -25,7 +60,10 @@ export function isNewerVersion(catalogVer, installedVer) {
   return false;
 }
 
-export function getPluginLocalizedMeta(plugin, language = "es") {
+export function getPluginLocalizedMeta(
+  plugin: PluginLike | null | undefined,
+  language = "es"
+): PluginLocalizedMeta {
   if (!plugin) return { name: "", description: "" };
   const langKey = String(language || "en").substring(0, 2).toLowerCase();
   const localized = plugin.locales?.[langKey];
@@ -38,15 +76,9 @@ export function getPluginLocalizedMeta(plugin, language = "es") {
 }
 
 /**
- * Determines the operational scope of an addon/plugin:
- * - "server": Designed for P2P servers and collaborative chat/rooms.
- * - "client": Designed exclusively for personal usage / Bento Dashboard widgets.
- * - "hybrid": Combines both server capabilities and dashboard widgets.
- *
- * @param {object} manifest - Plugin manifest or catalog entry.
- * @returns {"server" | "client" | "hybrid"}
+ * Determines the operational scope of an addon/plugin.
  */
-export function getPluginScope(manifest) {
+export function getPluginScope(manifest?: PluginLike | null): PluginScope {
   if (!manifest) return "client";
 
   // 1. Explicit declaration if present in manifest or catalog
@@ -83,11 +115,11 @@ export function getPluginScope(manifest) {
 
 /**
  * Returns visual metadata for the scope badge to render in UI components.
- *
- * @param {string} scope - "server" | "client" | "hybrid"
- * @param {function} [t] - Optional translation function
  */
-export function getScopeBadgeInfo(scope, t = (key, fallback) => fallback) {
+export function getScopeBadgeInfo(
+  scope?: string | null,
+  t: TFunction | ((key: string, fallback: string) => string) = (_key: string, fallback: string) => fallback
+): ScopeBadgeInfo {
   switch (scope) {
     case "server":
       return {

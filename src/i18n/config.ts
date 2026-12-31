@@ -6,13 +6,11 @@ import {
   loadLanguageBundle,
 } from "./languages";
 
-const getInitialLanguage = () => {
+const getInitialLanguage = (): string => {
   const saved = localStorage.getItem("onicord_language");
   if (saved && isLanguageSupported(saved)) return saved;
-  const browserLang =
-    typeof navigator !== "undefined"
-      ? navigator.language || navigator.userLanguage || "en"
-      : "en";
+  const nav = typeof navigator !== "undefined" ? (navigator as Navigator & { userLanguage?: string }) : null;
+  const browserLang = nav ? nav.language || nav.userLanguage || "en" : "en";
   const langCode = browserLang.split("-")[0].toLowerCase();
   return isLanguageSupported(langCode) ? langCode : "es";
 };
@@ -20,7 +18,7 @@ const getInitialLanguage = () => {
 const savedLanguage = getInitialLanguage();
 
 i18n.use(initReactI18next).init({
-  resources: getLanguageResources(),
+  resources: getLanguageResources() as Record<string, { translation: Record<string, unknown> }>,
   lng: savedLanguage,
   fallbackLng: "es",
   interpolation: {
@@ -28,7 +26,7 @@ i18n.use(initReactI18next).init({
   },
 });
 
-const ensureActiveLanguageLoaded = async (lng) => {
+const ensureActiveLanguageLoaded = async (lng: string): Promise<void> => {
   if (!lng || !isLanguageSupported(lng)) return;
   if (i18n.hasResourceBundle(lng, "translation")) return;
   const bundle = await loadLanguageBundle(lng);

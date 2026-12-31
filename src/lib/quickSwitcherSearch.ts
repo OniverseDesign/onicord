@@ -2,10 +2,36 @@
  * Normalization, scoring, grouping, and recents helpers for QuickSwitcherModal.
  */
 
+export interface QuickSwitcherItem {
+  id: string;
+  label?: string;
+  hint?: string;
+  keywords?: string[];
+  category?: string;
+  serverId?: string | null;
+  isRecent?: boolean;
+  priority?: number;
+  [key: string]: unknown;
+}
+
+export interface QuickSwitcherGroup<T extends QuickSwitcherItem = QuickSwitcherItem> {
+  id: string;
+  label: string;
+  items: T[];
+}
+
+export interface BuildQuickSwitcherGroupsOptions {
+  query?: string;
+  activeServerId?: string | null;
+  recentIds?: string[];
+  groupLabels?: Record<string, string | undefined>;
+  maxResults?: number;
+}
+
 const RECENTS_STORAGE_KEY = "onicord_quick_switcher_recents";
 const MAX_RECENTS = 6;
 
-export function normalizeSearchText(text) {
+export function normalizeSearchText(text?: string | null): string {
   if (!text) return "";
   return text
     .toString()
@@ -15,18 +41,18 @@ export function normalizeSearchText(text) {
     .trim();
 }
 
-export function loadQuickSwitcherRecents() {
+export function loadQuickSwitcherRecents(): string[] {
   try {
     const raw = localStorage.getItem(RECENTS_STORAGE_KEY);
     if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed.filter((id) => typeof id === "string") : [];
+    const parsed: unknown = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === "string") : [];
   } catch {
     return [];
   }
 }
 
-export function recordQuickSwitcherRecent(itemId) {
+export function recordQuickSwitcherRecent(itemId?: string | null): void {
   if (!itemId || typeof itemId !== "string") return;
   try {
     const current = loadQuickSwitcherRecents().filter((id) => id !== itemId);
@@ -37,7 +63,11 @@ export function recordQuickSwitcherRecent(itemId) {
   }
 }
 
-export function scoreQuickSwitcherItem(item, normalizedQuery, activeServerId = null) {
+export function scoreQuickSwitcherItem(
+  item: QuickSwitcherItem,
+  normalizedQuery: string,
+  activeServerId: string | null = null
+): number {
   if (!normalizedQuery) return 0;
 
   const label = normalizeSearchText(item.label);
@@ -115,27 +145,27 @@ const DEFAULT_EMPTY_ORDER = [
  *   [{ id: string, label: string, items: Array }]
  * plus a flat ordered list of items for keyboard navigation.
  */
-export function buildQuickSwitcherGroups(
-  allItems,
+export function buildQuickSwitcherGroups<T extends QuickSwitcherItem = QuickSwitcherItem>(
+  allItems: T[],
   {
     query = "",
     activeServerId = null,
     recentIds = [],
     groupLabels = {},
     maxResults = 32,
-  } = {},
-) {
+  }: BuildQuickSwitcherGroupsOptions = {},
+): { groups: Array<QuickSwitcherGroup<T>>; flatItems: T[] } {
   const normalizedQuery = normalizeSearchText(query);
-  const recentSet = new Set(recentIds);
-  const itemById = new Map(allItems.map((it) => [it.id, it]));
+  const recentSet = new Set<string>(recentIds);
+  const itemById = new Map<string, T>(allItems.map((it) => [it.id, it]));
 
   if (!normalizedQuery) {
-    const groups = [];
-    const usedIds = new Set();
+    const groups: Array<QuickSwitcherGroup<T>> = [];
+    const usedIds = new Set<string>();
 
     const recentItems = recentIds
       .map((id) => itemById.get(id))
-      .filter(Boolean)
+      .filter((it): it is T => Boolean(it))
       .slice(0, MAX_RECENTS);
 
     if (recentItems.length > 0) {
@@ -147,14 +177,15 @@ export function buildQuickSwitcherGroups(
       recentItems.forEach((it) => usedIds.add(it.id));
     }
 
-    const buckets = new Map();
+    const buckets = new Map<string, T[]>();
     for (const item of allItems) {
       if (usedIds.has(item.id)) continue;
       // On empty query, show room actions, navigation/servers/channels, and a small subset of DMs (skip full settings dump)
       if (item.category === "settings") continue;
       const cat = item.category || "actions";
-      if (!buckets.has(cat)) buckets.set(cat, []);
-      buckets.get(cat).push(item);
+      const list = buckets.get(cat) || [];
+      list.push(item);
+      buckets.set(cat, list);
     }
 
     let remaining = Math.max(0, maxResults - recentItems.length);
@@ -179,7 +210,7 @@ export function buildQuickSwitcherGroups(
     };
   }
 
-  const scored = [];
+  const scored: Array<{ item: T; score: number }> = [];
   for (const item of allItems) {
     const score = scoreQuickSwitcherItem(
       { ...item, isRecent: recentSet.has(item.id) },
@@ -194,13 +225,15 @@ export function buildQuickSwitcherGroups(
   scored.sort((a, b) => b.score - a.score);
   const top = scored.slice(0, maxResults);
 
-  const groupedMap = new Map();
+  const groupedMap = new Map<string, { id: string; bestScore: number; items: T[] }>();
   for (const entry of top) {
     const cat = entry.item.category || "actions";
-    if (!groupedMap.has(cat)) {
-      groupedMap.set(cat, { id: cat, bestScore: entry.score, items: [] });
+    let groupEntry = groupedMap.get(cat);
+    if (!groupEntry) {
+      groupEntry = { id: cat, bestScore: entry.score, items: [] };
+      groupedMap.set(cat, groupEntry);
     }
-    groupedMap.get(cat).items.push(entry.item);
+    groupEntry.items.push(entry.item);
   }
 
   const groups = Array.from(groupedMap.values())

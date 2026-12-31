@@ -1,4 +1,87 @@
-export function getEffectiveProfile(profile, serverIdOrRoomCode, servers = []) {
+import type { UserProfile } from "../types/electronAPI";
+import type { PluginLike, PluginLocalizedMeta } from "./pluginUtils";
+
+export interface ServerProfileOverride {
+  nickname?: string | null;
+  avatar?: string | null;
+  banner?: string | null;
+  customLink?: string;
+  profileColor?: string;
+  customStatus?: string;
+  updatedAt?: number;
+  [key: string]: unknown;
+}
+
+export interface ProfileLike {
+  id?: string;
+  nickname?: string;
+  avatar?: string | null;
+  banner?: string | null;
+  customLink?: string;
+  profileColor?: string;
+  customStatus?: string;
+  serverProfiles?: Record<string, ServerProfileOverride | undefined>;
+  isServerProfile?: boolean;
+  serverProfileRoomCode?: string;
+  [key: string]: unknown;
+}
+
+export interface ServerRefLike {
+  id?: string;
+  roomCode?: string;
+  code?: string;
+  savedMembers?: Record<string, { nickname?: string; avatar?: string | null } | undefined>;
+  [key: string]: unknown;
+}
+
+export interface PeerLike {
+  id?: string;
+  userId?: string;
+  peerId?: string;
+  nickname?: string;
+  avatar?: string | null;
+  serverProfiles?: Record<string, ServerProfileOverride | undefined>;
+  [key: string]: unknown;
+}
+
+export interface AuthorFallbackLike {
+  authorId?: string;
+  authorNickname?: string;
+  authorName?: string;
+  authorAvatar?: string | null;
+  avatar?: string | null;
+  nickname?: string;
+  webhookName?: string;
+  isWebhook?: boolean;
+  isComplement?: boolean;
+  complementName?: string;
+  addonName?: string;
+  userId?: string;
+  user?: { id?: string; nickname?: string; avatar?: string | null };
+  roomCode?: string;
+  text?: string;
+  [key: string]: unknown;
+}
+
+export interface AuthorDisplay {
+  nickname: string;
+  avatar: string | null;
+  isComplement?: boolean;
+  isWebhook?: boolean;
+}
+
+export interface ImageAttachmentItem {
+  id?: string;
+  name?: string;
+  localPath?: string | null;
+  [key: string]: unknown;
+}
+
+export function getEffectiveProfile<T extends ProfileLike>(
+  profile: T | null | undefined,
+  serverIdOrRoomCode?: string | ServerRefLike | null,
+  servers: ServerRefLike[] = []
+): T | null {
   if (!profile) return null;
   if (!serverIdOrRoomCode) return profile;
   const targetKey = (typeof serverIdOrRoomCode === "object" && serverIdOrRoomCode !== null)
@@ -32,8 +115,8 @@ export function getEffectiveProfile(profile, serverIdOrRoomCode, servers = []) {
       const codeKey = s.roomCode ? String(s.roomCode).trim().toUpperCase() : null;
       const idKey = s.id ? String(s.id).trim() : null;
       override =
-        (codeKey && (serverProfiles[codeKey] || serverProfiles[s.roomCode])) ||
-        (idKey && (serverProfiles[idKey] || serverProfiles[s.id]));
+        (codeKey ? (serverProfiles[codeKey] || (s.roomCode ? serverProfiles[s.roomCode] : undefined)) : undefined) ||
+        (idKey ? (serverProfiles[idKey] || (s.id ? serverProfiles[s.id] : undefined)) : undefined);
     }
   }
 
@@ -53,12 +136,12 @@ export function getEffectiveProfile(profile, serverIdOrRoomCode, servers = []) {
 }
 
 export function resolveAuthorDisplay(
-  authorId,
-  profile,
-  peers,
-  messageFallback = {},
-  serverContext = null,
-) {
+  authorId: string | null | undefined,
+  profile: ProfileLike | null | undefined,
+  peers: Map<string, PeerLike> | PeerLike[] | null | undefined,
+  messageFallback: AuthorFallbackLike = {},
+  serverContext: ServerRefLike | string | null = null,
+): AuthorDisplay {
   if (messageFallback?.authorId === "onicord-bot" || authorId === "onicord-bot") {
     return {
       nickname: "Onicord",
@@ -112,7 +195,7 @@ export function resolveAuthorDisplay(
   // 1. Self profile display
   if (profile?.id && (authorId === profile.id || authorId === "self")) {
     const effective = serverScope ? getEffectiveProfile(profile, serverScope) : profile;
-    return { nickname: effective.nickname, avatar: effective.avatar ?? null };
+    return { nickname: effective?.nickname || "Usuario", avatar: effective?.avatar ?? null };
   }
 
   // 2. Server savedMembers display (takes priority for current server nicknames & avatars)
@@ -133,7 +216,7 @@ export function resolveAuthorDisplay(
   }
 
   // 4. Online peer lookup
-  let peer = null;
+  let peer: PeerLike | null | undefined = null;
   if (peers instanceof Map) {
     peer = peers.get(authorId);
   } else if (Array.isArray(peers)) {
@@ -145,7 +228,9 @@ export function resolveAuthorDisplay(
     let effAvatar = peer.avatar;
     if (serverScope && peer.serverProfiles) {
       const scopeKey = String(serverScope).trim().toUpperCase();
-      const override = peer.serverProfiles[scopeKey] || peer.serverProfiles[serverScope];
+      const override =
+        peer.serverProfiles[scopeKey] ||
+        (typeof serverScope === "string" ? peer.serverProfiles[serverScope] : undefined);
       if (override?.nickname) effNickname = override.nickname;
       if (override?.avatar !== undefined && override?.avatar !== null && override?.avatar !== "") {
         effAvatar = override.avatar;
@@ -167,9 +252,11 @@ export function resolveAuthorDisplay(
   };
 }
 
-export function buildPeerLookup(peers) {
+export function buildPeerLookup(
+  peers?: Map<string, PeerLike> | PeerLike[] | null
+): Map<string, PeerLike> {
   if (peers instanceof Map) return peers;
-  const byKey = new Map();
+  const byKey = new Map<string, PeerLike>();
   if (Array.isArray(peers)) {
     for (const peer of peers) {
       if (peer && peer.id) byKey.set(peer.id, peer);
@@ -180,7 +267,10 @@ export function buildPeerLookup(peers) {
   return byKey;
 }
 
-export function getPluginLocalizedMeta(plugin, language = "es") {
+export function getPluginLocalizedMeta(
+  plugin: PluginLike | null | undefined,
+  language = "es"
+): PluginLocalizedMeta {
   if (!plugin) return { name: "", description: "" };
   const langKey = String(language || "en").substring(0, 2).toLowerCase();
   const localized = plugin.locales?.[langKey];
@@ -194,10 +284,13 @@ export function getPluginLocalizedMeta(plugin, language = "es") {
 
 /**
  * Resolves a clean, human-readable author nickname and avatar for notifications.
- * Accurately recognizes webhooks, plugins/complements, bots, server members, and peers,
- * avoiding raw IDs or ambiguous fallbacks like "Alguien".
  */
-export function getNotificationAuthor(msg, server = null, profile = null, peers = null) {
+export function getNotificationAuthor(
+  msg?: AuthorFallbackLike | null,
+  server: ServerRefLike | string | null = null,
+  profile: ProfileLike | null = null,
+  peers: Map<string, PeerLike> | PeerLike[] | null = null
+): { nickname: string; avatar: string | null } {
   if (!msg) return { nickname: "Usuario", avatar: null };
 
   // 1. Webhook
@@ -247,7 +340,7 @@ export function getNotificationAuthor(msg, server = null, profile = null, peers 
 export const MAX_SERVER_PROFILE_IMAGE_SIZE = 8 * 1024 * 1024;
 const SUPPORTED_IMAGE_EXTENSIONS = [".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".bmp", ".avif"];
 
-function isSupportedImageFileName(fileName = "") {
+function isSupportedImageFileName(fileName = ""): boolean {
   if (!fileName || typeof fileName !== "string") return false;
   const dotIdx = fileName.lastIndexOf(".");
   if (dotIdx === -1) return false;
@@ -258,15 +351,17 @@ function isSupportedImageFileName(fileName = "") {
 /**
  * Extracts image attachments encoded via `[FILE_ATTACHMENT]:` inside a chat message.
  */
-export function extractImageAttachmentsFromMessage(msg) {
+export function extractImageAttachmentsFromMessage(
+  msg?: { text?: string } | null
+): ImageAttachmentItem[] {
   if (!msg || typeof msg.text !== "string" || !msg.text.includes("[FILE_ATTACHMENT]:")) {
     return [];
   }
   const parts = msg.text.split("[FILE_ATTACHMENT]:");
-  const images = [];
+  const images: ImageAttachmentItem[] = [];
   for (let i = 1; i < parts.length; i++) {
     try {
-      const parsed = JSON.parse(parts[i]);
+      const parsed = JSON.parse(parts[i]) as ImageAttachmentItem;
       if (parsed && isSupportedImageFileName(parsed.name)) {
         images.push(parsed);
       }
@@ -285,7 +380,12 @@ export async function resolveMessageImageLocalPath({
   msg,
   isMyMessage = false,
   fileProgress = {},
-}) {
+}: {
+  imageAtt?: ImageAttachmentItem | null;
+  msg?: { roomCode?: string } | null;
+  isMyMessage?: boolean;
+  fileProgress?: Record<string, { localPath?: string | null } | undefined>;
+}): Promise<string | null> {
   if (!imageAtt) return null;
 
   const directPath = imageAtt.localPath || (imageAtt.id ? fileProgress?.[imageAtt.id]?.localPath : null);
@@ -320,7 +420,14 @@ export async function applyServerProfileImageFromUrl({
   roomCode = null,
   field = "avatar",
   currentProfile = null,
-}) {
+}: {
+  mediaUrl?: string | null;
+  fileName?: string;
+  server?: ServerRefLike | null;
+  roomCode?: string | null;
+  field?: "avatar" | "banner";
+  currentProfile?: (UserProfile & ProfileLike) | null;
+}): Promise<UserProfile> {
   if (field !== "avatar" && field !== "banner") {
     throw new Error("UNSUPPORTED_FIELD");
   }
@@ -351,28 +458,28 @@ export async function applyServerProfileImageFromUrl({
     throw new Error("IMAGE_TOO_LARGE");
   }
 
-  const dataUrl = await new Promise((resolve, reject) => {
+  const dataUrl = await new Promise<string>((resolve, reject) => {
     const reader = new FileReader();
-    reader.onload = () => resolve(reader.result);
+    reader.onload = () => resolve(String(reader.result || ""));
     reader.onerror = () => reject(new Error("IMAGE_READ_FAILED"));
     reader.readAsDataURL(blob);
   });
 
-  const baseProfile =
+  const baseProfile: ProfileLike | null =
     currentProfile?.nickname?.trim()
       ? currentProfile
-      : (await window.electronAPI.loadProfile?.()) || currentProfile;
+      : ((await window.electronAPI.loadProfile?.()) as ProfileLike | null) || currentProfile;
 
   if (!baseProfile?.nickname?.trim()) {
     throw new Error("PROFILE_NOT_READY");
   }
 
-  const existingServerProfiles =
+  const existingServerProfiles: Record<string, ServerProfileOverride | undefined> =
     baseProfile.serverProfiles && typeof baseProfile.serverProfiles === "object"
       ? baseProfile.serverProfiles
       : {};
 
-  const existingOverride =
+  const existingOverride: ServerProfileOverride =
     existingServerProfiles[scopeKey] ||
     existingServerProfiles[String(rawScope).trim()] ||
     {};
@@ -388,8 +495,10 @@ export async function applyServerProfileImageFromUrl({
 
   const saved = await window.electronAPI.saveProfile({
     ...baseProfile,
+    nickname: baseProfile.nickname,
+    avatar: baseProfile.avatar ?? null,
     serverProfiles: updatedServerProfiles,
-  });
+  } as UserProfile);
 
   window.dispatchEvent(new CustomEvent("onicord:profile-updated", { detail: saved }));
   return saved;

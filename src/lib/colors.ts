@@ -1,6 +1,35 @@
 import { updateDynamicAppIcon } from "./dynamicIcon";
 
-export const APP_COLORS = {
+export interface AppColorEntry {
+  key: string;
+  name: string;
+  rawRgb: string;
+  rgbVar: string;
+  colorVar: string;
+  isLight: boolean;
+  isStructure?: boolean;
+}
+
+export interface RgbColor {
+  r: number;
+  g: number;
+  b: number;
+}
+
+export interface HslColor {
+  h: number;
+  s: number;
+  l: number;
+}
+
+export interface DynamicThemeOptions {
+  accentKeyOrHex?: string;
+  saturationPercentage?: number;
+  lightnessOffset?: number;
+  mode?: "dark" | "light" | string;
+}
+
+export const APP_COLORS: Record<string, AppColorEntry> = {
   default: {
     key: "default",
     name: "Default",
@@ -156,7 +185,7 @@ export const APP_COLORS = {
  * Derived from APP_COLORS to avoid duplicating values.
  * Used by App.jsx to apply the active accent CSS variable on boot.
  */
-export const ACCENT_PALETTE = Object.fromEntries(
+export const ACCENT_PALETTE: Record<string, string> = Object.fromEntries(
   Object.values(APP_COLORS)
     .filter((c) => !c.isStructure)
     .map((c) => [c.key, c.rawRgb])
@@ -166,7 +195,7 @@ export const ACCENT_PALETTE = Object.fromEntries(
  * Balanced vibrant palette for Light Mode (brighter than Catppuccin Latte,
  * while preserving readable contrast on light surfaces).
  */
-export const ACCENT_PALETTE_LIGHT = {
+export const ACCENT_PALETTE_LIGHT: Record<string, string> = {
   lavender: "126 146 254",
   rosewater: "224 148 134",
   flamingo: "228 130 134",
@@ -183,7 +212,7 @@ export const ACCENT_PALETTE_LIGHT = {
   blue: "62 128 248",
 };
 
-const SEMANTIC_VAR_MAP = {
+const SEMANTIC_VAR_MAP: Record<string, string[]> = {
   red: ["--onicord-danger", "--onicord-red", "--color-red-rgb"],
   green: ["--onicord-success", "--color-green-rgb"],
   sapphire: ["--onicord-sapphire", "--color-sapphire-rgb"],
@@ -202,8 +231,8 @@ const SEMANTIC_VAR_MAP = {
 /**
  * Returns "#11111b" or "#ffffff" for optimal contrast against an RGB background.
  */
-function getContrastTextColor(r, g, b) {
-  const toLinear = (v) => {
+function getContrastTextColor(r: number, g: number, b: number): string {
+  const toLinear = (v: number): number => {
     const s = v / 255;
     return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
   };
@@ -214,12 +243,13 @@ function getContrastTextColor(r, g, b) {
 /**
  * Converts RGB channels (0-255) to HSL ({ h: 0..360, s: 0..100, l: 0..100 })
  */
-export function rgbToHsl(r, g, b) {
+export function rgbToHsl(r: number, g: number, b: number): HslColor {
   r /= 255;
   g /= 255;
   b /= 255;
   const max = Math.max(r, g, b), min = Math.min(r, g, b);
-  let h = 0, s = 0, l = (max + min) / 2;
+  let h = 0, s = 0;
+  const l = (max + min) / 2;
 
   if (max !== min) {
     const d = max - min;
@@ -238,17 +268,17 @@ export function rgbToHsl(r, g, b) {
 /**
  * Converts HSL ({ h: 0..360, s: 0..100, l: 0..100 }) to RGB string ("r g b")
  */
-export function hslToRawRgb(h, s, l) {
+export function hslToRawRgb(h: number, s: number, l: number): string {
   h /= 360;
   s /= 100;
   l /= 100;
 
-  let r, g, b;
+  let r: number, g: number, b: number;
 
   if (s === 0) {
     r = g = b = l;
   } else {
-    const hue2rgb = (p, q, t) => {
+    const hue2rgb = (p: number, q: number, t: number): number => {
       if (t < 0) t += 1;
       if (t > 1) t -= 1;
       if (t < 1 / 6) return p + (q - p) * 6 * t;
@@ -270,7 +300,7 @@ export function hslToRawRgb(h, s, l) {
 /**
  * Parses hex string or "R G B" space separated string to { r, g, b }
  */
-export function parseRgb(colorStr) {
+export function parseRgb(colorStr?: string | null): RgbColor {
   if (!colorStr) return { r: 180, g: 190, b: 254 };
   if (colorStr.startsWith("#")) {
     const hex = colorStr.replace("#", "");
@@ -357,7 +387,7 @@ export function applyDynamicTheme({
   saturationPercentage = 50,
   lightnessOffset = 0,
   mode = "dark",
-}) {
+}: DynamicThemeOptions = {}): void {
   if (typeof document === "undefined") return;
 
   const root = document.documentElement;
