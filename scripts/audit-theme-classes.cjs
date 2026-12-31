@@ -62,6 +62,19 @@ const PATTERNS = [
 
 const EXTENSIONS = new Set([".js", ".jsx", ".ts", ".tsx", ".css"]);
 
+function matchesSkip(rel, skip) {
+  if (rel === skip || rel.startsWith(skip)) return true;
+  if (skip.endsWith(".jsx")) {
+    const tsxSkip = skip.slice(0, -4) + ".tsx";
+    return rel === tsxSkip;
+  }
+  if (skip.endsWith(".js")) {
+    const tsSkip = skip.slice(0, -3) + ".ts";
+    return rel === tsSkip;
+  }
+  return false;
+}
+
 function walk(dir, out = []) {
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
     const full = path.join(dir, entry.name);
@@ -79,10 +92,10 @@ let totalMatches = 0;
 
 for (const file of walk(ROOT)) {
   const rel = path.relative(path.resolve(__dirname, ".."), file).replace(/\\/g, "/");
-  if (INFRA_SKIP_PATHS.some((skip) => rel.startsWith(skip) || rel === skip)) continue;
+  if (INFRA_SKIP_PATHS.some((skip) => matchesSkip(rel, skip))) continue;
   if (fileFilter && !rel.toLowerCase().includes(fileFilter)) continue;
 
-  const isDecorative = FLAME_AND_DECOR_SKIP.some((skip) => rel.startsWith(skip) || rel === skip);
+  const isDecorative = FLAME_AND_DECOR_SKIP.some((skip) => matchesSkip(rel, skip));
   const lines = fs.readFileSync(file, "utf8").split(/\r?\n/);
   const fileHits = [];
   const counts = {};

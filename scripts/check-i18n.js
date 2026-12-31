@@ -41,7 +41,12 @@ const SKIP_PATHS = [
 
 function shouldSkipPath(fullPath) {
   const normalized = path.resolve(fullPath);
-  return SKIP_PATHS.some((skip) => normalized === skip || normalized.startsWith(skip + path.sep));
+  return SKIP_PATHS.some((skip) => {
+    if (normalized === skip || normalized.startsWith(skip + path.sep)) return true;
+    if (skip.endsWith('.jsx')) return normalized === skip.slice(0, -4) + '.tsx';
+    if (skip.endsWith('.js')) return normalized === skip.slice(0, -3) + '.ts';
+    return false;
+  });
 }
 
 function scanDirectory(dir) {
