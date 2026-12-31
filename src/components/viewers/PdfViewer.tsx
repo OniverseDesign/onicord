@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useCallback, memo } from "react";
+import { useEffect, useRef, useState, useCallback, memo, type WheelEvent as ReactWheelEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import * as pdfjsLib from "pdfjs-dist";
@@ -11,6 +11,19 @@ pdfjsLib.GlobalWorkerOptions.workerSrc = new URL(
   import.meta.url
 ).toString();
 
+interface PdfRenderTaskLike {
+  promise: Promise<void>;
+  cancel: () => void;
+}
+
+interface PdfPageItemProps {
+  pdfDoc: pdfjsLib.PDFDocumentProxy | null;
+  pageNum: number;
+  scale: number;
+  expectedWidth: number;
+  expectedHeight: number;
+}
+
 // Individual virtualized page canvas component with text-layer selection & render cancellation
 const PdfPageItem = memo(function PdfPageItem({
   pdfDoc,
@@ -18,14 +31,14 @@ const PdfPageItem = memo(function PdfPageItem({
   scale,
   expectedWidth,
   expectedHeight,
-}) {
-  const canvasRef = useRef(null);
-  const textLayerRef = useRef(null);
+}: PdfPageItemProps) {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const textLayerRef = useRef<HTMLDivElement | null>(null);
   const [pageDimensions, setPageDimensions] = useState({
     width: expectedWidth || 0,
     height: expectedHeight || 0,
   });
-  const [pageError, setPageError] = useState(null);
+  const [pageError, setPageError] = useState<string | null>(null);
 
   useEffect(() => {
     if (expectedWidth && expectedHeight) {
@@ -35,8 +48,8 @@ const PdfPageItem = memo(function PdfPageItem({
 
   useEffect(() => {
     let cancelled = false;
-    let renderTask = null;
-    let textLayer = null;
+    let renderTask: PdfRenderTaskLike | null = null;
+    let textLayer: pdfjsLib.TextLayer | null = null;
 
     const render = async () => {
       if (!pdfDoc || !canvasRef.current) return;
@@ -54,6 +67,7 @@ const PdfPageItem = memo(function PdfPageItem({
         if (!canvas) return;
 
         const ctx = canvas.getContext("2d");
+        if (!ctx) return;
         const dpr = Math.min(window.devicePixelRatio || 1, 2);
 
         canvas.width = Math.round(width * dpr);
@@ -65,7 +79,7 @@ const PdfPageItem = memo(function PdfPageItem({
           transform: dpr !== 1 ? [dpr, 0, 0, dpr, 0, 0] : undefined,
         };
 
-        renderTask = page.render(renderContext);
+        renderTask = page.render(renderContext as never);
         await renderTask.promise;
 
         if (cancelled) return;
@@ -84,9 +98,11 @@ const PdfPageItem = memo(function PdfPageItem({
           await textLayer.render();
         }
       } catch (err) {
-        if (!cancelled && err?.name !== "RenderingCancelledException") {
+        const errName = err instanceof Error ? err.name : "";
+        const errMsg = err instanceof Error ? err.message : String(err);
+        if (!cancelled && errName !== "RenderingCancelledException") {
           console.error(`[PdfViewer] Error rendering page ${pageNum}:`, err);
-          setPageError(err.message);
+          setPageError(errMsg);
         }
       }
     };
@@ -147,20 +163,25 @@ const PdfPageItem = memo(function PdfPageItem({
   );
 });
 
-export default function PdfViewer({ filePath, className = "" }) {
+export interface PdfViewerProps {
+  filePath: string;
+  className?: string;
+}
+
+export default function PdfViewer({ filePath, className = "" }: PdfViewerProps) {
   const { t } = useTranslation();
-  const [pdfDoc, setPdfDoc] = useState(null);
+  const [pdfDoc, setPdfDoc] = useState<pdfjsLib.PDFDocumentProxy | null>(null);
   const [totalPages, setTotalPages] = useState(0);
   const [scale, setScale] = useState(1.0);
   const [autoFit, setAutoFit] = useState(true);
-  const [basePageSize, setBasePageSize] = useState(null);
+  const [basePageSize, setBasePageSize] = useState<{ width: number; height: number } | null>(null);
   const [containerWidth, setContainerWidth] = useState(0);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(null);
+  const [error, setError] = useState<string | null>(null);
   const [visiblePage, setVisiblePage] = useState(1);
-  const scrollContainerRef = useRef(null);
+  const scrollContainerRef = useRef<HTMLDivElement | null>(null);
 
-  const calculateFitScale = useCallback((cWidth, bWidth) => {
+  const calculateFitScale = useCallback((cWidth: number, bWidth: number): number => {
     if (!cWidth || !bWidth) return 1.0;
     // Padding inside row is p-3 (12px * 2 = 24px) plus vertical scrollbar (~16px) -> 44px buffer
     const availableWidth = Math.max(200, cWidth - 44);
@@ -199,11 +220,11 @@ export default function PdfViewer({ filePath, className = "" }) {
       setLoading(true);
       setError(null);
       try {
-        let data;
+        let data: { data: Uint8Array } | { url: string };
         if (window.electronAPI?.readBinaryFile) {
           const buffer = await window.electronAPI.readBinaryFile(filePath);
           if (!buffer) throw new Error("No se pudo leer el archivo");
-          data = { data: new Uint8Array(buffer) };
+          data = { data: new Uint8Array(buffer as ArrayBuffer) };
         } else {
           data = { url: filePath };
         }
@@ -233,7 +254,7 @@ export default function PdfViewer({ filePath, className = "" }) {
           console.warn("[PdfViewer] Could not read page 1 dimensions:", pageErr);
         }
       } catch (err) {
-        if (!cancelled) setError(err.message);
+        if (!cancelled) setError(err instanceof Error ? err.message : String(err));
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -275,7 +296,7 @@ export default function PdfViewer({ filePath, className = "" }) {
   }, [rowVirtualizer]);
 
   // Scroll to a specific page
-  const goToPage = useCallback((pageNum) => {
+  const goToPage = useCallback((pageNum: number) => {
     if (pageNum < 1 || pageNum > totalPages) return;
     rowVirtualizer.scrollToIndex(pageNum - 1, { align: "start", behavior: "smooth" });
     setVisiblePage(pageNum);
@@ -309,7 +330,7 @@ export default function PdfViewer({ filePath, className = "" }) {
     }
   };
 
-  const handleWheel = (e) => {
+  const handleWheel = (e: ReactWheelEvent<HTMLDivElement>) => {
     if (e.ctrlKey || e.metaKey) {
       e.preventDefault();
       setAutoFit(false);
