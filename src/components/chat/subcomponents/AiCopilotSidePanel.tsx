@@ -1,8 +1,15 @@
-import { useState, useRef, useEffect, useMemo } from "react";
+import {
+  useState,
+  useRef,
+  useEffect,
+  useMemo,
+  type ChangeEvent,
+  type KeyboardEvent as ReactKeyboardEvent,
+} from "react";
 import { useTranslation } from "react-i18next";
 import MaterialIcon from "../../icons/MaterialIcon";
 import Tooltip from "../../ui/Tooltip";
-import ContextMenu from "../../ui/ContextMenu";
+import ContextMenu, { type ContextMenuActionItem } from "../../ui/ContextMenu";
 import { buildInputContextMenuItems } from "../../../lib/inputContextMenu";
 import { useAiCopilotStore, AI_PROVIDER_PRESETS } from "../../../stores/useAiCopilotStore";
 import {
@@ -14,7 +21,72 @@ import { safeParseArgs } from "../../../lib/aiCopilotToolExecutor";
 import FormattedContent from "./CopilotFormattedContent";
 import ToolCallCard from "./CopilotToolCallCard";
 
-function formatSessionTime(timestamp, t) {
+interface MentionMatch {
+  query: string;
+  startIndex: number;
+  endIndex: number;
+}
+
+interface CopilotChipLike {
+  id: string;
+  type: string;
+  label: string;
+  messageId?: string;
+  channelId?: string | null;
+  channelType?: string;
+  authorId?: string | null;
+  memberId?: string;
+  roles?: string;
+  summary?: unknown;
+  attachment?: unknown;
+  [key: string]: unknown;
+}
+
+interface MentionCandidate {
+  id: string;
+  group: string;
+  icon: string;
+  label: string;
+  sublabel: string | null;
+  blockedExternal?: boolean;
+  chip: CopilotChipLike;
+}
+
+interface CopilotRoomContext {
+  channelId?: string;
+  channelName?: string;
+  profile?: { id?: string; [key: string]: unknown };
+  getRecentMessages?: (limit?: number) => Array<{
+    id: string;
+    isSystemMessage?: boolean;
+    authorId?: string;
+    [key: string]: unknown;
+  }>;
+  getMentionCandidates?: () => {
+    channels?: Array<{ id: string; name: string; type: string }>;
+    members?: Array<{ id: string; nickname: string; rolesText?: string }>;
+  };
+  [key: string]: unknown;
+}
+
+interface ProviderModelGroup {
+  providerId: string;
+  label: string;
+  shortLabel: string;
+  isCurrent: boolean;
+  models: string[];
+}
+
+export interface AiCopilotSidePanelProps {
+  scopeKey: string;
+  roomContext?: CopilotRoomContext;
+  onOpenSettings?: () => void;
+}
+
+function formatSessionTime(
+  timestamp: unknown,
+  t: (key: string, defaultValue: string) => string
+) {
   const ts = Number(timestamp);
   if (!Number.isFinite(ts) || ts <= 0) return "";
   const diffMs = Date.now() - ts;
@@ -32,7 +104,7 @@ function formatSessionTime(timestamp, t) {
   }
 }
 
-function getActiveMentionMatch(text, cursorPos) {
+function getActiveMentionMatch(text: string, cursorPos: number | null | undefined): MentionMatch | null {
   const before = String(text || "").slice(0, cursorPos ?? String(text || "").length);
   const match = before.match(/(?:^|\s)@([^\s@]*)$/);
   if (!match) return null;
@@ -48,19 +120,29 @@ export default function AiCopilotSidePanel({
   scopeKey,
   roomContext,
   onOpenSettings,
-}) {
+}: AiCopilotSidePanelProps) {
   const { t } = useTranslation();
   const [inputText, setInputText] = useState("");
-  const [openMenu, setOpenMenu] = useState(null); // "model" | "approval" | "mention" | "history" | null
-  const [modelMenuRect, setModelMenuRect] = useState(null);
-  const [textMenu, setTextMenu] = useState(null);
-  const [mentionMatch, setMentionMatch] = useState(null);
-  const listEndRef = useRef(null);
-  const scrollContainerRef = useRef(null);
-  const headerMenuRef = useRef(null);
-  const composerRef = useRef(null);
-  const modelTriggerRef = useRef(null);
-  const textareaRef = useRef(null);
+  const [openMenu, setOpenMenu] = useState<"model" | "approval" | "mention" | "history" | null>(null); // "model" | "approval" | "mention" | "history" | null
+  const [modelMenuRect, setModelMenuRect] = useState<{
+    top: number;
+    left: number;
+    right: number;
+    bottom: number;
+  } | null>(null);
+  const [textMenu, setTextMenu] = useState<{
+    x: number;
+    y: number;
+    start: number;
+    end: number;
+  } | null>(null);
+  const [mentionMatch, setMentionMatch] = useState<MentionMatch | null>(null);
+  const listEndRef = useRef<HTMLDivElement | null>(null);
+  const scrollContainerRef = useRef<HTMLDivElement | null>(null);
+  const headerMenuRef = useRef<HTMLDivElement | null>(null);
+  const composerRef = useRef<HTMLDivElement | null>(null);
+  const modelTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const isNearBottomRef = useRef(true);
 
   const config = useAiCopilotStore((s) => s.config);
@@ -92,14 +174,15 @@ export default function AiCopilotSidePanel({
   useEffect(() => {
     // ContextMenu manages its own outside-click and Escape handling
     if (!openMenu || openMenu === "model") return;
-    const handlePointerDown = (e) => {
-      const inComposer = composerRef.current && composerRef.current.contains(e.target);
-      const inHeader = headerMenuRef.current && headerMenuRef.current.contains(e.target);
+    const handlePointerDown = (e: PointerEvent) => {
+      const target = e.target as Node | null;
+      const inComposer = composerRef.current && target && composerRef.current.contains(target);
+      const inHeader = headerMenuRef.current && target && headerMenuRef.current.contains(target);
       if (!inComposer && !inHeader) {
         setOpenMenu(null);
       }
     };
-    const handleEscape = (e) => {
+    const handleEscape = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         setOpenMenu(null);
       }
@@ -117,15 +200,21 @@ export default function AiCopilotSidePanel({
     ? `${activeProviderPreset.shortLabel || activeProviderPreset.label} › ${config.model}`
     : t("aiCopilot.noModel", "Sin modelo configurado");
 
-  const providerModelGroups = useMemo(() => {
-    const profiles = config?.providerProfiles || {};
+  const providerModelGroups = useMemo<ProviderModelGroup[]>(() => {
+    const profiles = (config?.providerProfiles || {}) as Record<
+      string,
+      { baseUrl?: string; model?: string; models?: string[] } | undefined
+    >;
     const activePid = config?.provider || "ollama";
-    const groupMap = new Map();
+    const groupMap = new Map<string, ProviderModelGroup>();
 
-    const addGroup = (pid, entry) => {
+    const addGroup = (
+      pid: string,
+      entry: { baseUrl?: string; model?: string; models?: string[] } | null | undefined
+    ) => {
       const preset = AI_PROVIDER_PRESETS[pid] || AI_PROVIDER_PRESETS.custom;
       const isCurrent = pid === activePid;
-      const modelSet = new Set();
+      const modelSet = new Set<string>();
       if (Array.isArray(entry?.models)) {
         for (const m of entry.models) {
           const trimmed = String(m || "").trim();
@@ -220,10 +309,10 @@ export default function AiCopilotSidePanel({
     [t]
   );
 
-  const mentionCandidates = useMemo(() => {
+  const mentionCandidates = useMemo<MentionCandidate[]>(() => {
     if (openMenu !== "mention") return [];
     const query = mentionMatch?.query || "";
-    const items = [];
+    const items: MentionCandidate[] = [];
 
     // 1. Recent messages & attachments from current channel
     const recentMsgs = roomContext?.getRecentMessages ? roomContext.getRecentMessages(25) : [];
@@ -330,9 +419,9 @@ export default function AiCopilotSidePanel({
     setOpenMenu(next);
   };
 
-  const modelContextMenuItems = useMemo(() => {
+  const modelContextMenuItems = useMemo<ContextMenuActionItem[]>(() => {
     return providerModelGroups.map((group) => {
-      const modelItems =
+      const modelItems: ContextMenuActionItem[] =
         group.models.length === 0
           ? [
               {
@@ -374,11 +463,13 @@ export default function AiCopilotSidePanel({
     [rawMessages]
   );
 
-  const toolResultsByCallId = useMemo(() => {
-    const map = {};
+  const toolResultsByCallId = useMemo<
+    Record<string, { status: string; result: unknown }>
+  >(() => {
+    const map: Record<string, { status: string; result: unknown }> = {};
     for (const m of rawMessages) {
       if (m && m.role === "tool" && m.toolCallId) {
-        const parsed = safeParseArgs(m.content);
+        const parsed = safeParseArgs(m.content) as { rejected?: boolean } | null;
         map[m.toolCallId] = {
           status: parsed?.rejected ? "rejected" : "approved",
           result: parsed,
@@ -411,7 +502,7 @@ export default function AiCopilotSidePanel({
     }
   }, [messages]);
 
-  const handleTextChange = (e) => {
+  const handleTextChange = (e: ChangeEvent<HTMLTextAreaElement>) => {
     const val = e.target.value;
     setInputText(val);
     const match = getActiveMentionMatch(val, e.target.selectionStart);
@@ -424,7 +515,7 @@ export default function AiCopilotSidePanel({
     }
   };
 
-  const handleSelectMention = (candidate) => {
+  const handleSelectMention = (candidate: MentionCandidate) => {
     if (!candidate?.chip) return;
     addContextChip(scopeKey, candidate.chip);
     if (mentionMatch) {
@@ -438,7 +529,7 @@ export default function AiCopilotSidePanel({
     textareaRef.current?.focus();
   };
 
-  const handleSubmit = async (customPrompt = null) => {
+  const handleSubmit = async (customPrompt: string | null = null) => {
     const text = typeof customPrompt === "string" ? customPrompt : inputText;
     if (!text.trim() || !isConfigured || isStreamingHere) return;
     if (typeof customPrompt !== "string") {
@@ -454,7 +545,7 @@ export default function AiCopilotSidePanel({
     });
   };
 
-  const handleKeyDown = (e) => {
+  const handleKeyDown = (e: ReactKeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
       if (openMenu === "mention" && mentionCandidates.length > 0) {
@@ -532,8 +623,8 @@ export default function AiCopilotSidePanel({
               ) : (
                 historySessions.map((session) => {
                   const isActive = session.id === activeSessionId;
-                  const relTime = formatSessionTime(session.updatedAt, t);
-                  const metaParts = [];
+                  const relTime = formatSessionTime(session.updatedAt, (k, d) => t(k, d));
+                  const metaParts: string[] = [];
                   if (session.channelName) metaParts.push(`#${session.channelName}`);
                   if (relTime) metaParts.push(relTime);
                   const metaText = metaParts.join(" · ");
@@ -696,7 +787,7 @@ export default function AiCopilotSidePanel({
                               className="p-2 rounded-lg bg-onicord-warning/10 border border-onicord-warning/30 text-2xs text-onicord-warning flex items-start gap-1.5"
                             >
                               <MaterialIcon name="lock" size={13} className="shrink-0 mt-0.5" />
-                              <span>{warn}</span>
+                              <span>{String(warn)}</span>
                             </div>
                           ))}
                         </div>
@@ -709,7 +800,7 @@ export default function AiCopilotSidePanel({
               }
 
               const isThinkingNow =
-                msg.status === "streaming" && !msg.content && !(msg.toolCalls?.length > 0);
+                msg.status === "streaming" && !msg.content && !((msg.toolCalls?.length ?? 0) > 0);
 
               return (
                 <div key={msg.id} className="w-full space-y-2.5 text-sm text-onicord-text">
@@ -755,10 +846,14 @@ export default function AiCopilotSidePanel({
                         key={tc.id}
                         toolCall={tc}
                         approvalEntry={
-                          pendingApprovals[tc.id] ||
-                          toolResultsByCallId[tc.id] || { status: "expired" }
+                          (pendingApprovals[tc.id] ||
+                            toolResultsByCallId[tc.id] || { status: "expired" }) as Parameters<
+                            typeof ToolCallCard
+                          >[0]["approvalEntry"]
                         }
-                        roomContext={roomContext}
+                        roomContext={
+                          roomContext as Parameters<typeof ToolCallCard>[0]["roomContext"]
+                        }
                         onApprove={() =>
                           resolveToolApproval({
                             scopeKey,
@@ -925,7 +1020,7 @@ export default function AiCopilotSidePanel({
               zIndex="var(--z-popover, 50)"
               title={t("contextMenu.editOptions", "Opciones de edición")}
               items={buildInputContextMenuItems({
-                t,
+                t: (k, d) => t(k, d ?? k),
                 data: { start: textMenu.start, end: textMenu.end },
                 input: inputText,
                 setInput: setInputText,

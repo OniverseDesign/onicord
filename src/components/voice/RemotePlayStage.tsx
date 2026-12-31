@@ -6,6 +6,19 @@ import Tooltip from "../ui/Tooltip";
 import { useGamingSessionStore } from "../../stores/useGamingSessionStore";
 import { soundEngine } from "../../lib/soundEngine";
 
+interface RemotePlayGuest {
+  gamepad?: boolean;
+  mouse?: boolean;
+  keyboard?: boolean;
+  [key: string]: unknown;
+}
+
+interface RemotePlayPermissions {
+  gamepad?: boolean;
+  mouse?: boolean;
+  keyboard?: boolean;
+}
+
 const QUALITY_PRESETS = [
   { id: "720p60", label: "720p · 60 FPS", width: 1280, height: 720, fps: 60, bitrateMbps: 10 },
   { id: "1080p60", label: "1080p · 60 FPS", width: 1920, height: 1080, fps: 60, bitrateMbps: 20 },
@@ -19,19 +32,22 @@ export default function RemotePlayStage() {
   const closeStage = useGamingSessionStore((s) => s.closeStage);
   const launchNativeMoonlight = useGamingSessionStore((s) => s.launchNativeMoonlight);
 
-  const stageRef = useRef(null);
-  const iframeRef = useRef(null);
+  const stageRef = useRef<HTMLDivElement | null>(null);
+  const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [showControls, setShowControls] = useState(true);
   const [qualityId, setQualityId] = useState("1080p60");
-  const [openMenu, setOpenMenu] = useState(null);
+  const [openMenu, setOpenMenu] = useState<string | null>(null);
   const [gamepadConnected, setGamepadConnected] = useState(false);
-  const hideTimerRef = useRef(null);
+  const hideTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const isHost = Boolean(remotePlayStatus.isHost);
-  const guests = Array.isArray(remotePlayStatus.guests) ? remotePlayStatus.guests : [];
+  const guests = (
+    Array.isArray(remotePlayStatus.guests) ? remotePlayStatus.guests : []
+  ) as RemotePlayGuest[];
   const currentGuestSelf = guests.length > 0 ? guests[0] : null;
-  const globalPerms = remotePlayStatus.globalPermissions || {};
+  const globalPerms = (remotePlayStatus.globalPermissions ||
+    {}) as RemotePlayPermissions;
   const gamepadEnabled = Boolean(currentGuestSelf?.gamepad ?? globalPerms.gamepad);
   const mouseEnabled = Boolean(currentGuestSelf?.mouse ?? globalPerms.mouse);
   const keyboardEnabled = Boolean(currentGuestSelf?.keyboard ?? globalPerms.keyboard);
@@ -105,8 +121,8 @@ export default function RemotePlayStage() {
     soundEngine.playNav("select");
     launchNativeMoonlight({
       hostIp: remotePlayStatus.hostIp,
-      appName: remotePlayStatus.gameName || "Desktop",
-    }).catch((err) => {
+      appName: String(remotePlayStatus.gameName || "Desktop"),
+    }).catch((err: unknown) => {
       window.dispatchEvent(
         new CustomEvent("onicord:toast", {
           detail: {
@@ -114,7 +130,7 @@ export default function RemotePlayStage() {
             type: "danger",
             icon: "error",
             title: t("remotePlay.moonlightError", "No se pudo abrir Moonlight nativo"),
-            message: err?.message || "",
+            message: err instanceof Error ? err.message : "",
           },
         })
       );
@@ -202,7 +218,7 @@ export default function RemotePlayStage() {
           <iframe
             ref={iframeRef}
             title={remotePlayStatus.gameName || t("remotePlay.title", "Remote Play")}
-            src={remotePlayStatus.bridgeUrl}
+            src={String(remotePlayStatus.bridgeUrl)}
             tabIndex={allowKeyboardToIframe ? 0 : -1}
             allow="gamepad; fullscreen; autoplay"
             className={`w-full h-full border-0 bg-onicord-base ${allowPointerToIframe ? "" : "pointer-events-none"}`}

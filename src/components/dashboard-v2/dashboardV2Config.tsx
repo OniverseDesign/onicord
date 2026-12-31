@@ -1,3 +1,4 @@
+import type { ComponentType } from "react";
 import HoraWidgetV2 from "./widgets/HoraWidgetV2";
 import WeatherWidgetV2 from "./widgets/WeatherWidgetV2";
 import HardwareWidgetV2 from "./widgets/HardwareWidgetV2";
@@ -9,7 +10,47 @@ import SketchpadWidgetV2 from "./widgets/SketchpadWidgetV2";
 import NewsWidgetV2 from "./widgets/NewsWidgetV2";
 import PluginWidgetAdapterV2 from "./widgets/PluginWidgetAdapterV2";
 
-export const V2_WIDGET_REGISTRY = [
+export interface V2WidgetGeo {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+export interface PluginWidgetMeta {
+  fullId: string;
+  title?: string;
+  badgeText?: string;
+  description?: string;
+  bgVariant?: string;
+  defaultGeo?: V2WidgetGeo;
+  minW?: number;
+  minH?: number;
+  maxW?: number;
+  maxH?: number;
+  [key: string]: unknown;
+}
+
+export interface V2WidgetConfig {
+  id: string;
+  title: string;
+  description: string;
+  icon: string;
+  defaultSurface: string;
+  defaultGeo: V2WidgetGeo;
+  minW: number;
+  minH: number;
+  maxW: number;
+  maxH: number;
+  isV2Native: boolean;
+  defaultHidden?: boolean;
+  isPlugin?: boolean;
+  pluginMeta?: PluginWidgetMeta;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  component: ComponentType<any>;
+}
+
+export const V2_WIDGET_REGISTRY: V2WidgetConfig[] = [
   {
     id: "hora",
     title: "Hora",
@@ -139,8 +180,10 @@ export const V2_WIDGET_REGISTRY = [
   },
 ];
 
-export function buildCombinedV2Configs(pluginWidgets = []) {
-  const pluginConfigs = (pluginWidgets || []).map((pw) => ({
+export function buildCombinedV2Configs(
+  pluginWidgets: PluginWidgetMeta[] = []
+): V2WidgetConfig[] {
+  const pluginConfigs: V2WidgetConfig[] = (pluginWidgets || []).map((pw) => ({
     id: pw.fullId,
     title: pw.title || pw.badgeText || "Addon",
     description: pw.description || "Widget de complemento",

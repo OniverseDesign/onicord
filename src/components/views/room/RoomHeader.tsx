@@ -1,7 +1,35 @@
-import React from "react";
+import React, { type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import MaterialIcon from "../../icons/MaterialIcon";
 import Tooltip from "../../ui/Tooltip";
+
+export interface RoomHeaderDmUser {
+  nickname?: string;
+  avatar?: string | null;
+  verificationStatus?: string | null;
+  [key: string]: unknown;
+}
+
+export interface RoomHeaderTextChannel {
+  type?: string;
+  name?: string;
+  [key: string]: unknown;
+}
+
+export interface RoomHeaderProps {
+  resolvedDmUser?: RoomHeaderDmUser | null;
+  activeTextChannel?: RoomHeaderTextChannel | null;
+  inputValue: string;
+  setInputValue: (value: string) => void;
+  setSearchQuery: (value: string) => void;
+  isSearchFocused: boolean;
+  setIsSearchFocused: (focused: boolean) => void;
+  searchInputRef: RefObject<HTMLInputElement>;
+  onOpenPeerSecurity?: ((user: RoomHeaderDmUser) => void) | null;
+  showAiCopilotButton?: boolean;
+  isAiCopilotOpen?: boolean;
+  onToggleAiCopilot?: (() => void) | null;
+}
 
 export default function RoomHeader({
   resolvedDmUser,
@@ -16,7 +44,7 @@ export default function RoomHeader({
   showAiCopilotButton = false,
   isAiCopilotOpen = false,
   onToggleAiCopilot = null,
-}) {
+}: RoomHeaderProps) {
   const { t } = useTranslation();
 
   return (
@@ -122,7 +150,7 @@ export default function RoomHeader({
             if (e.key === "Escape") {
               setInputValue("");
               setSearchQuery("");
-              e.target.blur();
+              e.currentTarget.blur();
             }
           }}
           placeholder={

@@ -1,10 +1,10 @@
-import { useState, useEffect, useMemo, lazy, Suspense } from "react";
+import { useState, useEffect, useMemo, lazy, Suspense, type MouseEvent } from "react";
 import { useTranslation } from "react-i18next";
 
 const ScreenShareModal = lazy(() => import("../modals/ScreenShareModal"));
 import UserListItem from "../ui/UserListItem";
 import NetworkPopover from "../ui/NetworkPopover";
-import ContextMenu from "../ui/ContextMenu";
+import ContextMenu, { type ContextMenuEntry } from "../ui/ContextMenu";
 import Tooltip from "../ui/Tooltip";
 import MaterialIcon from "../icons/MaterialIcon";
 import { useStreamerModeStore } from "../../stores/useStreamerModeStore";
@@ -15,7 +15,109 @@ import {
   DESKTOP_AUDIO_CONSTRAINTS,
   acquireWebcamStream,
   acquireSystemAudioOnlyStream,
+  type PipPosition,
 } from "../../lib/voice/webcamCompositor";
+
+interface VoiceControlButton {
+  pluginId: string;
+  id: string;
+  icon?: string;
+  badge?: boolean;
+  tooltip?: string;
+  tooltips?: Record<string, string> | null;
+  locales?: Record<string, { voiceTooltip?: string; name?: string }> | null;
+  pluginName?: string;
+  [key: string]: unknown;
+}
+
+interface InstalledPluginInfo {
+  id: string;
+  enabled?: boolean;
+  voiceControlButtons?: Array<{ id: string; tooltips?: Record<string, string> }>;
+  locales?: Record<string, { voiceTooltip?: string; name?: string }>;
+  [key: string]: unknown;
+}
+
+interface PeerStatsEntry {
+  ping?: number;
+  packetLoss?: number;
+  [key: string]: unknown;
+}
+
+interface VoiceManagerLike {
+  subscribePeerStats?: (cb: (snapshot: Record<string, PeerStatsEntry>) => void) => () => void;
+  getLivePeerStats?: () => Record<string, PeerStatsEntry>;
+  applyDeviceSettings?: (updates: Record<string, unknown>) => void;
+  micErrorName?: string;
+  [key: string]: unknown;
+}
+
+interface UserPanelProfile {
+  nickname?: string;
+  avatar?: string | null;
+  status?: string;
+  showRichPresence?: boolean;
+  audio?: {
+    inputDeviceId?: string;
+    inputDeviceLabel?: string;
+    outputDeviceId?: string;
+    outputDeviceLabel?: string;
+    videoDeviceId?: string;
+    [key: string]: unknown;
+  };
+  general?: {
+    alwaysRelayVoice?: boolean;
+    [key: string]: unknown;
+  };
+  [key: string]: unknown;
+}
+
+export interface StreamStartOptions {
+  mode?: string;
+  resolution?: string;
+  gameMode?: boolean;
+  includeAudio?: boolean;
+  includeWebcam?: boolean;
+  webcamDeviceId?: string;
+  webcamPosition?: string;
+  webcamMirror?: boolean;
+  [key: string]: unknown;
+}
+
+interface UserPanelProps {
+  profile?: UserPanelProfile | null;
+  effectiveProfile?: UserPanelProfile | null;
+  inVoice?: boolean;
+  muted?: boolean;
+  deafened?: boolean;
+  voiceServerName?: string;
+  voiceChannelName?: string;
+  onToggleMute?: () => void;
+  onToggleDeafen?: () => void;
+  onDisconnect?: () => void;
+  onOpenAppSettings?: (tab?: string) => void;
+  onOpenServerSettings?: () => void;
+  onStreamStarted?: (
+    stream: MediaStream | null,
+    options: StreamStartOptions,
+    compositor: WebcamStreamCompositor | null
+  ) => void;
+  activeGame?: { name?: string; [key: string]: unknown } | null;
+  customStatus?: string | null;
+  connected?: boolean;
+  networkTopology?: string;
+  sfuHostId?: string | null;
+  localPeerId?: string | null;
+  voiceMembers?: unknown[];
+  managerRef?: { current: VoiceManagerLike | null } | null;
+  micHardwareError?: boolean;
+  micErrorMessage?: string | null;
+  voiceConnectionState?: string;
+  onRetryMicrophone?: (() => void) | null;
+  onReconnectVoice?: (() => void) | null;
+  onProfileChange?: (profile: UserPanelProfile) => void;
+  canShareVideo?: boolean;
+}
 
 export default function UserPanel({
   profile,
@@ -46,22 +148,29 @@ export default function UserPanel({
   onReconnectVoice = null,
   onProfileChange,
   canShareVideo = true,
-}) {
+}: UserPanelProps) {
   const { t, i18n } = useTranslation();
   const isStreamerMode = useStreamerModeStore((s) => s.isStreamerMode);
   const detectedApp = useStreamerModeStore((s) => s.detectedApp);
-  const [targetRect, setTargetRect] = useState(null);
+  const [targetRect, setTargetRect] = useState<DOMRect | null>(null);
   const [isNetworkPinned, setIsNetworkPinned] = useState(false);
   const [isModalOpen, setIsModalOpen] = useState(false);
-  const [contextMenu, setContextMenu] = useState(null);
-  const [deviceMenu, setDeviceMenu] = useState(null); // { type: 'input' | 'output', x, y }
+  const [contextMenu, setContextMenu] = useState<{ x: number; y: number } | null>(null);
+  const [deviceMenu, setDeviceMenu] = useState<{
+    type: "input" | "output";
+    x: number;
+    y: number;
+  } | null>(null); // { type: 'input' | 'output', x, y }
   const [isNetworkDegraded, setIsNetworkDegraded] = useState(false);
-  const [voiceButtons, setVoiceButtons] = useState([]);
+  const [voiceButtons, setVoiceButtons] = useState<VoiceControlButton[]>([]);
   const { inputs, outputs } = useAudioDevices(Boolean(deviceMenu));
 
   useEffect(() => {
     let isMounted = true;
-    const enrichButtonsWithLocales = (btns, installedList) => {
+    const enrichButtonsWithLocales = (
+      btns: VoiceControlButton[],
+      installedList: InstalledPluginInfo[]
+    ): VoiceControlButton[] => {
       if (!Array.isArray(btns)) return [];
       const byId = new Map((installedList || []).map((p) => [p.id, p]));
       return btns.map((b) => {
@@ -75,13 +184,14 @@ export default function UserPanel({
       });
     };
 
-    let cachedInstalled = [];
+    let cachedInstalled: InstalledPluginInfo[] = [];
     const syncVoiceButtons = async () => {
       if (!window.electronAPI?.getVoiceControlButtons) return;
       try {
-        let buttons = await window.electronAPI.getVoiceControlButtons();
+        let buttons = (await window.electronAPI.getVoiceControlButtons()) as VoiceControlButton[];
         if (window.electronAPI?.listPlugins) {
-          cachedInstalled = (await window.electronAPI.listPlugins()) || [];
+          cachedInstalled = ((await window.electronAPI.listPlugins()) ||
+            []) as InstalledPluginInfo[];
           if (window.electronAPI?.reloadPlugin) {
             const activePluginIds = new Set((buttons || []).map((b) => b.pluginId));
             let reloadedAny = false;
@@ -97,7 +207,8 @@ export default function UserPanel({
               }
             }
             if (reloadedAny) {
-              buttons = await window.electronAPI.getVoiceControlButtons();
+              buttons =
+                (await window.electronAPI.getVoiceControlButtons()) as VoiceControlButton[];
             }
           }
         }
@@ -113,7 +224,9 @@ export default function UserPanel({
 
     const unsub = window.electronAPI?.onVoiceControlButtonsUpdated?.((buttons) => {
       if (isMounted && Array.isArray(buttons)) {
-        setVoiceButtons(enrichButtonsWithLocales(buttons, cachedInstalled));
+        setVoiceButtons(
+          enrichButtonsWithLocales(buttons as VoiceControlButton[], cachedInstalled)
+        );
       }
     });
 
@@ -136,7 +249,7 @@ export default function UserPanel({
     if (!inVoice) return undefined;
     const manager = managerRef?.current;
     if (!manager?.subscribePeerStats) return undefined;
-    const evaluateStats = (snapshot) => {
+    const evaluateStats = (snapshot: Record<string, PeerStatsEntry> | undefined) => {
       let degraded = false;
       for (const s of Object.values(snapshot || {})) {
         if (
@@ -159,14 +272,15 @@ export default function UserPanel({
     }
   }, [canShareVideo, isModalOpen]);
 
-  const handleStatusSelect = async (status) => {
+  const handleStatusSelect = async (status: string) => {
     localStorage.setItem("onicord_explicit_status", status);
     if (window.electronAPI?.saveProfile) {
       try {
-        const saved = await window.electronAPI.saveProfile({
+        const saved = (await window.electronAPI.saveProfile({
           ...profile,
+          nickname: profile?.nickname || "",
           status,
-        });
+        } as Parameters<typeof window.electronAPI.saveProfile>[0])) as UserPanelProfile;
         onProfileChange?.(saved);
       } catch (err) {
         console.error("Error al actualizar estado del perfil:", err);
@@ -175,7 +289,7 @@ export default function UserPanel({
     setContextMenu(null);
   };
 
-  const handleUserPanelContextMenu = (e) => {
+  const handleUserPanelContextMenu = (e: MouseEvent<HTMLElement>) => {
     e.preventDefault();
     e.stopPropagation();
     setContextMenu({
@@ -184,7 +298,7 @@ export default function UserPanel({
     });
   };
 
-  const handleMouseEnter = (e) => {
+  const handleMouseEnter = (e: MouseEvent<HTMLButtonElement>) => {
     if (isNetworkPinned) return;
     setTargetRect(e.currentTarget.getBoundingClientRect());
   };
@@ -194,7 +308,7 @@ export default function UserPanel({
     setTargetRect(null);
   };
 
-  const handleToggleNetworkPopover = (e) => {
+  const handleToggleNetworkPopover = (e: MouseEvent<HTMLButtonElement>) => {
     e.stopPropagation();
     if (isNetworkPinned) {
       setIsNetworkPinned(false);
@@ -205,13 +319,16 @@ export default function UserPanel({
     }
   };
 
-  const handleSwitchAudioDevice = async (type, device) => {
+  const handleSwitchAudioDevice = async (
+    type: "input" | "output",
+    device: { deviceId?: string; label?: string }
+  ) => {
     setDeviceMenu(null);
     const updates =
       type === "input"
         ? { inputDeviceId: device.deviceId || "", inputDeviceLabel: device.label || "" }
         : { outputDeviceId: device.deviceId || "", outputDeviceLabel: device.label || "" };
-    const nextProfile = {
+    const nextProfile: UserPanelProfile = {
       ...profile,
       audio: {
         ...(profile?.audio || {}),
@@ -220,7 +337,9 @@ export default function UserPanel({
     };
     if (window.electronAPI?.saveProfile) {
       try {
-        const saved = await window.electronAPI.saveProfile(nextProfile);
+        const saved = (await window.electronAPI.saveProfile(
+          nextProfile as Parameters<typeof window.electronAPI.saveProfile>[0]
+        )) as UserPanelProfile;
         onProfileChange?.(saved);
       } catch (err) {
         console.error("[UserPanel] Error cambiando dispositivo de audio:", err);
@@ -229,13 +348,20 @@ export default function UserPanel({
     managerRef?.current?.applyDeviceSettings?.(updates);
   };
 
-  const handleDeviceContextMenu = (e, type) => {
+  const handleDeviceContextMenu = (
+    e: MouseEvent<HTMLButtonElement>,
+    type: "input" | "output"
+  ) => {
     e.preventDefault();
     e.stopPropagation();
     setDeviceMenu({ type, x: e.clientX, y: e.clientY });
   };
 
-  const handleSelectSource = async (source, resolution, streamOptions = {}) => {
+  const handleSelectSource = async (
+    source: { id?: string } | null | undefined,
+    resolution: string,
+    streamOptions: StreamStartOptions = {}
+  ) => {
     setIsModalOpen(false);
     if (!canShareVideo) return;
 
@@ -265,8 +391,8 @@ export default function UserPanel({
 
     // Mode 1: Camera-only stream (uses voice channel mic + optional system audio)
     if (mode === "camera") {
-      let camStream = null;
-      let sysAudioStream = null;
+      let camStream: MediaStream | null = null;
+      let sysAudioStream: MediaStream | null = null;
       try {
         camStream = await acquireWebcamStream({
           deviceId: webcamDeviceId,
@@ -279,21 +405,21 @@ export default function UserPanel({
           sysAudioStream = await acquireSystemAudioOnlyStream();
         }
 
-        const compositor = new WebcamStreamCompositor(sysAudioStream, camStream, {
+        const compositor = new WebcamStreamCompositor(sysAudioStream!, camStream!, {
           mode: "camera",
-          position: webcamPosition,
+          position: webcamPosition as PipPosition,
           mirror: webcamMirror,
           gameMode: isGameMode,
         });
 
         onStreamStarted?.(compositor.outputStream, fullOptions, compositor);
-      } catch (err) {
+      } catch (err: unknown) {
         console.error("[Camera Stream] Error al iniciar transmisión con cámara:", err);
         camStream?.getTracks().forEach((tr) => tr.stop());
         sysAudioStream?.getTracks().forEach((tr) => tr.stop());
         notificationManager.showToast(
           t("voice.errorTitle", "Error de Video"),
-          err?.message ||
+          (err instanceof Error ? err.message : "") ||
             t("screenShare.cameraPermissionError", "No se pudo acceder a la cámara web."),
           "danger"
         );
@@ -302,9 +428,9 @@ export default function UserPanel({
     }
 
     // Mode 2: Screen / Window capture (with optional webcam PiP overlay & system audio)
-    let videoConstraints = {
+    const videoConstraints: Record<string, unknown> = {
       chromeMediaSource: "desktop",
-      chromeMediaSourceId: source.id,
+      chromeMediaSourceId: source?.id,
       minFrameRate: isGameMode ? 30 : 15,
     };
 
@@ -324,17 +450,19 @@ export default function UserPanel({
       videoConstraints.maxFrameRate = isGameMode ? 60 : 30;
     }
 
-    let screenStream = null;
+    let screenStream: MediaStream | null = null;
     if (includeAudio) {
       try {
         // Attempt desktop capture with audio first (mandatory: chromeMediaSource: "desktop")
         screenStream = await navigator.mediaDevices.getUserMedia({
-          audio: DESKTOP_AUDIO_CONSTRAINTS,
-          video: { mandatory: videoConstraints },
+          audio: DESKTOP_AUDIO_CONSTRAINTS as MediaTrackConstraints,
+          video: { mandatory: videoConstraints } as MediaTrackConstraints,
         });
-      } catch (err) {
-        console.warn("[Screen Share] Captura con audio no disponible en esta fuente, intentando sin audio:", err.message);
-        if (err.name === "NotAllowedError") return;
+      } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : "";
+        const name = err instanceof Error ? err.name : "";
+        console.warn("[Screen Share] Captura con audio no disponible en esta fuente, intentando sin audio:", msg);
+        if (name === "NotAllowedError") return;
       }
     }
 
@@ -342,7 +470,7 @@ export default function UserPanel({
       try {
         screenStream = await navigator.mediaDevices.getUserMedia({
           audio: false,
-          video: { mandatory: videoConstraints },
+          video: { mandatory: videoConstraints } as MediaTrackConstraints,
         });
       } catch (fallbackErr) {
         console.error("Error al capturar pantalla (fallback sin audio):", fallbackErr);
@@ -358,19 +486,20 @@ export default function UserPanel({
           gameMode: isGameMode,
           isPipOverlay: true,
         });
-        const compositor = new WebcamStreamCompositor(screenStream, camStream, {
+        const compositor = new WebcamStreamCompositor(screenStream!, camStream!, {
           mode: "screen",
-          position: webcamPosition,
+          position: webcamPosition as PipPosition,
           mirror: webcamMirror,
           gameMode: isGameMode,
         });
         onStreamStarted?.(compositor.outputStream, fullOptions, compositor);
         return;
-      } catch (camErr) {
-        console.warn("[Screen Share] No se pudo activar webcam superpuesta:", camErr?.message);
+      } catch (camErr: unknown) {
+        const msg = camErr instanceof Error ? camErr.message : "";
+        console.warn("[Screen Share] No se pudo activar webcam superpuesta:", msg);
         notificationManager.showToast(
           t("screenShare.webcamOverlay", "Webcam"),
-          camErr?.message ||
+          msg ||
             t("screenShare.cameraPermissionError", "No se pudo acceder a la cámara web."),
           "warning"
         );
@@ -617,7 +746,7 @@ export default function UserPanel({
       ? profile?.audio?.inputDeviceId || ""
       : profile?.audio?.outputDeviceId || "";
   const availableDevices = deviceMenu?.type === "input" ? inputs : outputs;
-  const deviceMenuItems = deviceMenu
+  const deviceMenuItems: ContextMenuEntry[] = deviceMenu
     ? [
         ...availableDevices.map((d) => {
           const isSelected =
@@ -706,7 +835,6 @@ export default function UserPanel({
         <div className="flex-1 min-w-0">
           <UserListItem
             as="button"
-            type="button"
             className="onicord-user-panel-profile-btn w-full min-w-0 text-left cursor-pointer"
             nickname={displayProfile?.nickname ?? t("common.user")}
             avatar={displayProfile?.avatar}
@@ -730,7 +858,9 @@ export default function UserPanel({
           <ScreenShareModal
             isOpen={isModalOpen}
             onClose={() => setIsModalOpen(false)}
-            onSelectSource={handleSelectSource}
+            onSelectSource={(src, res, opts) =>
+              handleSelectSource(src, res, opts as unknown as StreamStartOptions)
+            }
             preferredWebcamId={profile?.audio?.videoDeviceId || ""}
           />
         </Suspense>
@@ -742,7 +872,7 @@ export default function UserPanel({
           networkTopology={networkTopology}
           sfuHostId={sfuHostId}
           localPeerId={localPeerId}
-          voiceMembers={voiceMembers}
+          voiceMembers={voiceMembers as Parameters<typeof NetworkPopover>[0]["voiceMembers"]}
           managerRef={managerRef}
           alwaysRelay={Boolean(profile?.general?.alwaysRelayVoice)}
           interactive={isNetworkPinned}

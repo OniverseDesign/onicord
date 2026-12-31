@@ -20,22 +20,71 @@ import { useVoiceStore } from "../stores/useVoiceStore";
  * @param {Object} profile - The current user profile credentials.
  * @returns {Object} The voice connection state values, member lists, and handlers.
  */
-export function useVoiceConnection(activeVoiceChannelId, profile, serverIceServers, serverId = "", onBackendVoiceLeave = null) {
+// window.voiceManager is declared globally in src/types/electronAPI.d.ts
+
+interface VoiceMember {
+  peerId: string;
+  id?: string;
+  channelId?: string | null;
+  roomCode?: string;
+  muted?: boolean;
+  deafened?: boolean;
+  isSelf?: boolean;
+  isStreaming?: boolean;
+  isSpeaking?: boolean;
+  nickname?: string;
+  avatar?: string | null;
+  connectionType?: string;
+  isVerifiedLan?: boolean;
+  isSameHost?: boolean;
+  lanIPs?: string[];
+  localIPs?: string[];
+  ping?: number;
+  _videoTrigger?: number;
+  [key: string]: unknown;
+}
+
+interface VoiceStateResponse {
+  localPeerId?: string | null;
+  members?: VoiceMember[];
+  selfMuted?: boolean;
+  selfDeafened?: boolean;
+  networkTopology?: string;
+  sfuHostId?: string | null;
+  [key: string]: unknown;
+}
+
+interface VoiceProfile {
+  general?: { alwaysRelayVoice?: boolean; [key: string]: unknown };
+  audio?: Record<string, unknown>;
+  peers?: Record<string, unknown>;
+  keybindings?: Array<{ action?: string; shortcut?: string }>;
+  flame?: unknown;
+  [key: string]: unknown;
+}
+
+export function useVoiceConnection(
+  activeVoiceChannelId: string | null,
+  profile: VoiceProfile | null | undefined,
+  serverIceServers: RTCIceServer[] | undefined,
+  serverId = "",
+  onBackendVoiceLeave: (() => void) | null = null
+) {
   const { t } = useTranslation();
   const [inVoice, setInVoice] = useState(false);
-  const [voiceChannelId, setVoiceChannelId] = useState(null);
+  const [voiceChannelId, setVoiceChannelId] = useState<string | null>(null);
   const [muted, setMuted] = useState(false);
   const [deafened, setDeafened] = useState(false);
-  const [members, setMembers] = useState([]);
-  const [localPeerId, setLocalPeerId] = useState(null);
-  const [error, setError] = useState(null);
+  const [members, setMembers] = useState<VoiceMember[]>([]);
+  const [localPeerId, setLocalPeerId] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const [micHardwareError, setMicHardwareError] = useState(false);
-  const [micErrorMessage, setMicErrorMessage] = useState(null);
+  const [micErrorMessage, setMicErrorMessage] = useState<string | null>(null);
   const [voiceConnectionState, setVoiceConnectionState] = useState("idle");
-  const [sessionReadyKey, setSessionReadyKey] = useState(null);
-  const managerRef = useRef(null);
-  const managerSessionKeyRef = useRef(null);
-  const pendingSignalsRef = useRef([]);
+  const [sessionReadyKey, setSessionReadyKey] = useState<string | null>(null);
+  const managerRef = useRef<VoicePeerManager | null>(null);
+  const managerSessionKeyRef = useRef<string | null>(null);
+  const pendingSignalsRef = useRef<Array<{ fromPeerId: string; signal: unknown; at: number }>>([]);
   const onBackendVoiceLeaveRef = useRef(onBackendVoiceLeave);
   useEffect(() => {
     onBackendVoiceLeaveRef.current = onBackendVoiceLeave;
@@ -62,7 +111,7 @@ export function useVoiceConnection(activeVoiceChannelId, profile, serverIceServe
   useEffect(() => {
     iceServersRef.current = serverIceServers;
     if (managerRef.current) {
-      managerRef.current.options.iceServers = serverIceServers;
+      managerRef.current.options.iceServers = serverIceServers || [];
     }
   }, [serverIceServers]);
 
@@ -89,25 +138,26 @@ export function useVoiceConnection(activeVoiceChannelId, profile, serverIceServe
   // Network topology state: defaults to full-mesh P2P (direct RTCPeerConnection between all peers).
   // Dynamically switches to SFU (Selective Forwarding Unit) mode if swarm scale exceeds mesh threshold.
   const [networkTopology, setNetworkTopology] = useState("mesh"); // 'mesh' | 'sfu'
-  const [sfuHostId, setSfuHostId] = useState(null);
+  const [sfuHostId, setSfuHostId] = useState<string | null>(null);
   const [isLocalHost, setIsLocalHost] = useState(false);
   // Map of peerId -> string[] of LAN IPs, used for WebRTC LAN audio route prioritization
-  const lanPeerIPsRef = useRef(new Map());
-  const sameHostPeersRef = useRef(new Set());
+  const lanPeerIPsRef = useRef<Map<string, string[]>>(new Map());
+  const sameHostPeersRef = useRef<Set<string>>(new Set());
 
 
   useEffect(() => {
     const api = window.electronAPI;
     if (!api) return;
 
-    const unsubSfu = api.onVoiceSfuMigrated?.(({ newHostId, topology }) => {
+    const unsubSfu = api.onVoiceSfuMigrated?.((data: unknown) => {
+      const { newHostId, topology } = data as { newHostId: string | null; topology: string };
       console.log(`[useVoiceConnection] SFU Migrated event: topology=${topology}, newHostId=${newHostId}`);
       setNetworkTopology(topology);
       setSfuHostId(newHostId);
       setIsLocalHost(newHostId === localPeerId);
 
       if (managerRef.current) {
-        managerRef.current.setTopology(topology, newHostId);
+        managerRef.current.setTopology(topology as "mesh" | "sfu", newHostId);
       }
     });
 
@@ -116,8 +166,11 @@ export function useVoiceConnection(activeVoiceChannelId, profile, serverIceServe
     };
   }, [localPeerId]);
 
-  const isJoiningChannelRef = useRef(null);
-  const prevVoiceStreamStateRef = useRef({ channelId: null, streamingPeers: new Map() });
+  const isJoiningChannelRef = useRef<string | null>(null);
+  const prevVoiceStreamStateRef = useRef<{
+    channelId: string | null;
+    streamingPeers: Map<string, boolean>;
+  }>({ channelId: null, streamingPeers: new Map() });
 
   const profileRef = useRef(profile);
   useEffect(() => {
@@ -131,7 +184,10 @@ export function useVoiceConnection(activeVoiceChannelId, profile, serverIceServe
 
   const triggerVoiceFlame = useCallback((targetServerId = serverIdRef.current) => {
     if (!profileRef.current || !targetServerId) return;
-    const updatedFlame = triggerServerFlameInteraction(profileRef.current, targetServerId);
+    const updatedFlame = triggerServerFlameInteraction(
+      profileRef.current as Parameters<typeof triggerServerFlameInteraction>[0],
+      targetServerId
+    );
     if (updatedFlame) {
       profileRef.current = { ...profileRef.current, flame: updatedFlame };
     }
@@ -139,15 +195,15 @@ export function useVoiceConnection(activeVoiceChannelId, profile, serverIceServe
 
   const hardwareRef = useRef({ inputDeviceId: "", outputDeviceId: "" });
   const audioSettings = normalizeAudioSettings(profile?.audio);
-  const peerVolumesRef = useRef(null);
+  const peerVolumesRef = useRef<Record<string, number> | null>(null);
   if (peerVolumesRef.current === null) {
-    let savedVolumes = {};
+    let savedVolumes: Record<string, number> = {};
     try {
       const raw = localStorage.getItem("onicord_peer_volumes");
       if (raw) {
         const parsed = JSON.parse(raw);
         if (parsed && typeof parsed === "object") {
-          savedVolumes = parsed;
+          savedVolumes = parsed as Record<string, number>;
         }
       }
     } catch {
@@ -160,12 +216,12 @@ export function useVoiceConnection(activeVoiceChannelId, profile, serverIceServe
   }
 
   const refreshState = useCallback(async () => {
-    const state = await window.electronAPI?.getVoiceState?.(); 
-    if (!state) return; 
+    const state = (await window.electronAPI?.getVoiceState?.()) as VoiceStateResponse | null | undefined;
+    if (!state) return;
 
-    setLocalPeerId(state.localPeerId); 
+    setLocalPeerId(state.localPeerId ?? null);
 
-    const uniqueMembersMap = new Map();
+    const uniqueMembersMap = new Map<string, VoiceMember>();
     if (state.members && Array.isArray(state.members)) {
       state.members.forEach((member) => {
         if (member && member.peerId) {
@@ -176,8 +232,8 @@ export function useVoiceConnection(activeVoiceChannelId, profile, serverIceServe
     const cleanMembers = Array.from(uniqueMembersMap.values());
 
     // Build LAN peer IP map for WebRTC audio optimization (only for genuinely verified LAN peers)
-    const newLanMap = new Map();
-    const newSameHostSet = new Set();
+    const newLanMap = new Map<string, string[]>();
+    const newSameHostSet = new Set<string>();
     cleanMembers.forEach((m) => {
       const isVerifiedLan = Boolean(
         !alwaysRelayRef.current &&
@@ -241,7 +297,7 @@ export function useVoiceConnection(activeVoiceChannelId, profile, serverIceServe
       managerRef.current.destroy();
       managerRef.current = null;
       managerSessionKeyRef.current = null;
-      window.voiceManager = null;
+      window.voiceManager = undefined;
       pendingSignalsRef.current = [];
       setSessionReadyKey(null);
       setVoiceConnectionState("idle");
@@ -253,7 +309,7 @@ export function useVoiceConnection(activeVoiceChannelId, profile, serverIceServe
     if (!currentChannelId) {
       prevVoiceStreamStateRef.current = { channelId: null, streamingPeers: new Map() };
     } else {
-      const nextStreamingPeers = new Map();
+      const nextStreamingPeers = new Map<string, boolean>();
       for (const m of cleanMembers) {
         if (!m.isSelf && m.channelId === currentChannelId) {
           nextStreamingPeers.set(m.peerId, Boolean(m.isStreaming));
@@ -297,7 +353,7 @@ export function useVoiceConnection(activeVoiceChannelId, profile, serverIceServe
     setIsLocalHost(hostId === state.localPeerId);
 
     if (managerRef.current) {
-      managerRef.current.setTopology(topology, hostId);
+      managerRef.current.setTopology(topology as "mesh" | "sfu", hostId);
     }
 
     if (Boolean(self?.channelId) && !state.localPeerId) {
@@ -312,10 +368,11 @@ export function useVoiceConnection(activeVoiceChannelId, profile, serverIceServe
     return state;
   }, []);
 
-  const syncPeerConnections = useCallback(async (manager, channelId) => {
-    if (!manager || !channelId) return;
-    const voiceState = await window.electronAPI.getVoiceState();
-    if (!voiceState?.members) return;
+  const syncPeerConnections = useCallback(
+    async (manager: VoicePeerManager | null, channelId: string | null) => {
+      if (!manager || !channelId) return;
+      const voiceState = (await window.electronAPI?.getVoiceState?.()) as VoiceStateResponse | null | undefined;
+      if (!voiceState?.members) return;
 
     const normalizedRoom = serverIdRef.current
       ? String(serverIdRef.current).trim().toUpperCase()
@@ -349,7 +406,7 @@ export function useVoiceConnection(activeVoiceChannelId, profile, serverIceServe
     }
 
     if (manager?.peers) {
-      const activeIds = new Set();
+      const activeIds = new Set<string>();
       list.filter((m) => !m.isSelf).forEach((m) => {
         if (isSfu) {
           if (isHost) {
@@ -369,7 +426,7 @@ export function useVoiceConnection(activeVoiceChannelId, profile, serverIceServe
     }
   }, []);
 
-  const createManager = useCallback((localId, channelId) => {
+  const createManager = useCallback((localId: string, channelId: string) => {
     const audio = normalizeAudioSettings(profileRef.current?.audio);
 
     hardwareRef.current = {
@@ -383,21 +440,21 @@ export function useVoiceConnection(activeVoiceChannelId, profile, serverIceServe
       roomCode: serverIdRef.current
         ? String(serverIdRef.current).trim().toUpperCase()
         : null,
-      audioSettings: audio,
+      audioSettings: audio as unknown as NonNullable<ConstructorParameters<typeof VoicePeerManager>[0]["audioSettings"]>,
       inputDeviceId: audio.inputDeviceId,
       outputDeviceId: audio.outputDeviceId,
       peerVolumes: { ...(audio.peerVolumes || {}), ...(peerVolumesRef.current || {}) },
-      peers: profileRef.current?.peers || {},
+      peers: (profileRef.current?.peers || {}) as ConstructorParameters<typeof VoicePeerManager>[0]["peers"],
       iceServers: iceServersRef.current || [],
       alwaysRelay: alwaysRelayRef.current,
       lanPeerIPs: lanPeerIPsRef.current,
       sameHostPeers: sameHostPeersRef.current,
       initialMuted: mutedRef.current,
       initialDeafened: deafenedRef.current,
-      onConnectionStatusChange: (status) => {
+      onConnectionStatusChange: (status: string) => {
         setVoiceConnectionState(status);
       },
-      onDeviceRebound: (updates) => {
+      onDeviceRebound: (updates: Record<string, unknown>) => {
         if (profileRef.current && updates && typeof updates === "object") {
           const nextAudio = {
             ...(profileRef.current.audio || {}),
@@ -408,16 +465,17 @@ export function useVoiceConnection(activeVoiceChannelId, profile, serverIceServe
             audio: nextAudio,
           };
           hardwareRef.current = {
-            inputDeviceId: nextAudio.inputDeviceId || "",
-            outputDeviceId: nextAudio.outputDeviceId || "",
+            inputDeviceId: String(nextAudio.inputDeviceId || ""),
+            outputDeviceId: String(nextAudio.outputDeviceId || ""),
           };
         }
       },
-      onSignalOut: (toPeerId, channelId, signal) => {
-        window.electronAPI.sendVoiceSignal(toPeerId, channelId, signal);
+      onSignalOut: (toPeerId: string, chId: string, signal: unknown) => {
+        window.electronAPI?.sendVoiceSignal?.(toPeerId, chId, signal);
       },
-      onError: (err) => {
-        let errorMsg = err?.message || t("voice.micErrorFallback", "Microphone error");
+      onError: (err: unknown) => {
+        const msg = err instanceof Error ? err.message : "";
+        let errorMsg = msg || t("voice.micErrorFallback", "Microphone error");
         if (errorMsg.startsWith("WebRTC connection failed with ")) {
           const suffix = errorMsg.replace("WebRTC connection failed with ", "");
           errorMsg = t("voice.webrtcConnectionFailed", { peer: suffix });
@@ -444,7 +502,7 @@ export function useVoiceConnection(activeVoiceChannelId, profile, serverIceServe
 
     // Debounce: the backend can emit voice:state in rapid bursts (e.g. during join).
     // Collapse those into a single refreshState call to prevent redundant IPC round-trips.
-    let debounceTimer = null;
+    let debounceTimer: ReturnType<typeof setTimeout> | undefined;
     const debouncedRefresh = () => {
       clearTimeout(debounceTimer);
       debounceTimer = setTimeout(() => refreshState(), 50);
@@ -452,8 +510,8 @@ export function useVoiceConnection(activeVoiceChannelId, profile, serverIceServe
 
     const unsubState = api.onVoiceState?.(debouncedRefresh);
 
-    const unsubSpeaking = api.onSpeakingUpdated?.(
-      ({ peerId, isSpeaking }) => {
+    const unsubSpeaking = api.onSpeakingUpdated?.((data: unknown) => {
+      const { peerId, isSpeaking } = data as { peerId: string; isSpeaking: boolean };
         const boolSpeaking = Boolean(isSpeaking);
         useVoiceStore.getState().setPeerSpeaking(peerId, boolSpeaking);
         window.dispatchEvent(
@@ -479,8 +537,8 @@ export function useVoiceConnection(activeVoiceChannelId, profile, serverIceServe
       },
     );
 
-    const unsubSignal = api.onVoiceSignal?.(
-      ({ fromPeerId, signal }) => {
+    const unsubSignal = api.onVoiceSignal?.((data: unknown) => {
+      const { fromPeerId, signal } = data as { fromPeerId: string; signal: unknown };
         if (!managerRef.current) {
           if (
             inVoiceRef.current ||
@@ -537,7 +595,7 @@ export function useVoiceConnection(activeVoiceChannelId, profile, serverIceServe
         managerRef.current.destroy();
         managerRef.current = null;
         managerSessionKeyRef.current = null;
-        window.voiceManager = null;
+        window.voiceManager = undefined;
       }
       return;
     }
@@ -550,10 +608,10 @@ export function useVoiceConnection(activeVoiceChannelId, profile, serverIceServe
     // the token will be invalidated and the new manager will be destroyed immediately,
     // ensuring the microphone hardware is always released.
     const effectToken = crypto.randomUUID();
-    const activeTokenRef = { current: effectToken };
+    const activeTokenRef: { current: string | null } = { current: effectToken };
 
     const setup = async () => {
-      let manager = null;
+      let manager: VoicePeerManager | null = null;
       try {
         if (managerRef.current) {
           if (managerSessionKeyRef.current === targetSessionKey) {
@@ -573,7 +631,7 @@ export function useVoiceConnection(activeVoiceChannelId, profile, serverIceServe
           managerRef.current.destroy();
           managerRef.current = null;
           managerSessionKeyRef.current = null;
-          window.voiceManager = null;
+          window.voiceManager = undefined;
         }
 
         console.log(
@@ -583,7 +641,7 @@ export function useVoiceConnection(activeVoiceChannelId, profile, serverIceServe
         manager = createManager(localPeerId, voiceChannelId);
 
         // Apply current topology to the newly created manager!
-        manager.setTopology(networkTopology, sfuHostId);
+        manager.setTopology(networkTopology as "mesh" | "sfu", sfuHostId);
 
         const localStream = await manager.startMicrophone();
 
@@ -618,10 +676,11 @@ export function useVoiceConnection(activeVoiceChannelId, profile, serverIceServe
 
         // Publish stream IDs to backend
         let downlinkSpeed = 10;
-        if (navigator.connection && typeof navigator.connection.downlink === "number") {
-          downlinkSpeed = navigator.connection.downlink;
+        const navConn = (navigator as Navigator & { connection?: { downlink?: number } }).connection;
+        if (navConn && typeof navConn.downlink === "number") {
+          downlinkSpeed = navConn.downlink;
         }
-        await api.updateVoiceStreamIds(localStream.id, null, downlinkSpeed);
+        await api.updateVoiceStreamIds(localStream?.id ?? "", null, downlinkSpeed);
 
         // Final check after the async IPC call
         if (activeTokenRef.current !== effectToken) {
@@ -635,7 +694,7 @@ export function useVoiceConnection(activeVoiceChannelId, profile, serverIceServe
         manager.setDeafened(deafened);
         managerRef.current = manager;
         managerSessionKeyRef.current = targetSessionKey;
-        window.voiceManager = manager;
+        window.voiceManager = manager as unknown as Window["voiceManager"];
 
         if (members && members.length > 0) {
           manager.updatePeerIdentities(members);
@@ -655,7 +714,7 @@ export function useVoiceConnection(activeVoiceChannelId, profile, serverIceServe
         }
 
         triggerVoiceFlame(serverId);
-      } catch (err) {
+      } catch (err: unknown) {
         if (manager) {
           try {
             manager.destroy();
@@ -664,12 +723,13 @@ export function useVoiceConnection(activeVoiceChannelId, profile, serverIceServe
         }
         if (activeTokenRef.current === effectToken) {
           console.error("[voice] Error fatal de hardware multimedia:", err);
-          let friendlyMsg = err?.message || "Could not access microphone";
-          if (err?.name === "NotReadableError") {
+          const errName = err instanceof Error ? err.name : "";
+          let friendlyMsg = (err instanceof Error ? err.message : "") || "Could not access microphone";
+          if (errName === "NotReadableError") {
             friendlyMsg = "El micrófono está siendo ocupado en modo exclusivo por otra aplicación (ej. Discord, OBS, Zoom) o el sistema de audio de Windows no permite acceder a él. Por favor cierra otras apps o verifica tus dispositivos de audio.";
-          } else if (err?.name === "NotAllowedError" || err?.name === "PermissionDeniedError") {
+          } else if (errName === "NotAllowedError" || errName === "PermissionDeniedError") {
             friendlyMsg = "Se denegó el permiso de acceso al micrófono en el sistema o en la aplicación.";
-          } else if (err?.name === "NotFoundError" || err?.name === "DevicesNotFoundError") {
+          } else if (errName === "NotFoundError" || errName === "DevicesNotFoundError") {
             friendlyMsg = "No se encontró ningún micrófono conectado en tu equipo.";
           }
           setError(friendlyMsg);
@@ -733,14 +793,14 @@ export function useVoiceConnection(activeVoiceChannelId, profile, serverIceServe
     let isPttActive = false;
     managerRef.current.setMuted(true);
 
-    const handleKeyDown = (e) => {
+    const handleKeyDown = (e: KeyboardEvent) => {
       if (isTypingInInput(e)) {
         if (!e.ctrlKey && !e.altKey && !e.metaKey) {
           return;
         }
       }
 
-      const parts = [];
+      const parts: string[] = [];
       if (e.ctrlKey) parts.push("Ctrl");
       if (e.shiftKey) parts.push("Shift");
       if (e.altKey) parts.push("Alt");
@@ -765,7 +825,7 @@ export function useVoiceConnection(activeVoiceChannelId, profile, serverIceServe
       }
     };
 
-    const handleKeyUp = (e) => {
+    const handleKeyUp = (e: KeyboardEvent) => {
       const releasedKey = e.key === " " ? "Space" : e.key;
       const checkKey = releasedKey.toLowerCase() === "control" ? "ctrl" : releasedKey.toLowerCase();
 
@@ -778,9 +838,9 @@ export function useVoiceConnection(activeVoiceChannelId, profile, serverIceServe
       }
     };
 
-    const handleMouseDown = (e) => {
+    const handleMouseDown = (e: MouseEvent) => {
       if (e.button === 1 || e.button >= 3) {
-        const parts = [];
+        const parts: string[] = [];
         if (e.ctrlKey) parts.push("Ctrl");
         if (e.shiftKey) parts.push("Shift");
         if (e.altKey) parts.push("Alt");
@@ -801,7 +861,7 @@ export function useVoiceConnection(activeVoiceChannelId, profile, serverIceServe
       }
     };
 
-    const handleMouseUp = (e) => {
+    const handleMouseUp = (e: MouseEvent) => {
       if (e.button === 1 || e.button >= 3) {
         const mouseName = e.button === 1 ? "mouse3" : `mouse${e.button + 1}`;
         if (pttHotkey.toLowerCase().includes(mouseName)) {
@@ -837,9 +897,9 @@ export function useVoiceConnection(activeVoiceChannelId, profile, serverIceServe
     const audio = normalizeAudioSettings(profile?.audio);
 
     if (typeof manager.applyDeviceSettings === "function") {
-      manager.applyDeviceSettings(audio);
-    } else if (typeof manager.setPeerVolumes === "function") {
-      manager.setPeerVolumes(audio.peerVolumes);
+      manager.applyDeviceSettings(
+        audio as unknown as Parameters<typeof manager.applyDeviceSettings>[0]
+      );
     }
 
     hardwareRef.current = {
@@ -849,7 +909,7 @@ export function useVoiceConnection(activeVoiceChannelId, profile, serverIceServe
   }, [profile?.audio, inVoice, voiceChannelId]);
 
   const getPeerVolume = useCallback(
-    (peerId) => {
+    (peerId: string | null | undefined) => {
       if (!peerId) return 100;
       if (managerRef.current?.getPeerVolume) {
         return managerRef.current.getPeerVolume(peerId);
@@ -859,7 +919,7 @@ export function useVoiceConnection(activeVoiceChannelId, profile, serverIceServe
     [],
   );
 
-  const setPeerVolume = useCallback((peerId, percent) => {
+  const setPeerVolume = useCallback((peerId: string | null | undefined, percent: number) => {
     if (!peerId) return;
     const clamped = Math.max(0, Math.min(200, Math.round(Number(percent))));
     peerVolumesRef.current = {
@@ -877,11 +937,12 @@ export function useVoiceConnection(activeVoiceChannelId, profile, serverIceServe
     managerRef.current?.setPeerVolume?.(peerId, clamped);
   }, []);
 
-  const getRemoteStream = useCallback((peerId) => {
+  const getRemoteStream = useCallback((peerId: string) => {
     return managerRef.current?.getRemoteStream?.(peerId) || null;
   }, []);
 
-  const setLocalVideoStream = useCallback((stream, streamOptions = {}) => {
+  const setLocalVideoStream = useCallback(
+    (stream: MediaStream | null, streamOptions: Record<string, unknown> = {}) => {
     const hadLocalVideo = Boolean(managerRef.current?.localVideoStream);
     if (stream && !hadLocalVideo) {
       notificationManager.trigger("LOCAL_START_STREAM");
@@ -904,7 +965,7 @@ export function useVoiceConnection(activeVoiceChannelId, profile, serverIceServe
       console.log("[voice hook] Purgando hardware multimedia local...");
       managerRef.current.destroy();
       managerRef.current = null;
-      window.voiceManager = null;
+      window.voiceManager = undefined;
     }
 
     await window.electronAPI?.leaveVoice?.();
@@ -988,7 +1049,7 @@ export function useVoiceConnection(activeVoiceChannelId, profile, serverIceServe
     // Manual getVoiceState() call removed to prevent double render.
   }, [muted, deafened]);
 
-  const currentSessionKeyRef = useRef(null);
+  const currentSessionKeyRef = useRef<string | null>(null);
 
   useEffect(() => {
     if (!activeVoiceChannelId) {
@@ -1020,7 +1081,7 @@ export function useVoiceConnection(activeVoiceChannelId, profile, serverIceServe
           managerRef.current?.destroy();
           managerRef.current = null;
           managerSessionKeyRef.current = null;
-          window.voiceManager = null;
+          window.voiceManager = undefined;
           await api.leaveVoice();
         }
 
@@ -1045,8 +1106,8 @@ export function useVoiceConnection(activeVoiceChannelId, profile, serverIceServe
             setSessionReadyKey(sessionKey);
           }
         }
-      } catch (err) {
-        if (!cancelled) setError(err.message);
+      } catch (err: unknown) {
+        if (!cancelled) setError(err instanceof Error ? err.message : String(err));
       } finally {
         if (isJoiningChannelRef.current === sessionKey) {
           isJoiningChannelRef.current = null;
@@ -1060,8 +1121,10 @@ export function useVoiceConnection(activeVoiceChannelId, profile, serverIceServe
   }, [activeVoiceChannelId, serverId]);
 
   useEffect(() => {
-    const handleSpeakingChange = (e) => {
-      const { peerId, isSpeaking, volumeLevel } = e.detail;
+    const handleSpeakingChange = (e: Event) => {
+      const { peerId, isSpeaking, volumeLevel } = (
+        e as CustomEvent<{ peerId?: string; isSpeaking?: boolean; volumeLevel?: number }>
+      ).detail || {};
 
       if (peerId === "self" || peerId === localPeerId) {
         if (isSpeaking) {
@@ -1095,11 +1158,13 @@ export function useVoiceConnection(activeVoiceChannelId, profile, serverIceServe
     };
   }, [localPeerId]);
 
-  const lastVideoUpdateRef = useRef(new Map());
+  const lastVideoUpdateRef = useRef<Map<string, number>>(new Map());
 
   useEffect(() => {
-    const handleVideoReady = (e) => {
-      const { peerId, stream } = e.detail || {};
+    const handleVideoReady = (e: Event) => {
+      const { peerId, stream } = (
+        e as CustomEvent<{ peerId?: string; stream?: MediaStream | null }>
+      ).detail || {};
       if (!peerId) return;
       const now = Date.now();
       const prevTime = lastVideoUpdateRef.current.get(peerId) || 0;

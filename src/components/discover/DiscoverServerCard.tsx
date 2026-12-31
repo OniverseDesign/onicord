@@ -1,7 +1,32 @@
-import React, { useState } from "react";
+import React, { useState, type MouseEvent } from "react";
 import { useTranslation } from "react-i18next";
 import MaterialIcon from "../icons/MaterialIcon";
 import SmartAnimatedImage from "../ui/SmartAnimatedImage";
+
+export interface DiscoverServer {
+  name?: string;
+  memberCount?: number;
+  accessMode?: string;
+  tags?: string[];
+  description?: string;
+  banner?: string;
+  icon?: string;
+  [key: string]: unknown;
+}
+
+export interface DiscoverServerCardProps {
+  server?: DiscoverServer | null;
+  isMember?: boolean;
+  isOwnerOrphan?: boolean;
+  onJoin?: (server: DiscoverServer | null | undefined) => void;
+  onRequestAccess?: (
+    server: DiscoverServer | null | undefined,
+    onSent: () => void
+  ) => void;
+  onVisit?: (server: DiscoverServer | null | undefined) => void;
+  onUnannounce?: (server: DiscoverServer | null | undefined) => void;
+  busy?: boolean;
+}
 
 export default function DiscoverServerCard({
   server,
@@ -12,7 +37,7 @@ export default function DiscoverServerCard({
   onVisit,
   onUnannounce,
   busy = false,
-}) {
+}: DiscoverServerCardProps) {
   const { t } = useTranslation();
   const [requestSent, setRequestSent] = useState(false);
 
@@ -25,7 +50,7 @@ export default function DiscoverServerCard({
     server?.description ||
     t("discover.noDescription", "Comunidad de Onicord sin descripción pública.");
 
-  const handleActionClick = (e) => {
+  const handleActionClick = (e: MouseEvent<HTMLButtonElement>) => {
     e.preventDefault();
     e.stopPropagation();
     if (busy) return;
