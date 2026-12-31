@@ -82,6 +82,98 @@ export interface LocalEmojiItem {
   packId?: string | null;
 }
 
+export interface StreamerModeStatus {
+  active: boolean;
+  app?: string | null;
+}
+
+export interface GamingRequirementItem {
+  id: string;
+  ready: boolean;
+  [key: string]: unknown;
+}
+
+export interface GamingRequirementsResult {
+  allReady: boolean;
+  items?: GamingRequirementItem[];
+  [key: string]: unknown;
+}
+
+export interface GamingGlobalPermissions {
+  gamepad: boolean;
+  mouse: boolean;
+  keyboard: boolean;
+}
+
+export interface LanStatus {
+  active: boolean;
+  sessionId?: string | null;
+  roomCode?: string | null;
+  voiceChannelId?: string | null;
+  gameName?: string | null;
+  mode?: string | null;
+  virtualIp?: string | null;
+  coordinatorPeerId?: string | null;
+  isCoordinator?: boolean;
+  playerCount?: number;
+  participants?: unknown[];
+  defaultPorts?: number[];
+  fallbackReason?: string | null;
+  [key: string]: unknown;
+}
+
+export interface RemotePlayStatus {
+  active: boolean;
+  sessionId?: string | null;
+  roomCode?: string | null;
+  voiceChannelId?: string | null;
+  gameName?: string | null;
+  hostPeerId?: string | null;
+  isHost?: boolean;
+  hostIp?: string | null;
+  maxLocalPlayers?: number;
+  playerCount?: number;
+  globalPermissions?: GamingGlobalPermissions;
+  guests?: unknown[];
+  driver?: unknown;
+  [key: string]: unknown;
+}
+
+export interface BinDownloadProgress {
+  tool: string;
+  phase?: "downloading" | "extracting" | "ready" | "error" | string;
+  percent?: number;
+  error?: string;
+  [key: string]: unknown;
+}
+
+export interface GamingP2PEvent {
+  type?: string;
+  payload?: {
+    voiceChannelId?: string;
+    gameName?: string;
+    participants?: unknown[];
+    offer?: {
+      sessionId?: string;
+      coordinatorPeerId?: string;
+      networkName?: string;
+      networkSecret?: string;
+      gameName?: string;
+      [key: string]: unknown;
+    };
+    [key: string]: unknown;
+  };
+}
+
+export interface AiStreamEvent {
+  requestId?: string;
+  type?: "token" | "reasoning" | "tool_calls" | "error" | "done" | string;
+  text?: string;
+  toolCalls?: Array<{ id: string; name: string; arguments?: unknown; [key: string]: unknown }>;
+  aborted?: boolean;
+  error?: string;
+}
+
 /**
  * Refined signatures that override the auto-generated entries in GeneratedElectronAPI.
  * Add more overrides here as modules migrate to TypeScript.
@@ -150,6 +242,36 @@ export interface ElectronAPIOverrides {
   }>;
   cancelInviteResolve: (code: string) => void;
   listLocalEmojis: () => Promise<LocalEmojiItem[]>;
+  diagLog: (level: string, category: string, message: string) => void;
+  getStreamerStatus: () => Promise<StreamerModeStatus | null>;
+  onStreamerModeDetected: (callback: (data: StreamerModeStatus) => void) => () => void;
+  lanStartHost: (payload: unknown) => Promise<LanStatus | null>;
+  lanJoinSession: (payload: unknown) => Promise<LanStatus | null>;
+  lanLeaveSession: (reason?: string) => Promise<LanStatus | null>;
+  lanGetStatus: () => Promise<LanStatus | null>;
+  lanGetRequirements: () => Promise<GamingRequirementsResult | null>;
+  lanInstallRequirement: (id: string) => Promise<GamingRequirementsResult | null>;
+  lanRequestJoinCredentials: (payload: { coordinatorPeerId: string; sessionId?: string }) => Promise<unknown>;
+  onLanStatusChanged: (callback: (status: LanStatus) => void) => () => void;
+  remotePlayStartHost: (payload: unknown) => Promise<RemotePlayStatus | null>;
+  remotePlayJoinSession: (payload: unknown) => Promise<RemotePlayStatus | null>;
+  remotePlayLeaveSession: (reason?: string) => Promise<RemotePlayStatus | null>;
+  remotePlaySetGlobalPermissions: (payload: Partial<GamingGlobalPermissions>) => Promise<RemotePlayStatus | null>;
+  remotePlayRevokeAllInput: () => Promise<RemotePlayStatus | null>;
+  remotePlayLaunchMoonlight: (payload: { hostIp?: string | null; appName?: string }) => Promise<unknown>;
+  remotePlayGetStatus: () => Promise<RemotePlayStatus | null>;
+  remotePlayGetRequirements: (role: "host" | "guest" | string) => Promise<GamingRequirementsResult | null>;
+  remotePlayInstallRequirement: (payload: { id: string; role?: string }) => Promise<GamingRequirementsResult | null>;
+  onRemotePlayStatusChanged: (callback: (status: RemotePlayStatus) => void) => () => void;
+  onBinDownloadProgress: (callback: (payload: BinDownloadProgress) => void) => () => void;
+  onGamingP2PEvent: (callback: (event: GamingP2PEvent) => void) => () => void;
+  aiGetConfig: () => Promise<Record<string, unknown> | null>;
+  aiSaveConfig: (config: Record<string, unknown>) => Promise<Record<string, unknown> | null>;
+  aiListModels: (opts: { provider?: string; baseUrl?: string; apiKey?: string }) => Promise<{ models?: string[] } | null>;
+  aiStreamChat: (payload: { requestId: string; messages: unknown[]; tools: unknown[] }) => Promise<unknown>;
+  aiAbortChat: (requestId: string) => Promise<unknown>;
+  onAiStreamEvent: (callback: (event: AiStreamEvent) => void) => () => void;
+  onAiConfigUpdated: (callback: (config: Record<string, unknown>) => void) => () => void;
   onInviteDetailsUpdated: (
     callback: (details: {
       roomCode: string;

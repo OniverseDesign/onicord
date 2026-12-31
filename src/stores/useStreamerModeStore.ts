@@ -1,7 +1,24 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 
-function notifyStreamerModeChange(isStreamerMode, app, isManual) {
+export interface StreamerModeState {
+  autoEnabled: boolean;
+  manualActive: boolean;
+  detectedActive: boolean;
+  detectedApp: string | null;
+  isStreamerMode: boolean;
+  setAutoEnabled: (enabled: boolean) => void;
+  setManualActive: (active: boolean) => void;
+  toggleManual: () => void;
+  setDetectedStatus: (payload: { active: boolean; app?: string | null }) => void;
+  maskSensible: (text: string, placeholder?: string) => string;
+}
+
+function notifyStreamerModeChange(
+  isStreamerMode: boolean,
+  app: string | null,
+  isManual: boolean
+): void {
   if (typeof window !== "undefined") {
     window.__ONICORD_STREAMER_MODE__ = isStreamerMode;
     window.dispatchEvent(
@@ -16,7 +33,7 @@ function notifyStreamerModeChange(isStreamerMode, app, isManual) {
   }
 }
 
-export const useStreamerModeStore = create(
+export const useStreamerModeStore = create<StreamerModeState>()(
   persist(
     (set, get) => ({
       autoEnabled: true,

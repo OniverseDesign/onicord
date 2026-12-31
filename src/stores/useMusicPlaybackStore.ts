@@ -1,17 +1,28 @@
 import { create } from "zustand";
 
-function formatPlaybackSeconds(sec) {
+function formatPlaybackSeconds(sec: number): string {
   if (!Number.isFinite(sec) || sec < 0) return "0:00";
   const m = Math.floor(sec / 60);
   const s = Math.floor(sec % 60);
   return `${m}:${s.toString().padStart(2, "0")}`;
 }
 
+export interface MusicPlaybackState {
+  currentTimeSec: number;
+  currentTimeFormatted: string;
+  durationSec: number;
+  progressPercent: number;
+  isLoadingTrack: boolean;
+  setLoadingTrack: (loading: boolean) => void;
+  setPlaybackProgress: (currentSec: number, durationSec: number) => void;
+  resetPlayback: () => void;
+}
+
 /**
  * Atomic playback progress store for the global music player.
  * Isolates high-frequency `timeupdate` ticks from MusicContext, MusicIsland, and MusicPlayerWidget.
  */
-export const useMusicPlaybackStore = create((set) => ({
+export const useMusicPlaybackStore = create<MusicPlaybackState>()((set) => ({
   currentTimeSec: 0,
   currentTimeFormatted: "0:00",
   durationSec: 0,
