@@ -17,6 +17,20 @@ import { useInternalClose } from "../../hooks/useAnimatedMount";
  * @param {function} props.onAccept        - Called when the user clicks Accept
  * @param {function} props.onClose         - Called when the user clicks Cancel
  */
+export interface InviteModalProps {
+  serverName?: string;
+  serverAvatar?: string | null;
+  memberCount?: number | null;
+  onlineCount?: number | null;
+  roomCode?: string;
+  isAlreadyMember?: boolean;
+  expiresAt?: number | string | null;
+  errorReason?: string | null;
+  busy?: boolean;
+  onAccept?: () => void;
+  onClose?: () => void;
+}
+
 export default function InviteModal({
   serverName,
   serverAvatar,
@@ -29,7 +43,7 @@ export default function InviteModal({
   busy,
   onAccept,
   onClose,
-}) {
+}: InviteModalProps) {
   const { t } = useTranslation();
   const { isClosing, triggerClose } = useInternalClose(onClose, 140);
 

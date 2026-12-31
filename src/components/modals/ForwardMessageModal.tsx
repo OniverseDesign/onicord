@@ -4,13 +4,33 @@ import ModalShell from "../ui/ModalShell";
 import MaterialIcon from "../icons/MaterialIcon";
 import { cn } from "../../lib/cn";
 
+interface ForwardableMessage {
+  authorNickname?: string;
+  text?: string;
+  [key: string]: unknown;
+}
+
+interface ForwardableChannel {
+  id: string;
+  type?: string;
+  name?: string;
+}
+
+export interface ForwardMessageModalProps {
+  message: ForwardableMessage;
+  server?: { channels?: ForwardableChannel[] } | null;
+  currentChannelId?: string | null;
+  onForward: (message: ForwardableMessage, channelId: string) => Promise<unknown> | unknown;
+  onClose: () => void;
+}
+
 export default function ForwardMessageModal({
   message,
   server,
   currentChannelId,
   onForward,
   onClose,
-}) {
+}: ForwardMessageModalProps) {
   const { t } = useTranslation();
   const [selectedChannelId, setSelectedChannelId] = useState("");
   const [busy, setBusy] = useState(false);

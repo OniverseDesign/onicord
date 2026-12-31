@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import MaterialIcon from "../icons/MaterialIcon";
@@ -11,11 +11,15 @@ import { copyTextToClipboard } from "../../lib/clipboard";
  * Handles Tab key indentation inside a CSS textarea, inserting two spaces
  * and preserving the cursor position.
  */
-export function handleCssTextareaKeyDown(e, currentValue, onUpdateValue) {
+export function handleCssTextareaKeyDown(
+  e: ReactKeyboardEvent<HTMLTextAreaElement>,
+  currentValue: string,
+  onUpdateValue: (value: string) => void
+) {
   if (e.key !== "Tab") return;
   e.preventDefault();
 
-  const target = e.target;
+  const target = e.currentTarget;
   const start = target.selectionStart;
   const end = target.selectionEnd;
   const indent = "  ";
@@ -28,6 +32,25 @@ export function handleCssTextareaKeyDown(e, currentValue, onUpdateValue) {
     target.selectionStart = start + indent.length;
     target.selectionEnd = start + indent.length;
   });
+}
+
+export interface CustomCssEditorModalProps {
+  isOpen: boolean;
+  onClose?: () => void;
+  value: string;
+  onChange: (value: string) => void;
+  enabled: boolean;
+  onToggleEnabled: () => void;
+  onImportClick?: () => void;
+  onExportClick?: () => void;
+  onInsertTemplate?: () => void;
+  onClear?: () => void;
+  braceStatus: {
+    valid: boolean;
+    unclosedCount?: number;
+    extraClosingCount?: number;
+  };
+  safeMode?: boolean;
 }
 
 export default function CustomCssEditorModal({
@@ -43,17 +66,17 @@ export default function CustomCssEditorModal({
   onClear,
   braceStatus,
   safeMode,
-}) {
+}: CustomCssEditorModalProps) {
   const { t } = useTranslation();
   const { isClosing, triggerClose } = useInternalClose(onClose, 140);
   const [showTokens, setShowTokens] = useState(false);
-  const [copiedToken, setCopiedToken] = useState(null);
-  const gutterRef = useRef(null);
-  const textareaRef = useRef(null);
+  const [copiedToken, setCopiedToken] = useState<string | null>(null);
+  const gutterRef = useRef<HTMLDivElement | null>(null);
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
 
   useEffect(() => {
     if (!isOpen) return;
-    const handleKeyDown = (e) => {
+    const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         triggerClose();
       }
@@ -73,7 +96,7 @@ export default function CustomCssEditorModal({
     }
   };
 
-  const handleCopyToken = async (token) => {
+  const handleCopyToken = async (token: string) => {
     const ok = await copyTextToClipboard(token);
     if (ok) {
       setCopiedToken(token);
@@ -274,7 +297,7 @@ export default function CustomCssEditorModal({
               "/* Escribe reglas CSS personalizadas aquí */\n.onicord-chat-input-bar {\n  border-color: var(--onicord-accent) !important;\n}"
             )}
             className="flex-1 h-full bg-transparent p-3.5 text-xs text-onicord-accent placeholder-onicord-muted/30 focus:outline-none resize-none font-mono leading-relaxed minimal-scrollbar select-text"
-            spellCheck="false"
+            spellCheck={false}
           />
         </div>
 

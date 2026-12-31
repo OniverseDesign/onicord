@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from "react";
+import React, { useEffect, useRef, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { cn } from "../../lib/cn";
@@ -7,14 +7,18 @@ import MaterialIcon from "../icons/MaterialIcon";
 import Heading from "../ui/Heading";
 import Text from "../ui/Text";
 
-function normalizeReleaseNotes(raw) {
+type ReleaseNoteEntry = string | { version?: string; note?: string; body?: string };
+type ReleaseNotesInput = string | ReleaseNoteEntry | ReleaseNoteEntry[] | null | undefined;
+
+function normalizeReleaseNotes(raw: ReleaseNotesInput): string {
   if (!raw) return "";
   let text = "";
   if (Array.isArray(raw)) {
     text = raw
       .map((entry) => {
+        if (typeof entry === "string") return entry;
         const ver = entry.version ? `## v${entry.version}\n` : "";
-        const note = typeof entry === "string" ? entry : (entry.note || "");
+        const note = entry.note || "";
         return ver + note;
       })
       .join("\n\n");
@@ -54,7 +58,7 @@ function normalizeReleaseNotes(raw) {
     .trim();
 }
 
-function FormattedReleaseNotes({ content }) {
+function FormattedReleaseNotes({ content }: { content: ReleaseNotesInput }) {
   if (!content) return null;
 
   const normalized = normalizeReleaseNotes(content);
@@ -114,11 +118,11 @@ function FormattedReleaseNotes({ content }) {
   );
 }
 
-function renderInlineMarkdown(text) {
-  const parts = [];
+function renderInlineMarkdown(text: string): ReactNode {
+  const parts: ReactNode[] = [];
   const regex = /(\*\*[^*]+\*\*|`[^`]+`|\[[^\]]+\]\([^)]+\))/g;
   let lastIndex = 0;
-  let match;
+  let match: RegExpExecArray | null;
 
   while ((match = regex.exec(text)) !== null) {
     if (match.index > lastIndex) {
@@ -161,6 +165,16 @@ function renderInlineMarkdown(text) {
   return parts.length > 0 ? parts : text;
 }
 
+export interface ChangelogModalProps {
+  isOpen: boolean;
+  onClose?: () => void;
+  version?: string;
+  notes?: ReleaseNotesInput;
+  loading?: boolean;
+  error?: string | null;
+  isNewVersion?: boolean;
+}
+
 export default function ChangelogModal({
   isOpen,
   onClose,
@@ -169,13 +183,13 @@ export default function ChangelogModal({
   loading = false,
   error = null,
   isNewVersion = false,
-}) {
+}: ChangelogModalProps) {
   const { t } = useTranslation();
   const { shouldRender, isAnimatingOut } = useAnimatedMount(isOpen, 140);
-  const cardRef = useRef(null);
+  const cardRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    const handleKeyDown = (e) => {
+    const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         onClose?.();
       }

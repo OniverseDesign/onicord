@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import MaterialIcon from "../icons/MaterialIcon";
@@ -15,6 +15,65 @@ import {
 } from "../../lib/quickSwitcherSearch";
 import { useAiCopilotStore } from "../../stores/useAiCopilotStore";
 
+interface QuickSwitcherChannel {
+  id?: string;
+  name?: string;
+  type?: string;
+}
+
+interface QuickSwitcherServer {
+  id?: string;
+  name?: string;
+  roomCode?: string;
+  channels?: QuickSwitcherChannel[];
+  savedMembers?: Record<string, Record<string, unknown>>;
+}
+
+interface QuickSwitcherPeer {
+  id?: string;
+  userId?: string;
+  peerId?: string;
+  nickname?: string;
+  displayName?: string;
+  username?: string;
+  name?: string;
+}
+
+interface QuickSwitcherItem {
+  id: string;
+  category: string;
+  icon: string;
+  label: string;
+  hint: string;
+  keywords: string[];
+  priority?: number;
+  serverId?: string;
+  action?: () => void;
+  [key: string]: unknown;
+}
+
+interface QuickSwitcherGroup {
+  id: string;
+  label: string;
+  items: QuickSwitcherItem[];
+}
+
+export interface QuickSwitcherModalProps {
+  isOpen: boolean;
+  onClose?: () => void;
+  servers?: QuickSwitcherServer[];
+  activeServerId?: string | null;
+  activeServer?: QuickSwitcherServer | null;
+  isInRoom?: boolean;
+  peers?: QuickSwitcherPeer[];
+  profile?: { id?: string } | null;
+  onSelectServer?: (serverId: string) => void;
+  onGoHome?: () => void;
+  onOpenDiscover?: () => void;
+  onOpenSettings?: (section: string, options?: { featureId?: string }) => void;
+  onOpenServerSettings?: () => void;
+}
+
 export default function QuickSwitcherModal({
   isOpen,
   onClose,
@@ -29,14 +88,14 @@ export default function QuickSwitcherModal({
   onOpenDiscover,
   onOpenSettings,
   onOpenServerSettings,
-}) {
+}: QuickSwitcherModalProps) {
   const { t } = useTranslation();
   const [query, setQuery] = useState("");
   const [selectedIndex, setSelectedIndex] = useState(0);
-  const [recentIds, setRecentIds] = useState([]);
-  const dialogRef = useRef(null);
-  const inputRef = useRef(null);
-  const optionRefs = useRef([]);
+  const [recentIds, setRecentIds] = useState<string[]>([]);
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+  const inputRef = useRef<HTMLInputElement | null>(null);
+  const optionRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const { shouldRender, isAnimatingOut } = useAnimatedMount(isOpen, 140);
 
   useFocusTrap(dialogRef, { isOpen, onClose });
@@ -50,8 +109,8 @@ export default function QuickSwitcherModal({
     return () => cancelAnimationFrame(id);
   }, [isOpen]);
 
-  const allItems = useMemo(() => {
-    const list = [
+  const allItems = useMemo<QuickSwitcherItem[]>(() => {
+    const list: QuickSwitcherItem[] = [
       {
         id: "nav:dashboard",
         category: "actions",
@@ -117,16 +176,17 @@ export default function QuickSwitcherModal({
         },
       });
 
-      if (onOpenServerSettings) {
+      const serverId = activeServer.id;
+      if (onOpenServerSettings && serverId) {
         list.push({
-          id: `room:server-settings:${activeServer.id}`,
+          id: `room:server-settings:${serverId}`,
           category: "room",
           icon: "tune",
           label: t("quickSwitcher.serverSettings", "Ajustes del servidor"),
           hint: activeServer.name || t("quickSwitcher.roomGroup", "Sala actual"),
           keywords: ["servidor", "ajustes del servidor", "roles", "canales", "moderacion"],
           priority: 4,
-          serverId: activeServer.id,
+          serverId,
           action: () => onOpenServerSettings(),
         });
       }
@@ -134,9 +194,9 @@ export default function QuickSwitcherModal({
 
     // DMs: active server peers + savedMembers (deduplicated, excluding self)
     if (isInRoom && activeServer) {
-      const seenUserIds = new Set();
+      const seenUserIds = new Set<string>();
       const myId = profile?.id ? String(profile.id) : null;
-      const candidates = [];
+      const candidates: Array<{ user: QuickSwitcherPeer; isOnline: boolean }> = [];
 
       if (Array.isArray(peers)) {
         for (const p of peers) candidates.push({ user: p, isOnline: true });
@@ -191,23 +251,25 @@ export default function QuickSwitcherModal({
     // Servers and channels
     for (const server of servers) {
       if (!server?.id) continue;
+      const serverId = server.id;
       list.push({
-        id: `server:${server.id}`,
+        id: `server:${serverId}`,
         category: "navigation",
         icon: "dns",
-        label: server.name || server.roomCode || server.id,
+        label: server.name || server.roomCode || serverId,
         hint:
-          server.id === activeServerId
+          serverId === activeServerId
             ? t("quickSwitcher.currentServer", "Servidor actual")
             : t("quickSwitcher.server", "Servidor"),
         keywords: ["servidor", "server", server.roomCode || ""].filter(Boolean),
-        serverId: server.id,
-        action: () => onSelectServer?.(server.id),
+        serverId,
+        action: () => onSelectServer?.(serverId),
       });
 
       const channels = Array.isArray(server.channels) ? server.channels : [];
       for (const ch of channels) {
         if (!ch?.id) continue;
+        const chId = ch.id;
         const isVoice = ch.type === "voice";
         const isForum = ch.type === "forum";
         const isWhiteboard = ch.type === "whiteboard";
@@ -219,19 +281,19 @@ export default function QuickSwitcherModal({
               ? "draw"
               : "tag";
         list.push({
-          id: `channel:${server.id}:${ch.id}`,
+          id: `channel:${serverId}:${chId}`,
           category: "navigation",
           icon,
-          label: ch.name || ch.id,
+          label: ch.name || chId,
           hint: server.name || t("quickSwitcher.channel", "Canal"),
           keywords: [isVoice ? "voz" : isForum ? "foro" : isWhiteboard ? "pizarra" : "texto", "canal"],
-          serverId: server.id,
+          serverId,
           action: () => {
-            onSelectServer?.(server.id);
+            onSelectServer?.(serverId);
             setTimeout(() => {
               window.dispatchEvent(
                 new CustomEvent("onicord:select-channel", {
-                  detail: { serverId: server.id, channelId: ch.id, type: ch.type },
+                  detail: { serverId, channelId: chId, type: ch.type },
                 }),
               );
             }, 60);
@@ -306,7 +368,7 @@ export default function QuickSwitcherModal({
         recentIds,
         groupLabels,
         maxResults: 32,
-      }),
+      }) as unknown as { groups: QuickSwitcherGroup[]; flatItems: QuickSwitcherItem[] },
     [allItems, query, activeServerId, recentIds, groupLabels],
   );
 
@@ -325,7 +387,7 @@ export default function QuickSwitcherModal({
 
   if (!shouldRender) return null;
 
-  const handleSelectItem = (item) => {
+  const handleSelectItem = (item: QuickSwitcherItem | undefined) => {
     if (!item) return;
     soundEngine.playNav?.("select");
     recordQuickSwitcherRecent(item.id);
@@ -333,7 +395,7 @@ export default function QuickSwitcherModal({
     item.action?.();
   };
 
-  const handleInputKeyDown = (e) => {
+  const handleInputKeyDown = (e: ReactKeyboardEvent<HTMLInputElement>) => {
     if (e.key === "ArrowDown") {
       e.preventDefault();
       if (flatItems.length > 0) {
@@ -422,9 +484,9 @@ export default function QuickSwitcherModal({
                   <Text
                     as="span"
                     variant="micro"
-                    color="faded"
+                    color="muted"
                     weight="semibold"
-                    className="uppercase tracking-wider"
+                    className="uppercase tracking-wider text-onicord-faded"
                   >
                     {group.label}
                   </Text>

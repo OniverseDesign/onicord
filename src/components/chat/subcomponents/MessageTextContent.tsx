@@ -1,21 +1,33 @@
-import React, { useMemo } from "react";
+import React, { useMemo, type ReactNode } from "react";
 import {
   parseInlineStyles,
   isJumboEmojiOnlyMessage,
   redactSpoilersForPreview,
+  type ParserUserEntry,
+  type ParserRoleEntry,
 } from "../../../lib/messageParser";
 import { evaluateMessage } from "../../../lib/automod/automodEngine";
 import { checkPermission } from "../../../lib/permissionsHelper";
 import CensoredContent from "./CensoredContent";
 
-export function parseBlocks(text, allUsers, searchQuery, roles = []) {
+interface MessageBlock {
+  type: string;
+  content: string;
+}
+
+export function parseBlocks(
+  text: string | null | undefined,
+  allUsers: ParserUserEntry[],
+  searchQuery?: string,
+  roles: ParserRoleEntry[] = []
+): ReactNode[] {
   if (!text) return [];
   const jumbo = isJumboEmojiOnlyMessage(text);
 
   const codeBlockRegex = /```([\s\S]*?)```/g;
-  const blocks = [];
+  const blocks: MessageBlock[] = [];
   let lastIndex = 0;
-  let match;
+  let match: RegExpExecArray | null;
 
   while ((match = codeBlockRegex.exec(text)) !== null) {
     const matchIndex = match.index;
@@ -43,7 +55,7 @@ export function parseBlocks(text, allUsers, searchQuery, roles = []) {
   }
 
   // Parse blockquotes and line breaks
-  const finalBlocks = [];
+  const finalBlocks: MessageBlock[] = [];
   for (const block of blocks) {
     if (block.type === "code_block") {
       finalBlocks.push(block);
@@ -51,7 +63,7 @@ export function parseBlocks(text, allUsers, searchQuery, roles = []) {
     }
 
     const lines = block.content.split("\n");
-    let currentQuoteLines = [];
+    let currentQuoteLines: string[] = [];
 
     for (let i = 0; i < lines.length; i++) {
       const line = lines[i];
@@ -164,20 +176,20 @@ export function parseBlocks(text, allUsers, searchQuery, roles = []) {
 }
 
 export function parseMessageText(
-  text,
-  peers,
-  profile,
+  text: string | null | undefined,
+  peers: Record<string, ParserUserEntry> | null | undefined,
+  profile: ParserUserEntry | null | undefined,
   searchQuery = "",
   isReplyPreview = false,
-  roles = [],
-) {
+  roles: ParserRoleEntry[] = [],
+): ReactNode {
   if (!text) return "";
 
   if (text.startsWith('{"type":"sticker"')) {
     try {
-      const parsed = JSON.parse(text);
+      const parsed = JSON.parse(text) as { stickerName?: string; stickerId?: string };
       return `[Sticker: ${parsed.stickerName || parsed.stickerId}]`;
-    } catch (e) {
+    } catch {
       return "[Sticker]";
     }
   }
@@ -201,6 +213,25 @@ export function parseMessageText(
   return parseBlocks(text, allUsers, searchQuery, roles);
 }
 
+export interface MessageTextContentProps {
+  textContent?: string | null;
+  text?: string | null;
+  peers?: Record<string, ParserUserEntry> | null;
+  profile?: ParserUserEntry | null;
+  searchQuery?: string;
+  roles?: ParserRoleEntry[];
+  server?: {
+    automodSettings?: { enabled?: boolean; [key: string]: unknown };
+    userRoles?: Record<string, string | string[]>;
+    [key: string]: unknown;
+  } | null;
+  msg?: {
+    userId?: string;
+    senderId?: string;
+    channelId?: string;
+  } | null;
+}
+
 export default function MessageTextContent({
   textContent,
   text,
@@ -210,7 +241,7 @@ export default function MessageTextContent({
   roles = [],
   server = null,
   msg = null,
-}) {
+}: MessageTextContentProps) {
   const content = textContent || text;
 
   const allUsers = useMemo(
@@ -263,9 +294,9 @@ export default function MessageTextContent({
       Array.isArray(automodResult.matches) &&
       automodResult.matches.length > 0
     ) {
-      const parts = [];
+      const parts: ReactNode[] = [];
       let cursor = 0;
-      automodResult.matches.forEach((m, idx) => {
+      (automodResult.matches as Array<{ start: number; end: number }>).forEach((m, idx) => {
         if (m.start > cursor) {
           parts.push(
             <React.Fragment key={`pre-${idx}`}>

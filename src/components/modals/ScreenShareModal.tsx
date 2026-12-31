@@ -16,19 +16,49 @@ const WEBCAM_CORNER_OPTIONS = [
   { id: "bottom-right", icon: "south_east", defaultLabel: "Inferior derecha" },
 ];
 
+interface ScreenSourceItem {
+  id: string;
+  name?: string;
+  thumbnail?: string | null;
+  appIcon?: string | null;
+  isCamera?: boolean;
+  [key: string]: unknown;
+}
+
+export interface ScreenShareOptions {
+  gameMode: boolean;
+  includeAudio: boolean;
+  mode: "screen" | "camera";
+  includeWebcam: boolean;
+  webcamDeviceId: string;
+  webcamPosition: string;
+  webcamMirror: boolean;
+}
+
+export interface ScreenShareModalProps {
+  isOpen: boolean;
+  onClose?: () => void;
+  onSelectSource: (
+    source: ScreenSourceItem,
+    resolution: string,
+    options: ScreenShareOptions
+  ) => void;
+  preferredWebcamId?: string;
+}
+
 export default function ScreenShareModal({
   isOpen,
   onClose,
   onSelectSource,
   preferredWebcamId = "",
-}) {
+}: ScreenShareModalProps) {
   const { t } = useTranslation();
-  const [sources, setSources] = useState([]);
-  const [cameraDevices, setCameraDevices] = useState([]);
+  const [sources, setSources] = useState<ScreenSourceItem[]>([]);
+  const [cameraDevices, setCameraDevices] = useState<MediaDeviceInfo[]>([]);
   const [loading, setLoading] = useState(true);
-  const [activeTab, setActiveTab] = useState("screen"); // "screen" | "window" | "camera"
+  const [activeTab, setActiveTab] = useState<"screen" | "window" | "camera">("screen");
   const [resolution, setResolution] = useState("1080");
-  const [selectedSourceId, setSelectedSourceId] = useState(null);
+  const [selectedSourceId, setSelectedSourceId] = useState<string | null>(null);
   const [isGameMode, setIsGameMode] = useState(() => {
     return localStorage.getItem("onicord_stream_game_mode") === "true";
   });
@@ -47,11 +77,11 @@ export default function ScreenShareModal({
   const [webcamMirror, setWebcamMirror] = useState(() => {
     return localStorage.getItem("onicord_stream_webcam_mirror") !== "false";
   });
-  const [camPreviewError, setCamPreviewError] = useState(null);
+  const [camPreviewError, setCamPreviewError] = useState<string | null>(null);
   const [camPreviewLoading, setCamPreviewLoading] = useState(false);
 
-  const camPreviewVideoRef = useRef(null);
-  const camPreviewStreamRef = useRef(null);
+  const camPreviewVideoRef = useRef<HTMLVideoElement | null>(null);
+  const camPreviewStreamRef = useRef<MediaStream | null>(null);
 
   const stopCameraPreview = useCallback(() => {
     if (camPreviewStreamRef.current) {
@@ -116,7 +146,8 @@ export default function ScreenShareModal({
     });
   };
 
-  const handleSelectWebcamPosition = (pos) => {
+  const handleSelectWebcamPosition = (pos: string | undefined) => {
+    if (!pos) return;
     soundEngine.playNav("select");
     setWebcamPosition(pos);
     localStorage.setItem("onicord_stream_webcam_position", pos);
@@ -160,7 +191,7 @@ export default function ScreenShareModal({
 
   useEffect(() => {
     if (!isOpen) return;
-    const handleKeyDown = (e) => {
+    const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         handleClose();
       }
@@ -253,14 +284,16 @@ export default function ScreenShareModal({
   const windows = useMemo(() => sources.filter((s) => s.id.startsWith("window:")), [sources]);
   const filteredSources = activeTab === "screen" ? screens : windows;
 
-  const handleTabChange = (tab) => {
+  const handleTabChange = (tab: string | undefined) => {
+    if (!tab) return;
     soundEngine.playNav("select");
-    setActiveTab(tab);
-    if (tab === "camera") {
+    const nextTab = (tab === "window" || tab === "camera" ? tab : "screen") as "screen" | "window" | "camera";
+    setActiveTab(nextTab);
+    if (nextTab === "camera") {
       refreshCameraDevices();
       return;
     }
-    const targetSources = tab === "screen" ? screens : windows;
+    const targetSources = nextTab === "screen" ? screens : windows;
     if (targetSources.length > 0) {
       const currentInTab = targetSources.find((s) => s.id === selectedSourceId);
       if (!currentInTab) {
@@ -303,7 +336,7 @@ export default function ScreenShareModal({
   }, [cameraDevices, t]);
 
   const buildStreamOptions = useCallback(
-    (modeOverride) => ({
+    (modeOverride?: "screen" | "camera"): ScreenShareOptions => ({
       gameMode: isGameMode,
       includeAudio,
       mode: modeOverride || (activeTab === "camera" ? "camera" : "screen"),
@@ -347,7 +380,9 @@ export default function ScreenShareModal({
       );
       return;
     }
-    onSelectSource(selectedSource, resolution, buildStreamOptions("screen"));
+    if (selectedSource) {
+      onSelectSource(selectedSource, resolution, buildStreamOptions("screen"));
+    }
   };
 
   if (!shouldRender) return null;
@@ -471,7 +506,7 @@ export default function ScreenShareModal({
             <Select
               id="stream-res"
               value={resolution}
-              onChange={(e) => setResolution(e.target.value)}
+              onChange={(e) => setResolution(String(e.target.value))}
               align="right"
               size="sm"
               options={[
@@ -493,7 +528,7 @@ export default function ScreenShareModal({
                 id="stream-webcam-device"
                 value={selectedCameraObj?.deviceId || ""}
                 onChange={(e) => {
-                  const val = e.target.value;
+                  const val = String(e.target.value);
                   setWebcamDeviceId(val);
                   localStorage.setItem("onicord_preferred_webcam", val);
                 }}
@@ -517,7 +552,7 @@ export default function ScreenShareModal({
                     onChange={handleSelectWebcamPosition}
                     ariaLabel={t("screenShare.webcamPosition", "Posición")}
                     options={WEBCAM_CORNER_OPTIONS.map((opt) => {
-                      const labelMap = {
+                      const labelMap: Record<string, string> = {
                         "top-left": t("screenShare.posTopLeft", opt.defaultLabel),
                         "top-right": t("screenShare.posTopRight", opt.defaultLabel),
                         "bottom-left": t("screenShare.posBottomLeft", opt.defaultLabel),
@@ -665,7 +700,7 @@ export default function ScreenShareModal({
                         />
                       ) : (
                         <div className="w-10 h-10 rounded-lg bg-onicord-tint/5 flex items-center justify-center text-onicord-muted/30 text-xs">
-                          {src.name.slice(0, 2).toUpperCase()}
+                          {(src.name || "").slice(0, 2).toUpperCase()}
                         </div>
                       )}
 

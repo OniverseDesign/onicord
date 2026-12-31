@@ -10,13 +10,28 @@ import {
 
 const INLINE_TOKEN_REGEX_SOURCE = `(${CUSTOM_EMOJI_TOKEN_SOURCE}|\\*\\*\\*[^*\\n]+\\*\\*\\*|\\*\\*[^*\\n]+\\*\\*|\\*[^*\\n]+\\*|~~[^~\\n]+~~|\`[^\`\\n]+\`)`;
 
-export function InlineFormattedText({ text }) {
-  const parts = useMemo(() => {
+interface InlineTokenPart {
+  type: string;
+  value?: string;
+  id?: string;
+  shortcode?: string;
+  ext?: string;
+  animated?: boolean;
+}
+
+interface FormattedBlock {
+  type: "text" | "code";
+  lang?: string;
+  content: string;
+}
+
+export function InlineFormattedText({ text }: { text?: string | null }) {
+  const parts = useMemo<InlineTokenPart[]>(() => {
     const raw = replaceShortcodesInText(String(text || ""));
-    const tokens = [];
+    const tokens: InlineTokenPart[] = [];
     const regex = new RegExp(INLINE_TOKEN_REGEX_SOURCE, "gi");
     let last = 0;
-    let match;
+    let match: RegExpExecArray | null;
     while ((match = regex.exec(raw)) !== null) {
       if (match.index > last) {
         tokens.push({ type: "plain", value: raw.slice(last, match.index) });
@@ -105,7 +120,7 @@ export function InlineFormattedText({ text }) {
   );
 }
 
-function CodeBlock({ lang, content }) {
+function CodeBlock({ lang, content }: { lang?: string; content: string }) {
   const { t } = useTranslation();
   const [copied, setCopied] = useState(false);
 
@@ -114,7 +129,9 @@ function CodeBlock({ lang, content }) {
       await navigator.clipboard?.writeText?.(content);
       setCopied(true);
       setTimeout(() => setCopied(false), 1600);
-    } catch (_) {}
+    } catch {
+      // ignore clipboard errors
+    }
   };
 
   return (
@@ -139,13 +156,13 @@ function CodeBlock({ lang, content }) {
   );
 }
 
-export default function FormattedContent({ text }) {
-  const blocks = useMemo(() => {
+export default function FormattedContent({ text }: { text?: string | null }) {
+  const blocks = useMemo<FormattedBlock[]>(() => {
     const raw = String(text || "");
-    const parts = [];
+    const parts: FormattedBlock[] = [];
     const codeFenceRegex = /```([a-zA-Z0-9_-]*)\n?([\s\S]*?)```/g;
     let lastIndex = 0;
-    let match;
+    let match: RegExpExecArray | null;
 
     while ((match = codeFenceRegex.exec(raw)) !== null) {
       if (match.index > lastIndex) {

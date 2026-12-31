@@ -6,6 +6,17 @@ import InlineCustomEmoji from "./InlineCustomEmoji";
 import MaterialIcon from "../../icons/MaterialIcon";
 import Tooltip from "../../ui/Tooltip";
 
+export interface MessageReactionsBarProps {
+  reactions?: Record<string, string[] | undefined> | null;
+  msgId: string;
+  profile?: { id?: string; [key: string]: unknown } | null;
+  peers?: Parameters<typeof resolveAuthorDisplay>[2];
+  server?: Parameters<typeof resolveAuthorDisplay>[4];
+  onToggleReaction?: (msgId: string, emoji: string) => void;
+  pickerTargetRect?: DOMRect | null;
+  setPickerTargetRect: (rect: DOMRect | null) => void;
+}
+
 export default function MessageReactionsBar({
   reactions,
   msgId,
@@ -15,7 +26,7 @@ export default function MessageReactionsBar({
   onToggleReaction,
   pickerTargetRect,
   setPickerTargetRect,
-}) {
+}: MessageReactionsBarProps) {
   const { t } = useTranslation();
 
   if (!reactions || Object.keys(reactions).length === 0) {

@@ -5,7 +5,18 @@ import SmartAnimatedImage from "../ui/SmartAnimatedImage";
 import { cn } from "../../lib/cn";
 import { useInternalClose } from "../../hooks/useAnimatedMount";
 
-export default function DeleteServerModal({ server, onClose, onConfirm }) {
+export interface DeleteServerModalProps {
+  server?: {
+    id?: string;
+    roomCode?: string;
+    name?: string;
+    icon?: string | null;
+  } | null;
+  onClose?: () => void;
+  onConfirm?: () => void;
+}
+
+export default function DeleteServerModal({ server, onClose, onConfirm }: DeleteServerModalProps) {
   const { t } = useTranslation();
   const { isClosing, triggerClose } = useInternalClose(onClose, 140);
   if (!server) return null;

@@ -9,11 +9,38 @@ import { soundEngine } from "../../lib/soundEngine";
 import { useAnimatedMount } from "../../hooks/useAnimatedMount";
 import { cn } from "../../lib/cn";
 
+interface PeerSecurityMember {
+  id?: string;
+  userId?: string;
+  peerId?: string;
+  nickname?: string;
+}
+
+interface PeerVerificationResult {
+  status?: string;
+  safetyNumber?: string;
+  safetyNumberGroups?: string[];
+  peerPublicKey?: string;
+  peerFingerprint?: string;
+  localFingerprint?: string;
+  transportAuth?: string;
+}
+
+export interface PeerSecurityModalProps {
+  member?: PeerSecurityMember | null;
+  onClose?: () => void;
+  onVerificationChanged?: (payload: {
+    userId: string | null;
+    peerId?: string;
+    status?: string;
+  }) => void;
+}
+
 export default function PeerSecurityModal({
   member,
   onClose,
   onVerificationChanged,
-}) {
+}: PeerSecurityModalProps) {
   const { t } = useTranslation();
   const isOpen = Boolean(member);
   const { shouldRender, isAnimatingOut } = useAnimatedMount(isOpen, 140);
@@ -21,7 +48,7 @@ export default function PeerSecurityModal({
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [copiedSafety, setCopiedSafety] = useState(false);
-  const [verification, setVerification] = useState(null);
+  const [verification, setVerification] = useState<PeerVerificationResult | null>(null);
 
   const targetUserId = member?.userId || member?.id || null;
   const targetPeerId = member?.peerId || null;
@@ -30,10 +57,10 @@ export default function PeerSecurityModal({
     if (!targetUserId && !targetPeerId) return;
     setLoading(true);
     try {
-      const res = await window.electronAPI?.getPeerVerification?.({
+      const res = (await window.electronAPI?.getPeerVerification?.({
         userId: targetUserId,
         peerId: targetPeerId,
-      });
+      })) as PeerVerificationResult | null | undefined;
       setVerification(res || null);
     } catch (err) {
       console.error("[PeerSecurityModal] Error loading peer verification:", err);
@@ -53,7 +80,7 @@ export default function PeerSecurityModal({
 
   useEffect(() => {
     if (!isOpen) return;
-    const handleKeyDown = (e) => {
+    const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         soundEngine.playNav("close");
         onClose?.();
@@ -150,17 +177,17 @@ export default function PeerSecurityModal({
     setSaving(true);
     try {
       const nextVerified = !isVerified;
-      const res = await window.electronAPI?.setPeerVerified?.({
+      const res = (await window.electronAPI?.setPeerVerified?.({
         userId: targetUserId,
-        peerPublicKey: verification.peerPublicKey,
+        peerPublicKey: verification?.peerPublicKey,
         verified: nextVerified,
-      });
+      })) as { ok?: boolean; verification?: PeerVerificationResult } | null | undefined;
       if (res?.ok && res.verification) {
         setVerification(res.verification);
         soundEngine.playCue(nextVerified ? "success" : "click");
         onVerificationChanged?.({
           userId: targetUserId,
-          peerId: verification.peerPublicKey,
+          peerId: verification?.peerPublicKey,
           status: res.verification.status,
         });
       }

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import MaterialIcon from "../icons/MaterialIcon";
 import Tooltip from "../ui/Tooltip";
@@ -11,7 +11,7 @@ import {
 import { WidgetLayoutProvider } from "./WidgetLayoutContext";
 import WidgetStylePopover from "./WidgetStylePopover";
 
-const SURFACE_CLASS_MAP = {
+const SURFACE_CLASS_MAP: Record<string, string> = {
   dark: "bg-onicord-base text-onicord-text border-onicord-border-island",
   obsidian: "bg-onicord-dark text-onicord-text border-onicord-border-strong",
   accent: "bg-onicord-accent text-onicord-on-accent border-transparent",
@@ -46,7 +46,7 @@ const SURFACE_CLASS_MAP = {
   "duo-blue": "bg-onicord-dark text-onicord-blue border-onicord-blue/50",
 };
 
-function getSurfacePillVars(surface) {
+function getSurfacePillVars(surface: string | undefined): Record<string, string> {
   if (!surface || surface === "dark") {
     return {
       "--widget-pill-bg": "rgb(var(--onicord-bg-mantle))",
@@ -86,6 +86,27 @@ function getSurfacePillVars(surface) {
   };
 }
 
+export interface IslaCustomBackground {
+  type?: string;
+  value?: string;
+  unblurred?: boolean;
+}
+
+export interface IslaV2Props {
+  widgetId: string;
+  cols?: number;
+  rows?: number;
+  surface?: string;
+  customBackground?: IslaCustomBackground | null;
+  isCustomizing?: boolean;
+  isDragging?: boolean;
+  usesV2Shell?: boolean;
+  onHideWidget?: (widgetId: string) => void;
+  onChangeSurface?: (widgetId: string, nextSurface: string) => void;
+  children?: ReactNode;
+  className?: string;
+}
+
 export default function IslaV2({
   widgetId,
   cols = 2,
@@ -99,9 +120,9 @@ export default function IslaV2({
   onChangeSurface,
   children,
   className = "",
-}) {
+}: IslaV2Props) {
   const { t } = useTranslation();
-  const containerRef = useRef(null);
+  const containerRef = useRef<HTMLDivElement | null>(null);
   const [dims, setDims] = useState({ widthPx: 260, heightPx: 220 });
   const [showStylePicker, setShowStylePicker] = useState(false);
 
@@ -115,7 +136,7 @@ export default function IslaV2({
     const el = containerRef.current;
     if (!el) return;
 
-    const updateDims = (rect) => {
+    const updateDims = (rect: { width: number; height: number }) => {
       const nextW = Math.round(rect.width);
       const nextH = Math.round(rect.height);
       if (nextW <= 0 || nextH <= 0) return;
@@ -242,7 +263,7 @@ export default function IslaV2({
         "--widget-wdth": fontWdth,
         "--widget-wdth-tall": fontWdthTall,
         ...pillVars,
-      }}
+      } as CSSProperties}
       className={cn(
         "relative w-full h-full rounded-onicord-outer border-2 overflow-hidden flex flex-col select-none transition-colors duration-normal",
         surfaceClasses,

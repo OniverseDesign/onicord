@@ -1,4 +1,4 @@
-import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
+import React, { useEffect, useLayoutEffect, useRef, useState, type RefObject, type UIEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { createPortal } from "react-dom";
 import MaterialIcon from "../icons/MaterialIcon";
@@ -18,7 +18,7 @@ import {
 import { getMediaUrl } from "../../lib/media";
 import InlineCustomEmoji from "../chat/subcomponents/InlineCustomEmoji";
 
-const calculateEmojiCoords = (targetRect, align = "right") => {
+const calculateEmojiCoords = (targetRect: DOMRect | null | undefined, align = "right") => {
   if (!targetRect) return { top: 0, left: 0 };
 
   const popoverWidth = 320;
@@ -26,8 +26,8 @@ const calculateEmojiCoords = (targetRect, align = "right") => {
   const windowHeight = window.innerHeight;
   const windowWidth = window.innerWidth;
 
-  let left;
-  let top;
+  let left: number;
+  let top: number;
 
   if (align === "right-side") {
     left = targetRect.right + 8;
@@ -59,6 +59,22 @@ const calculateEmojiCoords = (targetRect, align = "right") => {
   return { top, left };
 };
 
+interface CustomEmojiItem {
+  id: string;
+  token: string;
+  shortcode?: string;
+  localPath?: string | null;
+}
+
+export interface EmojiPickerPopoverProps {
+  targetRect?: DOMRect | null;
+  onSelectEmoji?: (emoji: string) => void;
+  onClose?: () => void;
+  triggerRef?: RefObject<HTMLElement | null>;
+  align?: "right" | "right-side" | string;
+  allowCustom?: boolean;
+}
+
 export default function EmojiPickerPopover({
   targetRect,
   onSelectEmoji,
@@ -66,23 +82,23 @@ export default function EmojiPickerPopover({
   triggerRef,
   align = "right",
   allowCustom = true,
-}) {
+}: EmojiPickerPopoverProps) {
   const { t } = useTranslation();
-  const popoverRef = useRef(null);
-  const scrollContainerRef = useRef(null);
-  const sectionRefs = useRef({});
+  const popoverRef = useRef<HTMLDivElement | null>(null);
+  const scrollContainerRef = useRef<HTMLDivElement | null>(null);
+  const sectionRefs = useRef<Record<string, HTMLDivElement | null>>({});
   const isClickScrolling = useRef(false);
-  const scrollTimeoutRef = useRef(null);
+  const scrollTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const [coords, setCoords] = useState(() => calculateEmojiCoords(targetRect, align));
   const [activeTab, setActiveTab] = useState("faces");
   const [searchTerm, setSearchTerm] = useState("");
-  const [recentEmojis, setRecentEmojis] = useState([]);
-  const [customEmojis, setCustomEmojis] = useState(() =>
-    allowCustom ? getCustomEmojis() : []
+  const [recentEmojis, setRecentEmojis] = useState<string[]>([]);
+  const [customEmojis, setCustomEmojis] = useState<CustomEmojiItem[]>(() =>
+    allowCustom ? (getCustomEmojis() as unknown as CustomEmojiItem[]) : []
   );
-  const [emojiPacks, setEmojiPacks] = useState({});
-  const [hoveredEmoji, setHoveredEmoji] = useState(null);
+  const [emojiPacks, setEmojiPacks] = useState<Record<string, string[]>>({});
+  const [hoveredEmoji, setHoveredEmoji] = useState<string | null>(null);
 
   // Load recent emojis and custom emojis on mount and play open sound
   useEffect(() => {
@@ -92,17 +108,19 @@ export default function EmojiPickerPopover({
       setCustomEmojis([]);
       return undefined;
     }
-    setCustomEmojis(getCustomEmojis());
+    setCustomEmojis(getCustomEmojis() as unknown as CustomEmojiItem[]);
     try {
-      setEmojiPacks(JSON.parse(localStorage.getItem("onicord_emoji_packs") || "{}"));
+      setEmojiPacks(JSON.parse(localStorage.getItem("onicord_emoji_packs") || "{}") as Record<string, string[]>);
     } catch {
       setEmojiPacks({});
     }
     return subscribeCustomEmojis((list) => {
-      setCustomEmojis(list);
+      setCustomEmojis(list as unknown as CustomEmojiItem[]);
       try {
-        setEmojiPacks(JSON.parse(localStorage.getItem("onicord_emoji_packs") || "{}"));
-      } catch {}
+        setEmojiPacks(JSON.parse(localStorage.getItem("onicord_emoji_packs") || "{}") as Record<string, string[]>);
+      } catch {
+        // ignore JSON parse errors
+      }
     });
   }, [allowCustom]);
 
@@ -114,11 +132,12 @@ export default function EmojiPickerPopover({
 
   // Click outside to close
   useEffect(() => {
-    const handleMouseDownOutside = (e) => {
-      if (triggerRef?.current && triggerRef.current.contains(e.target)) {
+    const handleMouseDownOutside = (e: MouseEvent) => {
+      const target = e.target as Node | null;
+      if (triggerRef?.current && target && triggerRef.current.contains(target)) {
         return; // Ignore click on trigger button to avoid double toggle race condition
       }
-      if (popoverRef.current && !popoverRef.current.contains(e.target)) {
+      if (popoverRef.current && target && !popoverRef.current.contains(target)) {
         onClose?.();
       }
     };
@@ -139,7 +158,7 @@ export default function EmojiPickerPopover({
   const hasCustom = allowCustom && customEmojis.length > 0;
 
   // Add an emoji to recent list (max 14)
-  const handleSelectEmojiLocal = (emoji) => {
+  const handleSelectEmojiLocal = (emoji: string) => {
     onSelectEmoji?.(emoji);
     const updated = addRecentEmoji(emoji, 14);
     setRecentEmojis(updated);
@@ -154,7 +173,7 @@ export default function EmojiPickerPopover({
     }).map((item) => item.emoji);
   };
 
-  const renderEmojiGlyph = (val, sizeClass = "w-6 h-6", textClass = "") => {
+  const renderEmojiGlyph = (val: string, sizeClass = "w-6 h-6", textClass = "") => {
     const parsed = parseCustomEmojiToken(val);
     if (parsed) {
       const local = getCustomEmojiById(parsed.id);
@@ -184,7 +203,7 @@ export default function EmojiPickerPopover({
     return <span className={textClass}>{val}</span>;
   };
 
-  const renderEmojiButton = (emoji, key) => {
+  const renderEmojiButton = (emoji: string, key: string) => {
     const code = getEmojiShortcode(emoji);
     return (
       <Tooltip
@@ -210,7 +229,7 @@ export default function EmojiPickerPopover({
   };
 
   // Scroll Sync: Track container scroll and highlight active category tab
-  const handleScroll = (e) => {
+  const handleScroll = (e: UIEvent<HTMLDivElement>) => {
     if (isClickScrolling.current) return;
     const container = e.currentTarget;
     const scrollTop = container.scrollTop;
@@ -253,7 +272,7 @@ export default function EmojiPickerPopover({
   };
 
   // Click on a Tab: smoothly scroll scrollContainer to target category section
-  const handleTabClick = (catId) => {
+  const handleTabClick = (catId: string) => {
     soundEngine.playNav("select");
     setActiveTab(catId);
     const container = scrollContainerRef.current;
@@ -390,7 +409,9 @@ export default function EmojiPickerPopover({
           {visibleRecents.length > 0 && (
             <div
               key="recent"
-              ref={(el) => (sectionRefs.current["recent"] = el)}
+              ref={(el) => {
+                sectionRefs.current["recent"] = el;
+              }}
               className="space-y-1.5"
             >
               <h4 className="text-2xs font-bold text-onicord-muted uppercase tracking-wider pl-1 border-b border-onicord-border pb-1">
@@ -406,7 +427,7 @@ export default function EmojiPickerPopover({
 
           {/* Custom Emojis (grouped by packs + ungrouped) */}
           {hasCustom && (() => {
-            const assignedIds = new Set();
+            const assignedIds = new Set<string>();
             const packSections = Object.keys(emojiPacks)
               .map((packTitle) => {
                 const ids = Array.isArray(emojiPacks[packTitle])
@@ -414,7 +435,7 @@ export default function EmojiPickerPopover({
                   : [];
                 const items = ids
                   .map((id) => customEmojis.find((em) => em.id === id))
-                  .filter(Boolean);
+                  .filter((em): em is CustomEmojiItem => Boolean(em));
                 items.forEach((em) => assignedIds.add(em.id));
                 return { title: packTitle, items };
               })
@@ -426,7 +447,9 @@ export default function EmojiPickerPopover({
             return (
               <div
                 key="custom"
-                ref={(el) => (sectionRefs.current["custom"] = el)}
+                ref={(el) => {
+                  sectionRefs.current["custom"] = el;
+                }}
                 className="space-y-3"
               >
                 {packSections.map((group) => (
@@ -462,7 +485,9 @@ export default function EmojiPickerPopover({
           {EMOJI_CATEGORIES.map((cat) => (
             <div
               key={cat.id}
-              ref={(el) => (sectionRefs.current[cat.id] = el)}
+              ref={(el) => {
+                sectionRefs.current[cat.id] = el;
+              }}
               className="space-y-1.5 animate-fade-in"
             >
               <h4 className="text-2xs font-bold text-onicord-muted uppercase tracking-wider pl-1 border-b border-onicord-border pb-1">
