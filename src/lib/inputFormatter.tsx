@@ -2,21 +2,51 @@ import React from "react";
 import { getCustomEmojiById } from "./emojiData";
 import { getMediaUrl } from "./media";
 
+interface InputToken {
+  type: string;
+  content?: string;
+  raw?: string;
+  animated?: boolean;
+  shortcode?: string;
+  id?: string;
+  ext?: string;
+  label?: string;
+  url?: string;
+}
+
+export interface SelectionOffsets {
+  start: number;
+  end: number;
+}
+
+export interface MarkdownFormatResult {
+  newText: string;
+  newStart: number;
+  newEnd: number;
+}
+
+export interface InputUserLike {
+  nickname?: string;
+  [key: string]: unknown;
+}
+
 const CUSTOM_EMOJI_INPUT_REGEX =
   /<(a?):([a-zA-Z0-9_-]{2,32}):([a-zA-Z0-9_-]{1,64}):(webp|png|gif|jpg|jpeg)>/gi;
 
-function getAtomicTokenValue(node) {
-  if (!node || node.nodeType !== 1 || !node.hasAttribute) return null;
-  if (node.hasAttribute("data-emoji-token")) {
-    return node.getAttribute("data-emoji-token") || "";
+function getAtomicTokenValue(node: Node | null | undefined): string | null {
+  if (!node || node.nodeType !== 1) return null;
+  const el = node as Element;
+  if (!el.hasAttribute) return null;
+  if (el.hasAttribute("data-emoji-token")) {
+    return el.getAttribute("data-emoji-token") || "";
   }
-  if (node.hasAttribute("data-link-token")) {
-    return node.getAttribute("data-link-token") || "";
+  if (el.hasAttribute("data-link-token")) {
+    return el.getAttribute("data-link-token") || "";
   }
   return null;
 }
 
-function getNodeSerializedLength(node) {
+function getNodeSerializedLength(node: Node | null | undefined): number {
   if (!node) return 0;
   if (node.nodeType === 3) {
     return (node.textContent || "").length;
@@ -36,14 +66,12 @@ function getNodeSerializedLength(node) {
 }
 
 /**
- * Serializes a contentEditable input element back into raw message text,
- * converting atomic `[data-emoji-token]` and `[data-link-token]` elements
- * back to their raw serialized syntax.
+ * Serializes a contentEditable input element back into raw message text.
  */
-export function extractTextFromInput(element) {
+export function extractTextFromInput(element?: Node | null): string {
   if (!element) return "";
   let out = "";
-  const walk = (node) => {
+  const walk = (node: Node) => {
     for (let i = 0; i < node.childNodes.length; i += 1) {
       const child = node.childNodes[i];
       if (child.nodeType === 3) {
@@ -63,12 +91,11 @@ export function extractTextFromInput(element) {
 }
 
 /**
- * Verifies whether every custom emoji token in `input` is currently rendered
- * in `element` (and upgraded to `<img>` once localPath is resolved).
+ * Verifies whether every custom emoji token in `input` is currently rendered.
  */
-export function areCustomEmojisSyncedInDom(element, input) {
+export function areCustomEmojisSyncedInDom(element?: Element | null, input?: string | null): boolean {
   if (!element) return false;
-  const expected = [];
+  const expected: Array<{ raw: string; id: string }> = [];
   if (typeof input === "string" && input.length > 0) {
     for (const match of input.matchAll(CUSTOM_EMOJI_INPUT_REGEX)) {
       expected.push({ raw: match[0], id: match[3] });
@@ -91,8 +118,12 @@ export function areCustomEmojisSyncedInDom(element, input) {
   return true;
 }
 
-export function parseRegexToken(tokens, regex, factory) {
-  const result = [];
+export function parseRegexToken(
+  tokens: InputToken[],
+  regex: RegExp,
+  factory: (match: RegExpExecArray) => InputToken | null
+): InputToken[] {
+  const result: InputToken[] = [];
   for (const token of tokens) {
     if (token.type !== "text") {
       result.push(token);
@@ -100,10 +131,10 @@ export function parseRegexToken(tokens, regex, factory) {
     }
 
     let lastIndex = 0;
-    let match;
+    let match: RegExpExecArray | null;
     regex.lastIndex = 0;
 
-    const text = token.content;
+    const text = token.content || "";
     let hasMatch = false;
 
     while ((match = regex.exec(text)) !== null) {
@@ -135,11 +166,11 @@ export function parseRegexToken(tokens, regex, factory) {
   return result;
 }
 
-function computeOffsetToPoint(root, targetNode, targetOffset) {
+function computeOffsetToPoint(root: Node, targetNode: Node, targetOffset: number): number {
   let offset = 0;
   let found = false;
 
-  function walk(node) {
+  function walk(node: Node) {
     if (found) return;
 
     if (node === targetNode) {
@@ -182,12 +213,12 @@ function computeOffsetToPoint(root, targetNode, targetOffset) {
   return offset;
 }
 
-export function getSelectionCharacterOffsets(element) {
+export function getSelectionCharacterOffsets(element?: Node | null): SelectionOffsets {
   let start = 0;
   let end = 0;
   if (!element) return { start, end };
-  const doc = element.ownerDocument || element.document;
-  const win = doc ? (doc.defaultView || doc.parentWindow || window) : window;
+  const doc = element.ownerDocument || (element as Document);
+  const win = doc ? (doc.defaultView || window) : window;
   const sel = win.getSelection ? win.getSelection() : null;
   if (sel && sel.rangeCount > 0) {
     try {
@@ -203,30 +234,30 @@ export function getSelectionCharacterOffsets(element) {
           Math.min(totalLen, computeOffsetToPoint(element, range.endContainer, range.endOffset))
         );
       }
-    } catch (_) {
+    } catch {
       // Range detached or outside bounds
     }
   }
   return { start, end };
 }
 
-export function setSelectionOffsets(element, start, end) {
+export function setSelectionOffsets(element: Node | null | undefined, start: number, end: number): void {
   if (!element) return;
-  const doc = element.ownerDocument || element.document || document;
-  const win = doc ? (doc.defaultView || doc.parentWindow || window) : window;
+  const doc = element.ownerDocument || document;
+  const win = doc ? (doc.defaultView || window) : window;
   const range = doc.createRange();
   const sel = win.getSelection ? win.getSelection() : null;
   if (!sel) return;
 
   let currentOffset = 0;
-  let startNode = null;
+  let startNode: Node | null = null;
   let startOffset = 0;
-  let endNode = null;
+  let endNode: Node | null = null;
   let endOffset = 0;
-  let lastTextNode = null;
+  let lastTextNode: Node | null = null;
   let lastTextLen = 0;
 
-  function traverse(el) {
+  function traverse(el: Node) {
     for (let i = 0; i < el.childNodes.length; i += 1) {
       const child = el.childNodes[i];
       if (child.nodeType === 3) {
@@ -294,7 +325,12 @@ export function setSelectionOffsets(element, start, end) {
   }
 }
 
-export function applyMarkdownFormat(text = "", offsets = { start: 0, end: 0 }, prefix = "", suffix = prefix) {
+export function applyMarkdownFormat(
+  text = "",
+  offsets: SelectionOffsets = { start: 0, end: 0 },
+  prefix = "",
+  suffix = prefix
+): MarkdownFormatResult {
   const actualText = typeof text === "string" ? text : "";
   const actualPrefix = typeof prefix === "string" ? prefix : "";
   const actualSuffix = typeof suffix === "string" ? suffix : actualPrefix;
@@ -308,7 +344,7 @@ export function applyMarkdownFormat(text = "", offsets = { start: 0, end: 0 }, p
   }
 
   // Helper for checking if a string starts and ends with delimiters, avoiding confusion between * and **
-  const isMatchingDelimiter = (str, pfx, sfx) => {
+  const isMatchingDelimiter = (str: string, pfx: string, sfx: string): boolean => {
     if (!str.startsWith(pfx) || !str.endsWith(sfx)) return false;
     if (str.length < pfx.length + sfx.length) return false;
     if (pfx === "*" && sfx === "*") {
@@ -446,24 +482,24 @@ export function applyMarkdownFormat(text = "", offsets = { start: 0, end: 0 }, p
   return { newText, newStart: s, newEnd: s + replacement.length };
 }
 
-export function renderHTMLForInput(text, allUsers) {
+export function renderHTMLForInput(text?: string | null, allUsers?: InputUserLike[] | null): string {
   if (!text) return "";
 
-  const escapeHTML = (str) =>
+  const escapeHTML = (str = "") =>
     str
       .replace(/&/g, "&amp;")
       .replace(/</g, "&lt;")
       .replace(/>/g, "&gt;");
 
-  const escapeAttr = (str) =>
-    String(str)
+  const escapeAttr = (str?: string) =>
+    String(str ?? "")
       .replace(/&/g, "&amp;")
       .replace(/"/g, "&quot;")
       .replace(/'/g, "&#39;")
       .replace(/</g, "&lt;")
       .replace(/>/g, "&gt;");
 
-  let tokens = [{ type: "text", content: text }];
+  let tokens: InputToken[] = [{ type: "text", content: text }];
 
   tokens = parseRegexToken(tokens, /`([^`]+)`/g, (match) => ({
     type: "code",
@@ -559,7 +595,7 @@ export function renderHTMLForInput(text, allUsers) {
     return null;
   });
 
-  const renderTokens = (tkns) => {
+  const renderTokens = (tkns: InputToken[]): string => {
     return tkns
       .map((token) => {
         switch (token.type) {
@@ -598,7 +634,12 @@ export function renderHTMLForInput(text, allUsers) {
   return renderTokens(tokens);
 }
 
-export function tryBuildMarkdownLinkFromPaste(rawText, selectionStart, selectionEnd, pastedText) {
+export function tryBuildMarkdownLinkFromPaste(
+  rawText: string,
+  selectionStart: number,
+  selectionEnd: number,
+  pastedText?: string | null
+): { newText: string; caretPos: number; label: string; url: string } | null {
   const trimmedUrl = typeof pastedText === "string" ? pastedText.trim() : "";
   if (!trimmedUrl || /\s/.test(trimmedUrl)) return null;
   let parsedUrl;
@@ -629,6 +670,6 @@ export function tryBuildMarkdownLinkFromPaste(rawText, selectionStart, selection
 }
 
 // Deprecated, replaced by contenteditable renderHTMLForInput but kept for compatibility checks
-export function parseInputFormatting(text, allUsers) {
+export function parseInputFormatting(text?: string | null, allUsers?: InputUserLike[] | null): string {
   return renderHTMLForInput(text, allUsers);
 }

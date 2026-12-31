@@ -3,7 +3,52 @@
  * with obstacle avoidance around shapes/stickies.
  */
 
-function getSideNormal(side) {
+export type ConnectorSide = "top" | "right" | "bottom" | "left" | string | null | undefined;
+
+export interface Point2D {
+  x: number;
+  y: number;
+}
+
+export interface Rect2D {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+export interface ConnectorElement {
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  fromId?: string | null;
+  toId?: string | null;
+  fromSide?: ConnectorSide;
+  toSide?: ConnectorSide;
+  style?: {
+    connectorKind?: string;
+    strokeWidth?: number;
+    [key: string]: unknown;
+  };
+}
+
+export interface BoardObstacleElement {
+  id?: string;
+  type?: string;
+  deleted?: boolean;
+  x?: number;
+  y?: number;
+  w?: number;
+  h?: number;
+}
+
+export interface ConnectorGeometry {
+  d: string;
+  labelPos: Point2D;
+}
+
+function getSideNormal(side: ConnectorSide): Point2D {
   if (side === "top") return { x: 0, y: -1 };
   if (side === "right") return { x: 1, y: 0 };
   if (side === "bottom") return { x: 0, y: 1 };
@@ -11,7 +56,7 @@ function getSideNormal(side) {
   return { x: 0, y: 0 };
 }
 
-function segmentIntersectsRect(x1, y1, x2, y2, r) {
+function segmentIntersectsRect(x1: number, y1: number, x2: number, y2: number, r: Rect2D): boolean {
   const minX = Math.min(x1, x2);
   const maxX = Math.max(x1, x2);
   const minY = Math.min(y1, y2);
@@ -37,7 +82,15 @@ function segmentIntersectsRect(x1, y1, x2, y2, r) {
   return false;
 }
 
-function buildOrthogonalPoints(x1, y1, x2, y2, fromSide, toSide, obstacles) {
+function buildOrthogonalPoints(
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number,
+  fromSide: ConnectorSide,
+  toSide: ConnectorSide,
+  obstacles: Rect2D[]
+): Point2D[] {
   const stub = 26;
   const n1 = getSideNormal(fromSide);
   const n2 = getSideNormal(toSide);
@@ -49,7 +102,7 @@ function buildOrthogonalPoints(x1, y1, x2, y2, fromSide, toSide, obstacles) {
 
   // Candidate 1: horizontal-first midX
   const midX = (sx + ex) / 2;
-  const cand1 = [
+  const cand1: Point2D[] = [
     { x: x1, y: y1 },
     { x: sx, y: sy },
     { x: midX, y: sy },
@@ -60,7 +113,7 @@ function buildOrthogonalPoints(x1, y1, x2, y2, fromSide, toSide, obstacles) {
 
   // Candidate 2: vertical-first midY
   const midY = (sy + ey) / 2;
-  const cand2 = [
+  const cand2: Point2D[] = [
     { x: x1, y: y1 },
     { x: sx, y: sy },
     { x: sx, y: midY },
@@ -69,7 +122,7 @@ function buildOrthogonalPoints(x1, y1, x2, y2, fromSide, toSide, obstacles) {
     { x: x2, y: y2 },
   ];
 
-  const countHits = (pts) => {
+  const countHits = (pts: Point2D[]): number => {
     let hits = 0;
     for (let i = 1; i < pts.length - 2; i++) {
       for (const ob of obstacles) {
@@ -107,7 +160,7 @@ function buildOrthogonalPoints(x1, y1, x2, y2, fromSide, toSide, obstacles) {
   const leftX = blocker.x - pad;
   const rightX = blocker.x + blocker.w + pad;
 
-  const detours = [
+  const detours: Point2D[][] = [
     [
       { x: x1, y: y1 },
       { x: sx, y: sy },
@@ -159,10 +212,10 @@ function buildOrthogonalPoints(x1, y1, x2, y2, fromSide, toSide, obstacles) {
   return best;
 }
 
-function pointsToRoundedOrthoSvg(pts, cornerRadius = 8) {
+function pointsToRoundedOrthoSvg(pts: Point2D[], cornerRadius = 8): string {
   if (pts.length < 2) return "";
   // Deduplicate consecutive identical points
-  const clean = [pts[0]];
+  const clean: Point2D[] = [pts[0]];
   for (let i = 1; i < pts.length; i++) {
     const prev = clean[clean.length - 1];
     if (Math.hypot(pts[i].x - prev.x, pts[i].y - prev.y) > 0.5) {
@@ -193,12 +246,12 @@ function pointsToRoundedOrthoSvg(pts, cornerRadius = 8) {
   return d;
 }
 
-function getPolylineMidpoint(pts, arrowOffset = 0) {
+function getPolylineMidpoint(pts: Point2D[], arrowOffset = 0): Point2D {
   if (!Array.isArray(pts) || pts.length === 0) return { x: 0, y: 0 };
   if (pts.length === 1) return { x: pts[0].x, y: pts[0].y };
 
   let totalLen = 0;
-  const segLens = [];
+  const segLens: number[] = [];
   for (let i = 0; i < pts.length - 1; i++) {
     const len = Math.hypot(pts[i + 1].x - pts[i].x, pts[i + 1].y - pts[i].y);
     segLens.push(len);
@@ -231,7 +284,17 @@ function getPolylineMidpoint(pts, arrowOffset = 0) {
   return { x: last.x, y: last.y };
 }
 
-function getCubicBezierMidpoint(x1, y1, c1x, c1y, c2x, c2y, x2, y2, arrowOffset = 0) {
+function getCubicBezierMidpoint(
+  x1: number,
+  y1: number,
+  c1x: number,
+  c1y: number,
+  c2x: number,
+  c2y: number,
+  x2: number,
+  y2: number,
+  arrowOffset = 0
+): Point2D {
   if (arrowOffset <= 0) {
     return {
       x: 0.125 * x1 + 0.375 * c1x + 0.375 * c2x + 0.125 * x2,
@@ -240,7 +303,7 @@ function getCubicBezierMidpoint(x1, y1, c1x, c1y, c2x, c2y, x2, y2, arrowOffset 
   }
 
   const steps = 24;
-  const pts = [];
+  const pts: Point2D[] = [];
   for (let i = 0; i <= steps; i++) {
     const t = i / steps;
     const mt = 1 - t;
@@ -254,7 +317,10 @@ function getCubicBezierMidpoint(x1, y1, c1x, c1y, c2x, c2y, x2, y2, arrowOffset 
   return getPolylineMidpoint(pts, arrowOffset);
 }
 
-export function buildSmartConnectorGeometry(c, elementsMap) {
+export function buildSmartConnectorGeometry(
+  c: ConnectorElement,
+  elementsMap?: Map<string, BoardObstacleElement> | null
+): ConnectorGeometry {
   const { x1, y1, x2, y2, fromId, toId, fromSide, toSide } = c;
   const kind = c.style?.connectorKind || "arrow";
   const hasArrowhead = kind !== "line";
@@ -263,7 +329,7 @@ export function buildSmartConnectorGeometry(c, elementsMap) {
   // Collect obstacles (shapes, stickies & images).
   // For endpoints (fromId/toId), shrink box slightly inward (-2px) so outward stubs on facing edges
   // are not flagged, while any path cutting THROUGH either connected shape IS flagged and routed around.
-  const obstacles = [];
+  const obstacles: Rect2D[] = [];
   if (elementsMap) {
     elementsMap.forEach((el) => {
       if (
@@ -328,6 +394,9 @@ export function buildSmartConnectorGeometry(c, elementsMap) {
   };
 }
 
-export function buildSmartConnectorPath(c, elementsMap) {
+export function buildSmartConnectorPath(
+  c: ConnectorElement,
+  elementsMap?: Map<string, BoardObstacleElement> | null
+): string {
   return buildSmartConnectorGeometry(c, elementsMap).d;
 }

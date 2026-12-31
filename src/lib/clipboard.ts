@@ -6,12 +6,12 @@
 
 import { soundEngine } from "./soundEngine";
 
-export async function copyTextToClipboard(text) {
+export async function copyTextToClipboard(text: unknown): Promise<boolean> {
   const str = String(text ?? "");
   if (window.electronAPI?.writeClipboard) {
     try {
-      const res = await window.electronAPI.writeClipboard(str);
-      if (res?.success) {
+      const res = (await window.electronAPI.writeClipboard(str)) as unknown as { success?: boolean } | boolean;
+      if (typeof res === "object" && res !== null ? res.success : false) {
         soundEngine.playCue("copy");
         return true;
       }
@@ -48,7 +48,7 @@ export async function copyTextToClipboard(text) {
   }
 }
 
-export async function readTextFromClipboard() {
+export async function readTextFromClipboard(): Promise<string> {
   if (window.electronAPI?.readClipboard) {
     try {
       const text = await window.electronAPI.readClipboard();

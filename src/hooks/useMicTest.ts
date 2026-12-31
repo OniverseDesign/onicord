@@ -3,19 +3,34 @@ import {
   normalizeAudioSettings,
   resolveBrowserNoiseSuppression,
   resolveBrowserAutoGainControl,
+  type AudioSettings,
+  type PartialAudioSettings,
 } from "../lib/audioSettings";
-import { createMicProcessingPipeline } from "../lib/voice/micProcessorPipeline";
+import {
+  createMicProcessingPipeline,
+  type MicProcessingPipelineHandle,
+} from "../lib/voice/micProcessorPipeline";
 
-function createAudioContext48k() {
+type AudioContextWithSinkId = AudioContext & {
+  setSinkId?: (sinkId: string) => Promise<void>;
+};
+
+function createAudioContext48k(): AudioContextWithSinkId {
   const AudioCtx = window.AudioContext || window.webkitAudioContext;
+  if (!AudioCtx) {
+    throw new Error("AudioContext is not available in this environment");
+  }
   try {
-    return new AudioCtx({ sampleRate: 48000 });
+    return new AudioCtx({ sampleRate: 48000 }) as AudioContextWithSinkId;
   } catch {
-    return new AudioCtx();
+    return new AudioCtx() as AudioContextWithSinkId;
   }
 }
 
-async function acquireTestMicStream(settings, { isMonitoring = false } = {}) {
+async function acquireTestMicStream(
+  settings: AudioSettings,
+  { isMonitoring = false }: { isMonitoring?: boolean } = {}
+): Promise<MediaStream> {
   const baseConfig = {
     // Disable browser AEC during self-monitoring so Chromium does not cancel the user's own voice
     echoCancellation: isMonitoring ? false : (settings.echoCancellation ?? true),
@@ -66,31 +81,31 @@ async function acquireTestMicStream(settings, { isMonitoring = false } = {}) {
   }
 }
 
-export function useMicTest(audioOrDeviceId) {
+export function useMicTest(audioOrDeviceId?: PartialAudioSettings | string) {
   const settings = useMemo(() => {
-    if (typeof audioOrDeviceId === "string" || audioOrDeviceId == null) {
-      return normalizeAudioSettings({ inputDeviceId: audioOrDeviceId || "" });
+    if (audioOrDeviceId == null || typeof audioOrDeviceId === "string") {
+      return normalizeAudioSettings({ inputDeviceId: typeof audioOrDeviceId === "string" ? audioOrDeviceId : "" });
     }
     return normalizeAudioSettings(audioOrDeviceId);
   }, [audioOrDeviceId]);
 
-  const [isTestingMic, setIsTestingMic] = useState(false);
-  const [micLevel, setMicLevel] = useState(0);
-  const [isGateOpen, setIsGateOpen] = useState(false);
-  const [isMonitoring, setIsMonitoring] = useState(false);
+  const [isTestingMic, setIsTestingMic] = useState<boolean>(false);
+  const [micLevel, setMicLevel] = useState<number>(0);
+  const [isGateOpen, setIsGateOpen] = useState<boolean>(false);
+  const [isMonitoring, setIsMonitoring] = useState<boolean>(false);
 
-  const settingsRef = useRef(settings);
+  const settingsRef = useRef<AudioSettings>(settings);
   settingsRef.current = settings;
 
-  const audioContextRef = useRef(null);
-  const streamRef = useRef(null);
-  const pipelineRef = useRef(null);
-  const monitorGainRef = useRef(null);
-  const silentKeepAliveRef = useRef(null);
-  const animationFrameRef = useRef(null);
-  const sessionTokenRef = useRef(0);
-  const isTestingRef = useRef(false);
-  const isMonitoringRef = useRef(false);
+  const audioContextRef = useRef<AudioContextWithSinkId | null>(null);
+  const streamRef = useRef<MediaStream | null>(null);
+  const pipelineRef = useRef<MicProcessingPipelineHandle | null>(null);
+  const monitorGainRef = useRef<GainNode | null>(null);
+  const silentKeepAliveRef = useRef<GainNode | null>(null);
+  const animationFrameRef = useRef<number | null>(null);
+  const sessionTokenRef = useRef<number>(0);
+  const isTestingRef = useRef<boolean>(false);
+  const isMonitoringRef = useRef<boolean>(false);
 
   const teardownGraph = useCallback(() => {
     sessionTokenRef.current += 1;
@@ -135,7 +150,7 @@ export function useMicTest(audioOrDeviceId) {
     teardownGraph();
   }, [teardownGraph]);
 
-  const syncMonitoringGraph = useCallback((enableMonitor) => {
+  const syncMonitoringGraph = useCallback((enableMonitor: boolean) => {
     const ctx = audioContextRef.current;
     const pipeline = pipelineRef.current;
     if (!ctx || !pipeline?.inputGainNode) return;
@@ -195,7 +210,7 @@ export function useMicTest(audioOrDeviceId) {
           muted: false,
           onMetrics: ({ levelPercent, isGateOpen: gateOpen }) => {
             if (sessionTokenRef.current !== token) return;
-            setMicLevel(levelPercent || 0);
+            setMicLevel(typeof levelPercent === "number" ? levelPercent : 0);
             setIsGateOpen(Boolean(gateOpen));
           },
         });

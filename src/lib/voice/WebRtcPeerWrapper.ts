@@ -1,10 +1,55 @@
 /**
- * WebRtcPeerWrapper.js
+ * WebRtcPeerWrapper.ts
  * Native RTCPeerConnection wrapper implementing W3C Perfect Negotiation,
  * ICE batching, and LAN mDNS candidate rewriting.
  */
 
 import { getAdaptiveAudioBitrate } from "./VoiceBitrateAdapter";
+
+type PeerEventHandler = (...args: unknown[]) => void;
+
+export interface SignalPayload {
+  type?: RTCSdpType | "ice-batch";
+  sdp?: string;
+  candidate?: string | RTCIceCandidateInit | null;
+  sdpMid?: string | null;
+  sdpMLineIndex?: number | null;
+  usernameFragment?: string | null;
+  candidates?: Array<string | RTCIceCandidateInit | null | undefined>;
+}
+
+export interface CreateNativePeerOptions {
+  localPeerId?: string | null;
+  remotePeerId: string;
+  initiator?: boolean;
+  iceServers: RTCIceServer[];
+  iceTransportPolicy?: RTCIceTransportPolicy;
+  isLan?: boolean;
+  peerCount?: number;
+  lanPeerIPs?: Map<string, string[]> | null;
+  sameHostPeers?: Set<string> | null;
+  getLanPeerIPs?: (() => Map<string, string[]> | null | undefined) | null;
+  getSameHostPeers?: (() => Set<string> | null | undefined) | null;
+  onRemoteVideoUpdate?: (peerId: string, stream: MediaStream | null) => void;
+}
+
+export interface NativePeerWrapper {
+  _pc: RTCPeerConnection;
+  peerCount: number;
+  isGameMode?: boolean;
+  readonly connected: boolean;
+  readonly destroyed: boolean;
+  on: (event: string, handler: PeerEventHandler) => NativePeerWrapper;
+  removeAllListeners: () => void;
+  signal: (data: SignalPayload | null | undefined) => void;
+  _rewriteRemoteSdp: (sdpObj: RTCSessionDescriptionInit) => RTCSessionDescriptionInit;
+  _rewriteRemoteCandidate: (candObj: string | RTCIceCandidateInit | SignalPayload | null | undefined) => RTCIceCandidateInit[];
+  _transformSdp: (sessionDesc: RTCSessionDescriptionInit) => RTCSessionDescription;
+  addTrack: (track: MediaStreamTrack | null | undefined, stream: MediaStream) => RTCRtpSender | null;
+  removeTrack: (track: MediaStreamTrack | "video" | null | undefined, stream?: MediaStream) => void;
+  replaceTrack: (oldTrack: MediaStreamTrack | null | undefined, newTrack: MediaStreamTrack | null, stream?: MediaStream) => void;
+  destroy: () => void;
+}
 
 export function createNativePeer({
   localPeerId,
@@ -19,31 +64,30 @@ export function createNativePeer({
   getLanPeerIPs = null,
   getSameHostPeers = null,
   onRemoteVideoUpdate,
-}) {
-  const effectivePolicy = iceTransportPolicy === "relay" ? "relay" : "all";
+}: CreateNativePeerOptions): NativePeerWrapper {
+  const effectivePolicy: RTCIceTransportPolicy = iceTransportPolicy === "relay" ? "relay" : "all";
   const resolveLanPeerIPs = () => (typeof getLanPeerIPs === "function" ? getLanPeerIPs() : lanPeerIPs);
   const resolveSameHostPeers = () => (typeof getSameHostPeers === "function" ? getSameHostPeers() : sameHostPeers);
   const isLanRewriteEnabled = () =>
     effectivePolicy !== "relay" &&
     (Boolean(isLan) || (resolveLanPeerIPs()?.get(remotePeerId) || []).length > 0);
   const pc = new RTCPeerConnection({ iceServers, iceTransportPolicy: effectivePolicy });
-  const listeners = {};
+  const listeners: Record<string, PeerEventHandler[]> = {};
   let destroyed = false;
   let makingOffer = false;
   let ignoreOffer = false;
-  let isSettingRemoteAnswerPending = false;
   let isRemoteDescriptionSet = false;
-  let remoteCandidateQueue = [];
+  const remoteCandidateQueue: RTCIceCandidate[] = [];
   let hasConnected = false;
-  let signalQueue = Promise.resolve();
+  let signalQueue: Promise<void> = Promise.resolve();
   let negotiationAllowed = Boolean(initiator);
   let skippedNegotiation = false;
-  let iceDisconnectTimer = null;
+  let iceDisconnectTimer: ReturnType<typeof setTimeout> | null = null;
 
   // Deterministic politeness: peer with higher lexicographical ID is polite and yields on offer collisions
   const isPolite = localPeerId ? localPeerId > remotePeerId : !initiator;
 
-  const emit = (event, ...args) => {
+  const emit = (event: string, ...args: unknown[]) => {
     if (!listeners[event]) return;
     for (const handler of listeners[event]) {
       try {
@@ -54,8 +98,9 @@ export function createNativePeer({
     }
   };
 
-  const wrapper = {
+  const wrapper: NativePeerWrapper = {
     _pc: pc,
+    peerCount,
     get connected() {
       return !destroyed && pc.connectionState === "connected";
     },
@@ -82,10 +127,10 @@ export function createNativePeer({
           if (destroyed) return;
           await handleSignal(data);
         })
-        .catch((err) => {
+        .catch((err: unknown) => {
           console.error(
             `[WebRTC] signal() processing error from ${remotePeerId}:`,
-            err.message,
+            err instanceof Error ? err.message : String(err),
           );
         });
     },
@@ -111,9 +156,11 @@ export function createNativePeer({
     _rewriteRemoteCandidate(candObj) {
       if (!candObj) return [];
       let candidateStr = "";
-      let sdpMid = candObj.sdpMid ?? undefined;
-      let sdpMLineIndex = candObj.sdpMLineIndex ?? undefined;
-      let usernameFragment = candObj.usernameFragment ?? undefined;
+      let sdpMid: string | undefined = typeof candObj === "string" ? undefined : (candObj.sdpMid ?? undefined);
+      let sdpMLineIndex: number | undefined =
+        typeof candObj === "string" ? undefined : (candObj.sdpMLineIndex ?? undefined);
+      const usernameFragment: string | undefined =
+        typeof candObj === "string" ? undefined : (candObj.usernameFragment ?? undefined);
 
       if (typeof candObj === "string") {
         candidateStr = candObj;
@@ -126,10 +173,10 @@ export function createNativePeer({
       }
 
       if (!candidateStr) {
-        return [candObj];
+        return [typeof candObj === "string" ? { candidate: candObj } : (candObj as RTCIceCandidateInit)];
       }
 
-      const baseCandidate = {
+      const baseCandidate: RTCIceCandidateInit = {
         candidate: candidateStr,
         sdpMid,
         sdpMLineIndex,
@@ -154,7 +201,7 @@ export function createNativePeer({
         return [baseCandidate];
       }
 
-      const results = [baseCandidate];
+      const results: RTCIceCandidateInit[] = [baseCandidate];
       for (const ip of targetIPs) {
         const rewrittenStr = candidateStr.replace(mdnsRegex, ip);
         results.push({
@@ -165,6 +212,10 @@ export function createNativePeer({
       return results;
     },
 
+    _transformSdp(sessionDesc) {
+      return new RTCSessionDescription({ type: sessionDesc.type!, sdp: sessionDesc.sdp });
+    },
+
     addTrack(track, stream) {
       if (destroyed || !track) return null;
       try {
@@ -172,44 +223,44 @@ export function createNativePeer({
         const alreadyExists = senders.some((s) => s.track === track);
         if (alreadyExists) return null;
         return pc.addTrack(track, stream);
-      } catch (err) {
+      } catch (err: unknown) {
         console.warn(
           `[WebRTC] addTrack error for ${remotePeerId}:`,
-          err.message,
+          err instanceof Error ? err.message : String(err),
         );
         return null;
       }
     },
 
-    removeTrack(track, stream) {
+    removeTrack(track, _stream) {
       if (destroyed) return;
       try {
         const senders = pc.getSenders();
         const sender = senders.find(
           (s) =>
             s.track === track ||
-            (track && s.track?.id === track.id) ||
+            (track && typeof track !== "string" && s.track?.id === track.id) ||
             (track === "video" && s.track?.kind === "video"),
         );
         if (sender) pc.removeTrack(sender);
-      } catch (err) {
+      } catch (err: unknown) {
         console.warn(
           `[WebRTC] removeTrack error for ${remotePeerId}:`,
-          err.message,
+          err instanceof Error ? err.message : String(err),
         );
       }
     },
 
-    replaceTrack(oldTrack, newTrack, stream) {
+    replaceTrack(oldTrack, newTrack, _stream) {
       if (destroyed) return;
       try {
         const senders = pc.getSenders();
         const sender = senders.find((s) => s.track === oldTrack);
         if (sender) sender.replaceTrack(newTrack);
-      } catch (err) {
+      } catch (err: unknown) {
         console.warn(
           `[WebRTC] replaceTrack error for ${remotePeerId}:`,
-          err.message,
+          err instanceof Error ? err.message : String(err),
         );
       }
     },
@@ -238,7 +289,7 @@ export function createNativePeer({
   // Bind the SDP transform method onto the wrapper for use in signal()
   wrapper.peerCount = peerCount;
   wrapper._transformSdp = (sessionDesc) => {
-    if (!sessionDesc?.sdp) return sessionDesc;
+    if (!sessionDesc?.sdp) return new RTCSessionDescription({ type: sessionDesc.type!, sdp: sessionDesc.sdp });
     let sdp = sessionDesc.sdp;
     const isGame = Boolean(wrapper.isGameMode);
     const currentPeerCount = wrapper.peerCount || 2;
@@ -274,13 +325,13 @@ export function createNativePeer({
         `[WebRTC SDP] Opus bitrate set to ${targetBitrate}bps (${targetLabel} mode, DTX=${audioPolicy.dtx}) for ${remotePeerId}`,
       );
     }
-    return new RTCSessionDescription({ type: sessionDesc.type, sdp });
+    return new RTCSessionDescription({ type: sessionDesc.type!, sdp });
   };
 
   // — ICE candidate gathering with debounced batching —
-  let iceCandidateQueue = [];
-  let iceBatchTimer = null;
-  let gatheringTimeout = null;
+  let iceCandidateQueue: RTCIceCandidateInit[] = [];
+  let iceBatchTimer: ReturnType<typeof setTimeout> | null = null;
+  let gatheringTimeout: ReturnType<typeof setTimeout> | null = null;
 
   pc.onicecandidate = ({ candidate }) => {
     if (candidate) {
@@ -414,7 +465,7 @@ export function createNativePeer({
       .filter(Boolean);
     const remoteStream = streams[0] || new MediaStream(allReceiverTracks);
 
-    const notifyVideoUpdate = (targetStream) => {
+    const notifyVideoUpdate = (targetStream: MediaStream | null) => {
       if (track.kind === "video") {
         onRemoteVideoUpdate?.(remotePeerId, targetStream || null);
         window.dispatchEvent(
@@ -445,7 +496,7 @@ export function createNativePeer({
     emit("stream", remoteStream);
   };
 
-  async function handleSignal(data) {
+  async function handleSignal(data: SignalPayload): Promise<void> {
     if (destroyed || !data) return;
 
     if (data.type === "offer") {
@@ -461,17 +512,17 @@ export function createNativePeer({
         console.log(`[WebRTC] Offer collision with ${remotePeerId} - applying rollback as polite peer`);
         try {
           await pc.setLocalDescription({ type: "rollback" });
-        } catch (e) {
+        } catch {
           // Benign rollback error if state already rolled back
         }
       }
 
       const prevRemoteDescSet = isRemoteDescriptionSet;
       isRemoteDescriptionSet = false;
-      const remoteSdp = wrapper._rewriteRemoteSdp(data);
+      const remoteSdp = wrapper._rewriteRemoteSdp({ type: "offer", sdp: data.sdp });
       let appliedRemote = false;
       try {
-        await pc.setRemoteDescription(new RTCSessionDescription(remoteSdp));
+        await pc.setRemoteDescription(new RTCSessionDescription(remoteSdp as RTCSessionDescriptionInit));
         appliedRemote = true;
       } finally {
         isRemoteDescriptionSet = appliedRemote ? true : prevRemoteDescSet;
@@ -494,12 +545,12 @@ export function createNativePeer({
       await pc.setLocalDescription(sdp);
 
       const localDesc = {
-        type: pc.localDescription.type,
-        sdp: pc.localDescription.sdp,
+        type: pc.localDescription!.type,
+        sdp: pc.localDescription!.sdp,
       };
       emit("signal", localDesc);
 
-      if (skippedNegotiation && negotiationAllowed && !destroyed && pc.signalingState === "stable") {
+      if (skippedNegotiation && negotiationAllowed && !destroyed && (pc.signalingState as RTCSignalingState) === "stable") {
         skippedNegotiation = false;
         queueMicrotask(() => makeOffer());
       }
@@ -511,15 +562,13 @@ export function createNativePeer({
         return;
       }
       const prevRemoteDescSet = isRemoteDescriptionSet;
-      isSettingRemoteAnswerPending = true;
       isRemoteDescriptionSet = false;
-      const remoteSdp = wrapper._rewriteRemoteSdp(data);
+      const remoteSdp = wrapper._rewriteRemoteSdp({ type: "answer", sdp: data.sdp });
       let appliedRemote = false;
       try {
-        await pc.setRemoteDescription(new RTCSessionDescription(remoteSdp));
+        await pc.setRemoteDescription(new RTCSessionDescription(remoteSdp as RTCSessionDescriptionInit));
         appliedRemote = true;
       } finally {
-        isSettingRemoteAnswerPending = false;
         isRemoteDescriptionSet = appliedRemote ? true : prevRemoteDescSet;
       }
 
@@ -528,7 +577,7 @@ export function createNativePeer({
         await pc.addIceCandidate(cand).catch(() => {});
       }
 
-      if (skippedNegotiation && negotiationAllowed && !destroyed && pc.signalingState === "stable") {
+      if (skippedNegotiation && negotiationAllowed && !destroyed && (pc.signalingState as RTCSignalingState) === "stable") {
         skippedNegotiation = false;
         queueMicrotask(() => makeOffer());
       }
@@ -546,7 +595,7 @@ export function createNativePeer({
               await pc.addIceCandidate(rtcCand);
             }
           }
-        } catch (e) {
+        } catch {
           // Benign ICE candidate timing
         }
       }
@@ -562,11 +611,12 @@ export function createNativePeer({
             await pc.addIceCandidate(rtcCand);
           }
         }
-      } catch (e) {
-        if (!e.message?.includes("ICE")) {
+      } catch (e: unknown) {
+        const msg = e instanceof Error ? e.message : String(e);
+        if (!msg?.includes("ICE")) {
           console.warn(
             `[WebRTC] addIceCandidate error for ${remotePeerId}:`,
-            e.message,
+            msg,
           );
         }
       }
@@ -574,7 +624,7 @@ export function createNativePeer({
   }
 
   // — W3C Perfect Negotiation offer generator —
-  async function makeOffer() {
+  async function makeOffer(): Promise<void> {
     if (!negotiationAllowed) {
       skippedNegotiation = true;
       return;
@@ -597,23 +647,24 @@ export function createNativePeer({
       }
       await pc.setLocalDescription(offer);
       const localDesc = {
-        type: pc.localDescription.type,
-        sdp: pc.localDescription.sdp,
+        type: pc.localDescription!.type,
+        sdp: pc.localDescription!.sdp,
       };
       emit("signal", localDesc);
-    } catch (err) {
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
       if (
-        err.message?.includes("wrong state") ||
-        err.message?.includes("have-remote-offer")
+        msg?.includes("wrong state") ||
+        msg?.includes("have-remote-offer")
       ) {
         skippedNegotiation = true;
         console.warn(
-          `[WebRTC] Negotiation glare absorbed gracefully for ${remotePeerId}: ${err.message}`,
+          `[WebRTC] Negotiation glare absorbed gracefully for ${remotePeerId}: ${msg}`,
         );
       } else {
         console.error(
           `[WebRTC] onnegotiationneeded offer error for ${remotePeerId}:`,
-          err.message,
+          msg,
         );
         emit("error", err);
       }

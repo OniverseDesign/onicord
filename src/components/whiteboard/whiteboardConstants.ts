@@ -1,4 +1,61 @@
-export const WB_COLORS = [
+export interface WbColorTheme {
+  id: string;
+  fill: string;
+  stroke: string;
+  label: string;
+}
+
+export interface WbShapeOption {
+  kind: string;
+  label: string;
+  icon: string;
+}
+
+export interface WbConnectorOption {
+  kind: string;
+  label: string;
+  icon: string;
+}
+
+export interface WbTextSizeOption {
+  id: string;
+  label: string;
+  short: string;
+  fontSize: number;
+  lineHeight: number;
+  cssVar: string;
+  lhVar: string;
+}
+
+export interface WbTextWeightOption {
+  value: number;
+  label: string;
+}
+
+export interface WbBrushWidthOption {
+  value: number;
+  label: string;
+  isHighlighter?: boolean;
+}
+
+export interface WbElementStyle {
+  fontSizeToken?: string;
+  fontSize?: number;
+  [key: string]: unknown;
+}
+
+export interface WbPoint {
+  x: number;
+  y: number;
+}
+
+export interface WbElementLike {
+  id: string;
+  updatedAt?: number;
+  [key: string]: unknown;
+}
+
+export const WB_COLORS: WbColorTheme[] = [
   { id: "lavender", fill: "#D8B4FE", stroke: "#6B21A8", label: "Lavanda" },
   { id: "yellow", fill: "#FEF08A", stroke: "#854D0E", label: "Amarillo" },
   { id: "coral", fill: "#FCA5A5", stroke: "#991B1B", label: "Coral" },
@@ -9,7 +66,7 @@ export const WB_COLORS = [
   { id: "slate", fill: "#27272A", stroke: "#71717A", label: "Oscuro" },
 ];
 
-export const WB_PEN_COLORS = [
+export const WB_PEN_COLORS: string[] = [
   "#FFFFFF",
   "#38BDF8",
   "#A78BFA",
@@ -20,7 +77,7 @@ export const WB_PEN_COLORS = [
   "#EF4444",
 ];
 
-export const WB_SHAPES = [
+export const WB_SHAPES: WbShapeOption[] = [
   { kind: "rect", label: "Rectangle", icon: "crop_square" },
   { kind: "circle", label: "Circle", icon: "circle" },
   { kind: "diamond", label: "Diamond", icon: "diamond" },
@@ -29,15 +86,15 @@ export const WB_SHAPES = [
   { kind: "cylinder", label: "Database", icon: "database" },
 ];
 
-export const WB_CONNECTORS = [
+export const WB_CONNECTORS: WbConnectorOption[] = [
   { kind: "arrow", label: "Straight arrow", icon: "north_east" },
   { kind: "line", label: "Straight line", icon: "horizontal_rule" },
   { kind: "elbow", label: "Elbow connector", icon: "turn_right" },
 ];
 
-export const WB_STAMPS = ["👍", "❤️", "🔥", "🎉", "⭐", "👀"];
+export const WB_STAMPS: string[] = ["👍", "❤️", "🔥", "🎉", "⭐", "👀"];
 
-export const WB_TEXT_SIZES = [
+export const WB_TEXT_SIZES: WbTextSizeOption[] = [
   {
     id: "xs",
     label: "Extra small",
@@ -94,13 +151,16 @@ export const WB_TEXT_SIZES = [
   },
 ];
 
-export const WB_TEXT_WEIGHTS = [
+export const WB_TEXT_WEIGHTS: WbTextWeightOption[] = [
   { value: 300, label: "Light" },
   { value: 400, label: "Regular" },
   { value: 700, label: "Bold" },
 ];
 
-export function resolveWbTextSize(style, fallbackId = "sm") {
+export function resolveWbTextSize(
+  style: WbElementStyle | null | undefined,
+  fallbackId = "sm"
+): WbTextSizeOption {
   if (style?.fontSizeToken) {
     const byToken = WB_TEXT_SIZES.find((s) => s.id === style.fontSizeToken);
     if (byToken) return byToken;
@@ -115,7 +175,7 @@ export function resolveWbTextSize(style, fallbackId = "sm") {
 /**
  * Deterministic per-user color theme from WB_COLORS (excluding white/slate)
  */
-export function getUserColorTheme(userId) {
+export function getUserColorTheme(userId: string | number | null | undefined): WbColorTheme {
   const palette = WB_COLORS.filter((c) => c.id !== "white" && c.id !== "slate");
   if (!userId) return palette[0];
   let hash = 0;
@@ -126,28 +186,34 @@ export function getUserColorTheme(userId) {
   return palette[hash % palette.length];
 }
 
-export const WB_BRUSH_WIDTHS = [
+export const WB_BRUSH_WIDTHS: WbBrushWidthOption[] = [
   { value: 2, label: "Fino" },
   { value: 4, label: "Normal" },
   { value: 8, label: "Grueso" },
   { value: 18, label: "Resaltador", isHighlighter: true },
 ];
 
-export function createWbId() {
+export function createWbId(): string {
   if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
     return crypto.randomUUID();
   }
   return `wb_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`;
 }
 
-export function screenToWorld(clientX, clientY, rect, pan, zoom) {
+export function screenToWorld(
+  clientX: number,
+  clientY: number,
+  rect: { left: number; top: number },
+  pan: WbPoint,
+  zoom: number
+): WbPoint {
   return {
     x: (clientX - rect.left - pan.x) / zoom,
     y: (clientY - rect.top - pan.y) / zoom,
   };
 }
 
-export function worldToScreen(wx, wy, pan, zoom) {
+export function worldToScreen(wx: number, wy: number, pan: WbPoint, zoom: number): WbPoint {
   return {
     x: wx * zoom + pan.x,
     y: wy * zoom + pan.y,
@@ -157,7 +223,14 @@ export function worldToScreen(wx, wy, pan, zoom) {
 /**
  * Computes distance from point (px, py) to segment (x1, y1)-(x2, y2)
  */
-export function distToSegment(px, py, x1, y1, x2, y2) {
+export function distToSegment(
+  px: number,
+  py: number,
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number
+): number {
   const dx = x2 - x1;
   const dy = y2 - y1;
   const lenSq = dx * dx + dy * dy;
@@ -170,7 +243,10 @@ export function distToSegment(px, py, x1, y1, x2, y2) {
 /**
  * Merges remote whiteboard element map with local elements using LWW (updatedAt).
  */
-export function mergeWhiteboardElements(localMap, remoteList) {
+export function mergeWhiteboardElements<T extends WbElementLike>(
+  localMap: Map<string, T>,
+  remoteList: T[] | null | undefined
+): Map<string, T> {
   if (!Array.isArray(remoteList) || remoteList.length === 0) return localMap;
   const next = new Map(localMap);
   let changed = false;

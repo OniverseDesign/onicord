@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect, useCallback } from "react";
+import { useState, useRef, useEffect, useCallback, type RefObject, type PointerEvent as ReactPointerEvent } from "react";
 
 const DRAG_THRESHOLD_PX = 6;
 const AUTO_SCROLL_EDGE_PX = 36;
@@ -6,20 +6,85 @@ const AUTO_SCROLL_MAX_SPEED = 10;
 const RAIL_GAP_PX = 10; // matches gap-2.5 (0.625rem = 10px)
 const FOLDER_INNER_GAP_PX = 6; // matches gap-1.5 (0.375rem = 6px)
 
+export type RailItemType = "server" | "folder";
+
+export interface RailFolder {
+  id: string;
+  name: string;
+  color: string | null;
+  serverIds: string[];
+  [key: string]: unknown;
+}
+
+export interface RailOrderEntry {
+  type: RailItemType;
+  id: string;
+}
+
+export interface DraggedRailItem {
+  type: RailItemType;
+  id: string;
+  sourceFolderId?: string | null;
+  [key: string]: unknown;
+}
+
+export interface ActiveDragState extends DraggedRailItem {
+  rect: DOMRect;
+  initialX: number;
+  initialY: number;
+}
+
+export type RailDropTarget =
+  | { scope: "top-reorder"; insertIndex: number }
+  | { scope: "merge"; targetType: RailItemType; targetId: string }
+  | { scope: "folder-inner"; folderId: string; insertIndex: number };
+
+export interface NextRailLayout {
+  nextFolders: RailFolder[];
+  nextOrder: RailOrderEntry[];
+}
+
+interface DragSession {
+  pointerId: number;
+  startX: number;
+  startY: number;
+  lastX: number;
+  lastY: number;
+  offsetX: number;
+  offsetY: number;
+  rect: DOMRect;
+  item: DraggedRailItem;
+  active: boolean;
+  rafId: number | null;
+  scrollRafId: number | null;
+}
+
+export interface UseServerRailDndParams {
+  railItems: RailOrderEntry[];
+  folders: RailFolder[];
+  scrollContainerRef: RefObject<HTMLElement | null>;
+  onCommitLayout?: (layout: NextRailLayout) => void;
+}
+
 /**
  * Pure helper that computes the updated folders and top-level rail order
  * after a drag-and-drop operation completes.
  */
-export function computeNextRailLayout(folders, railItems, draggedItem, dropTarget) {
+export function computeNextRailLayout(
+  folders: RailFolder[],
+  railItems: RailOrderEntry[],
+  draggedItem: DraggedRailItem | null | undefined,
+  dropTarget: RailDropTarget | null | undefined
+): NextRailLayout | null {
   if (!draggedItem || !dropTarget) return null;
 
-  let nextFolders = folders.map((f) => ({
+  let nextFolders: RailFolder[] = folders.map((f) => ({
     ...f,
     serverIds: [...(f.serverIds || [])],
   }));
-  let nextOrder = railItems.map((item) => ({ type: item.type, id: item.id }));
+  let nextOrder: RailOrderEntry[] = railItems.map((item) => ({ type: item.type, id: item.id }));
 
-  const removeFromSourceFolder = (serverId, sourceFolderId) => {
+  const removeFromSourceFolder = (serverId: string, sourceFolderId: string | null | undefined) => {
     if (!sourceFolderId) return;
     nextFolders = nextFolders.map((f) =>
       f.id === sourceFolderId
@@ -135,8 +200,8 @@ export function computeNextRailLayout(folders, railItems, draggedItem, dropTarge
   }
 
   // Auto-dissolve folders with fewer than 2 servers
-  const dissolvedReplacements = new Map();
-  const survivingFolders = [];
+  const dissolvedReplacements = new Map<string, string | null>();
+  const survivingFolders: RailFolder[] = [];
   for (const folder of nextFolders) {
     if (folder.serverIds.length >= 2) {
       survivingFolders.push(folder);
@@ -148,7 +213,7 @@ export function computeNextRailLayout(folders, railItems, draggedItem, dropTarge
   }
 
   if (dissolvedReplacements.size > 0) {
-    const rebuiltOrder = [];
+    const rebuiltOrder: RailOrderEntry[] = [];
     for (const entry of nextOrder) {
       if (entry.type === "folder" && dissolvedReplacements.has(entry.id)) {
         const remainingServerId = dissolvedReplacements.get(entry.id);
@@ -173,58 +238,61 @@ export function useServerRailDnd({
   folders,
   scrollContainerRef,
   onCommitLayout,
-}) {
-  const [activeDrag, setActiveDrag] = useState(null);
-  const [dropTarget, setDropTarget] = useState(null);
+}: UseServerRailDndParams) {
+  const [activeDrag, setActiveDrag] = useState<ActiveDragState | null>(null);
+  const [dropTarget, setDropTarget] = useState<RailDropTarget | null>(null);
 
-  const ghostRef = useRef(null);
+  const ghostRef = useRef<HTMLElement | null>(null);
   const suppressClickRef = useRef(false);
 
   // DOM element registries
-  const topItemElsRef = useRef(new Map()); // key: `${type}:${id}` -> HTMLElement
-  const folderCardElsRef = useRef(new Map()); // key: folderId -> HTMLElement
-  const folderServerElsRef = useRef(new Map()); // key: `${folderId}:${serverId}` -> HTMLElement
+  const topItemElsRef = useRef(new Map<string, HTMLElement>()); // key: `${type}:${id}` -> HTMLElement
+  const folderCardElsRef = useRef(new Map<string, HTMLElement>()); // key: folderId -> HTMLElement
+  const folderServerElsRef = useRef(new Map<string, HTMLElement>()); // key: `${folderId}:${serverId}` -> HTMLElement
 
   // Mutable refs for 60fps pointermove tracking without re-renders
-  const sessionRef = useRef(null);
+  const sessionRef = useRef<DragSession | null>(null);
   const latestDataRef = useRef({ railItems, folders, onCommitLayout });
   latestDataRef.current = { railItems, folders, onCommitLayout };
 
-  const dropTargetRef = useRef(null);
-  const setDropTargetIfChanged = useCallback((next) => {
+  const dropTargetRef = useRef<RailDropTarget | null>(null);
+  const setDropTargetIfChanged = useCallback((next: RailDropTarget | null) => {
     const prev = dropTargetRef.current;
     const same =
       prev === next ||
       (prev &&
         next &&
         prev.scope === next.scope &&
-        prev.targetType === next.targetType &&
-        prev.targetId === next.targetId &&
-        prev.folderId === next.folderId &&
-        prev.insertIndex === next.insertIndex);
+        (prev.scope === "merge" && next.scope === "merge"
+          ? prev.targetType === next.targetType && prev.targetId === next.targetId
+          : prev.scope === "folder-inner" && next.scope === "folder-inner"
+            ? prev.folderId === next.folderId && prev.insertIndex === next.insertIndex
+            : prev.scope === "top-reorder" && next.scope === "top-reorder"
+              ? prev.insertIndex === next.insertIndex
+              : false));
     if (!same) {
       dropTargetRef.current = next;
       setDropTarget(next);
     }
   }, []);
 
-  const registerTopItem = useCallback((key, el) => {
+  const registerTopItem = useCallback((key: string, el: HTMLElement | null) => {
     if (el) topItemElsRef.current.set(key, el);
     else topItemElsRef.current.delete(key);
   }, []);
 
-  const registerFolderCard = useCallback((folderId, el) => {
+  const registerFolderCard = useCallback((folderId: string, el: HTMLElement | null) => {
     if (el) folderCardElsRef.current.set(folderId, el);
     else folderCardElsRef.current.delete(folderId);
   }, []);
 
-  const registerFolderServer = useCallback((folderId, serverId, el) => {
+  const registerFolderServer = useCallback((folderId: string, serverId: string, el: HTMLElement | null) => {
     const key = `${folderId}:${serverId}`;
     if (el) folderServerElsRef.current.set(key, el);
     else folderServerElsRef.current.delete(key);
   }, []);
 
-  const computeHitTarget = useCallback((clientX, clientY, draggedItem) => {
+  const computeHitTarget = useCallback((clientX: number, clientY: number, draggedItem: DraggedRailItem): RailDropTarget => {
     const { railItems: items, folders: currentFolders } = latestDataRef.current;
 
     // 1. Check if pointer is inside an expanded folder card (for server drags)
@@ -302,9 +370,9 @@ export function useServerRailDnd({
   }, []);
 
   const startPointerDrag = useCallback(
-    (e, item, sourceEl) => {
+    (e: PointerEvent | ReactPointerEvent<HTMLElement>, item: DraggedRailItem, sourceEl?: HTMLElement | null) => {
       if (e.button !== 0) return;
-      const el = sourceEl || e.currentTarget;
+      const el = sourceEl || (e.currentTarget as HTMLElement | null);
       if (!el) return;
 
       const rect = el.getBoundingClientRect();
@@ -327,7 +395,7 @@ export function useServerRailDnd({
   );
 
   useEffect(() => {
-    const updateGhostPosition = (x, y) => {
+    const updateGhostPosition = (x: number, y: number) => {
       const session = sessionRef.current;
       if (!session || !ghostRef.current) return;
       const gx = x - session.offsetX;
@@ -365,7 +433,7 @@ export function useServerRailDnd({
       }
     };
 
-    const handlePointerMove = (e) => {
+    const handlePointerMove = (e: PointerEvent) => {
       const session = sessionRef.current;
       if (!session) return;
 
@@ -403,7 +471,7 @@ export function useServerRailDnd({
       }
     };
 
-    const finishDrag = (commit) => {
+    const finishDrag = (commit: boolean) => {
       const session = sessionRef.current;
       if (!session) return;
 
@@ -458,7 +526,7 @@ export function useServerRailDnd({
    * Computes smooth vertical displacement (in px) for top-level items during reorder.
    */
   const getTopItemShiftY = useCallback(
-    (index) => {
+    (index: number): number => {
       if (!activeDrag || !dropTarget || dropTarget.scope !== "top-reorder") return 0;
       if (activeDrag.sourceFolderId) return 0;
 
@@ -485,7 +553,7 @@ export function useServerRailDnd({
    * Computes smooth vertical displacement (in px) for servers inside an expanded folder.
    */
   const getFolderServerShiftY = useCallback(
-    (folderId, memberIds, index) => {
+    (folderId: string, memberIds: string[], index: number): number => {
       if (
         !activeDrag ||
         !dropTarget ||

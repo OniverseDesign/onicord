@@ -1,22 +1,45 @@
 // In-memory demo bridge for running the Onicord UI shell in a web browser (GitHub Pages).
 // Only loaded in demo builds (VITE_DEMO=true) or when ?demo=1 is present without Electron.
+import type { ElectronAPI } from "../types/electronAPI";
 
-function svgAvatar(bg1, bg2, initials) {
+declare global {
+  interface Window {
+    __ONICORD_DEMO__?: boolean;
+  }
+}
+
+export type DemoLanguage = "es" | "en" | "pt";
+
+interface DemoMessage {
+  id: string;
+  channelId: string;
+  roomCode?: string;
+  userId: string;
+  nickname: string;
+  avatar: string;
+  timestamp: number;
+  text: string;
+  replyTo?: { id: string; nickname: string; text: string } | null;
+  suppressEmbeds?: boolean;
+  reactions?: Record<string, string[]>;
+}
+
+function svgAvatar(bg1: string, bg2: string, initials: string): string {
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="${bg1}"/><stop offset="100%" stop-color="${bg2}"/></linearGradient></defs><rect width="128" height="128" rx="64" fill="url(#g)"/><text x="50%" y="54%" dominant-baseline="middle" text-anchor="middle" fill="#11111b" font-family="system-ui,sans-serif" font-weight="800" font-size="48">${initials}</text></svg>`;
   return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
 }
 
-function svgBanner(c1, c2) {
+function svgBanner(c1: string, c2: string): string {
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="600" height="200" viewBox="0 0 600 200"><defs><linearGradient id="b" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="${c1}"/><stop offset="100%" stop-color="${c2}"/></linearGradient></defs><rect width="600" height="200" fill="url(#b)"/></svg>`;
   return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
 }
 
-function svgSticker(bg, emoji, label) {
+function svgSticker(bg: string, emoji: string, label: string): string {
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="160" height="160" viewBox="0 0 160 160"><rect x="8" y="8" width="144" height="144" rx="28" fill="${bg}"/><text x="80" y="82" dominant-baseline="middle" text-anchor="middle" font-size="64">${emoji}</text><text x="80" y="132" text-anchor="middle" fill="#cdd6f4" font-family="system-ui,sans-serif" font-weight="700" font-size="14">${label}</text></svg>`;
   return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
 }
 
-export function resolveDemoLanguage() {
+export function resolveDemoLanguage(): DemoLanguage {
   if (typeof window === "undefined") return "es";
   const param = new URLSearchParams(window.location.search).get("lang");
   const candidate = (
@@ -142,7 +165,7 @@ const DEMO_COPY = {
   },
 };
 
-function buildDemoData(lang) {
+function buildDemoData(lang: DemoLanguage) {
   const c = DEMO_COPY[lang] || DEMO_COPY.es;
 
   const users = {
@@ -291,7 +314,7 @@ function buildDemoData(lang) {
   const now = Date.now();
   const min = 60 * 1000;
 
-  const initialMessages = {
+  const initialMessages: Record<string, DemoMessage[]> = {
     "ONICORD1:general": [
       {
         id: "msg-1",
@@ -393,25 +416,27 @@ const DEMO_STICKERS = [
   { id: "stk-4", name: "P2P", packName: "Onicord Pack", url: svgSticker("#313244", "🛡️", "E2EE") },
 ];
 
-export function initDemoBridge() {
+export function initDemoBridge(): void {
   if (typeof window === "undefined" || window.electronAPI) return;
   window.__ONICORD_DEMO__ = true;
 
   const lang = resolveDemoLanguage();
   try {
     localStorage.setItem("onicord_language", lang);
-  } catch (_) {}
+  } catch {
+    // ignore storage errors
+  }
 
   const { c, users, servers, initialMessages } = buildDemoData(lang);
   let myProfile = { ...users.me };
-  const messagesStore = new Map(Object.entries(initialMessages));
-  const listeners = new Map();
-  const musicStateListeners = new Set();
-  const chatListeners = new Set();
+  const messagesStore = new Map<string, DemoMessage[]>(Object.entries(initialMessages));
+  const listeners = new Map<string, Set<(payload: unknown) => void>>();
+  const musicStateListeners = new Set<(state: Record<string, unknown>) => void>();
+  const chatListeners = new Set<(msg: DemoMessage) => void>();
 
-  const emit = (event, payload) => {
+  const emit = (event: string, payload: unknown) => {
     const set = listeners.get(event);
-    if (set) set.forEach((cb) => { try { cb(payload); } catch {} });
+    if (set) set.forEach((cb) => { try { cb(payload); } catch { /* ignore */ } });
   };
 
   const DEMO_TRACK = {
@@ -428,7 +453,7 @@ export function initDemoBridge() {
     typeof window !== "undefined" &&
     new URLSearchParams(window.location.search).get("full") === "1";
 
-  const baseAPI = {
+  const baseAPI: Record<string, unknown> = {
     getProfile: async () => {
       if (isFullDemo && firstProfileLoad) {
         firstProfileLoad = false;
@@ -436,30 +461,35 @@ export function initDemoBridge() {
       }
       return myProfile;
     },
-    saveProfile: async (next) => {
+    saveProfile: async (next: Record<string, unknown>) => {
       myProfile = { ...myProfile, ...next };
       return myProfile;
     },
     listServers: async () => servers,
     getLastServer: async () => servers[0].id,
     setLastServer: async () => true,
-    enterServer: async (serverId) => {
+    enterServer: async (serverId: string) => {
       return servers.find((s) => s.id === serverId || s.roomCode === serverId) || servers[0];
     },
-    getRoomState: async (roomCode) => {
+    getRoomState: async (roomCode: string) => {
       const srv = servers.find((s) => s.roomCode === roomCode) || servers[0];
       return {
         roomCode: srv.roomCode,
         peers: srv.savedMembers,
       };
     },
-    getChatHistory: async (roomCode, channelId) => {
+    getChatHistory: async (roomCode: string, channelId: string) => {
       const key = `${roomCode}:${channelId}`;
       return [...(messagesStore.get(key) || [])];
     },
-    sendChatMessage: async (roomCode, channelId, text, extra = {}) => {
+    sendChatMessage: async (
+      roomCode: string,
+      channelId: string,
+      text: unknown,
+      extra: { replyTo?: DemoMessage["replyTo"]; suppressEmbeds?: boolean } = {}
+    ) => {
       const key = `${roomCode}:${channelId}`;
-      const msg = {
+      const msg: DemoMessage = {
         id: `demo-msg-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
         channelId,
         roomCode,
@@ -475,11 +505,11 @@ export function initDemoBridge() {
       const arr = messagesStore.get(key) || [];
       arr.push(msg);
       messagesStore.set(key, arr);
-      chatListeners.forEach((cb) => { try { cb(msg); } catch {} });
+      chatListeners.forEach((cb) => { try { cb(msg); } catch { /* ignore */ } });
 
       if (typeof msg.text === "string" && !msg.text.startsWith("[")) {
         setTimeout(() => {
-          const reply = {
+          const reply: DemoMessage = {
             id: `demo-reply-${Date.now()}`,
             channelId,
             roomCode,
@@ -491,23 +521,23 @@ export function initDemoBridge() {
             replyTo: { id: msg.id, nickname: myProfile.nickname, text: msg.text.slice(0, 80) },
           };
           arr.push(reply);
-          chatListeners.forEach((cb) => { try { cb(reply); } catch {} });
+          chatListeners.forEach((cb) => { try { cb(reply); } catch { /* ignore */ } });
         }, 900);
       }
       return msg;
     },
     listLocalEmojis: async () => [],
     listLocalStickers: async () => DEMO_STICKERS,
-    getStickerPath: async (id) => {
+    getStickerPath: async (id: string) => {
       const found = DEMO_STICKERS.find((s) => s.id === id);
       return found ? found.url : null;
     },
     loadHistory: async () => [DEMO_TRACK],
-    onChatMessage: (cb) => {
+    onChatMessage: (cb: (msg: DemoMessage) => void) => {
       chatListeners.add(cb);
       return () => chatListeners.delete(cb);
     },
-    onMusicChannelState: (cb) => {
+    onMusicChannelState: (cb: (state: Record<string, unknown>) => void) => {
       musicStateListeners.add(cb);
       setTimeout(() => {
         try {
@@ -522,13 +552,15 @@ export function initDemoBridge() {
             updatedAt: Date.now(),
             djUserId: users.luna.id,
           });
-        } catch {}
+        } catch {
+          // ignore
+        }
       }, 250);
       return () => musicStateListeners.delete(cb);
     },
-    on: (event, cb) => {
+    on: (event: string, cb: (payload: unknown) => void) => {
       if (!listeners.has(event)) listeners.set(event, new Set());
-      listeners.get(event).add(cb);
+      listeners.get(event)!.add(cb);
       if (event === "peer:updated") {
         setTimeout(() => {
           servers[0].savedMembers.forEach((m) => emit("peer:updated", m));
@@ -536,21 +568,21 @@ export function initDemoBridge() {
       }
       return () => listeners.get(event)?.delete(cb);
     },
-    openExternalLink: (url) => {
+    openExternalLink: (url: string) => {
       if (url && /^https?:\/\//i.test(url)) window.open(url, "_blank", "noopener");
     },
-    openExternal: (url) => {
+    openExternal: (url: string) => {
       if (url && /^https?:\/\//i.test(url)) window.open(url, "_blank", "noopener");
     },
   };
 
   window.electronAPI = new Proxy(baseAPI, {
     get(target, prop) {
-      if (prop in target) return target[prop];
+      if (typeof prop === "string" && prop in target) return target[prop];
       if (typeof prop === "string" && prop.startsWith("on")) {
         return () => () => {};
       }
       return async () => null;
     },
-  });
+  }) as unknown as ElectronAPI;
 }
