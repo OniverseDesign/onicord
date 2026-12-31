@@ -20,8 +20,8 @@ const SUBTITLE_PRIO_MAPS: Readonly<Record<string, Map<string, number>>> = Object
 
 export interface DirectMediaPayload {
   type?: string;
-  streamUrl?: string;
-  url?: string;
+  streamUrl?: string | null;
+  url?: string | null;
   mediaType?: string;
   title?: string;
   cover?: string | null;
@@ -49,7 +49,7 @@ export interface OrganizedSubtitle extends SubtitleItem {
   label: string;
 }
 
-export function isDirectMediaPayload(data: DirectMediaPayload | null | undefined): data is DirectMediaPayload {
+export function isDirectMediaPayload(data: DirectMediaPayload | null | undefined): boolean {
   return Boolean(
     data &&
       data.type !== "game" &&
@@ -60,7 +60,7 @@ export function isDirectMediaPayload(data: DirectMediaPayload | null | undefined
 }
 
 export function buildDirectMediaGame(data: DirectMediaPayload | null | undefined): DirectMediaPayload | null {
-  if (!isDirectMediaPayload(data)) return null;
+  if (!data || !isDirectMediaPayload(data)) return null;
   const resolvedUrl = data.streamUrl || data.url;
   return {
     ...data,
@@ -79,7 +79,7 @@ export function buildDirectMediaGame(data: DirectMediaPayload | null | undefined
   };
 }
 
-export function extractTrackersFromUrlOrList(...sources: Array<string | string[] | null | undefined>): string[] {
+export function extractTrackersFromUrlOrList(...sources: unknown[]): string[] {
   const set = new Set<string>();
   const addTracker = (val: unknown) => {
     if (typeof val !== "string") return;

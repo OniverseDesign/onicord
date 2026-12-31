@@ -664,7 +664,7 @@ export default function ChatPanel({
       if (comandoObjeto) {
         try {
           comandoObjeto.execute(argumentos, {
-            setMessages: setMessages as never,
+            setMessages: setMessages,
             injectSystemMessage: (txt: string) => {
               setMessages((prev) => [
                 ...prev,
@@ -696,7 +696,7 @@ export default function ChatPanel({
               }
             },
             fullInput: text,
-          } as never);
+          });
         } catch (err) {
           console.error("Error al ejecutar comando interno:", err);
         } finally {
@@ -914,7 +914,7 @@ export default function ChatPanel({
             roomCode,
             channelId,
             payloadMensaje,
-            embedSuppressMeta as never,
+            embedSuppressMeta,
           );
         }
 
@@ -963,7 +963,7 @@ export default function ChatPanel({
           ...(embedSuppressMeta || {}),
         });
 
-        setMessages((prev) => [...prev, optimisticMsg as never]);
+        setMessages((prev) => [...prev, optimisticMsg as (typeof prev)[number]]);
         setVisibleCount?.((v) => v + 1);
         requestAnimationFrame(() => {
           if (isForum) {
@@ -977,7 +977,7 @@ export default function ChatPanel({
           roomCode,
           channelId,
           payloadMensaje,
-          embedSuppressMeta as never,
+          embedSuppressMeta,
         );
       }
 
@@ -1805,7 +1805,7 @@ export default function ChatPanel({
           setPreviewUrl,
           replyTarget,
           setReplyTarget,
-          typingUsers: typingUsers as never,
+          typingUsers: typingUsers,
           visibleSuggestions,
           selection,
           isInputFocused,
@@ -2060,7 +2060,7 @@ export default function ChatPanel({
                 try {
                   const diskPath = await resolveMessageImageLocalPath({
                     imageAtt: targetImage,
-                    msg: msg as never,
+                    msg: msg,
                     isMyMessage,
                     fileProgress,
                   });
@@ -2078,7 +2078,7 @@ export default function ChatPanel({
                     server,
                     roomCode,
                     field,
-                    currentProfile: profile as never,
+                    currentProfile: profile,
                   });
                   soundEngine.playCue("success");
                   onProfileChange?.(saved);
@@ -2286,7 +2286,7 @@ export default function ChatPanel({
             menuItems.push(
               ...buildInputContextMenuItems({
                 t: tCompat,
-                data: contextMenu.data as never,
+                data: contextMenu.data as Parameters<typeof buildInputContextMenuItems>[0]["data"],
                 input,
                 setInput,
                 inputRef: tyrannyInputRef,
@@ -2295,7 +2295,7 @@ export default function ChatPanel({
           }
 
           if (contextMenu.type === "quick-suggestion" && contextMenu.data) {
-            const item = contextMenu.data as { kind?: string; isPinned?: boolean; normKey: string; [key: string]: unknown };
+            const item = contextMenu.data as Parameters<typeof pinSuggestion>[0] & { kind?: string; isPinned?: boolean; normKey: string; [key: string]: unknown };
             if (item.kind === "phrase") {
               menuItems.push({
                 label: item.isPinned
@@ -2309,7 +2309,7 @@ export default function ChatPanel({
                 ),
                 onClick: () => {
                   if (item.isPinned) unpinSuggestion(item.normKey);
-                  else pinSuggestion(item as never);
+                  else pinSuggestion(item);
                 },
               });
             }

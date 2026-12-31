@@ -373,6 +373,7 @@ export interface FloatingMenuItem {
   title?: React.ReactNode;
   isSelected?: boolean;
   active?: boolean;
+  disabled?: boolean;
   onClick?: () => void;
 }
 

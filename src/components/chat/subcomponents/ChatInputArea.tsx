@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, type ClipboardEvent, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type RefObject } from "react";
+import React, { useState, useEffect, useRef, type ClipboardEvent, type ComponentProps, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import MaterialIcon from "../../icons/MaterialIcon";
 import IconEstrella from "../../icons/Estrella.svg?react";
@@ -23,7 +23,8 @@ import ComposerLinkPreview from "./ComposerLinkPreview";
 import type { AppChatMessage, AppMember, AppProfile, AppServer } from "../../../types/domain";
 
 interface PopoverKeyHandle {
-  handleKeyDown?: (e: ReactKeyboardEvent<HTMLElement>) => boolean;
+  isOpen: boolean;
+  handleKeyDown: (e: ReactKeyboardEvent<Element> | KeyboardEvent) => boolean;
 }
 
 interface PendingFileItem {
@@ -82,7 +83,7 @@ interface ChatInputComposerProps {
   typingUsers?: Record<string, TypingUserEntry>;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   visibleSuggestions?: any[];
-  selection?: unknown;
+  selection?: ComponentProps<typeof FloatingFormattingBar>["selection"];
   isInputFocused?: boolean;
   setIsInputFocused?: (focused: boolean) => void;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -416,8 +417,8 @@ export default function ChatInputArea({
       </div>
 
       <QuickSuggestions
-        visibleSuggestions={visibleSuggestions as never}
-        selection={selection as never}
+        visibleSuggestions={visibleSuggestions}
+        selection={selection}
         isHidden={isSuggestionsHidden}
         hasPartialInput={hasPartialInput}
         selectedIndex={safeSuggestionIndex}
@@ -434,7 +435,7 @@ export default function ChatInputArea({
       />
 
       <FloatingFormattingBar
-        selection={selection as never}
+        selection={selection}
         applyFormatting={applyFormatting || (() => {})}
         t={tCompat}
       />
@@ -452,7 +453,7 @@ export default function ChatInputArea({
           const usuarioCitado = resolveAuthorDisplay(
             displayReplyTarget.authorId,
             profile,
-            peers as never,
+            peers,
             displayReplyTarget,
             server,
           );
@@ -497,40 +498,40 @@ export default function ChatInputArea({
       </div>
 
       <CommandsPopover
-        ref={commandsPopoverRef as never}
+        ref={commandsPopoverRef}
         showCommandsPopup={Boolean(showCommandsPopup)}
         input={input || ""}
-        setInput={setInput as never}
-        setShowCommandsPopup={setShowCommandsPopup as never}
+        setInput={setInput || (() => {})}
+        setShowCommandsPopup={setShowCommandsPopup || (() => {})}
         tyrannyInputRef={tyrannyInputRef}
-        serverPlugins={server?.plugins as never}
-        profile={profile as never}
-        peers={peers as never}
+        serverPlugins={server?.plugins}
+        profile={profile}
+        peers={peers}
       />
 
       <MentionsPopover
-        ref={mentionsPopoverRef as never}
+        ref={mentionsPopoverRef}
         showMentionsPopup={Boolean(showMentionsPopup)}
         input={input || ""}
-        setInput={setInput as never}
-        peers={peers as never}
-        profile={profile as never}
-        server={server as never}
-        roles={(server?.roles || []) as never}
-        setShowMentionsPopup={setShowMentionsPopup as never}
+        setInput={setInput || (() => {})}
+        peers={peers}
+        profile={profile}
+        server={server}
+        roles={(server?.roles || [])}
+        setShowMentionsPopup={setShowMentionsPopup || (() => {})}
         tyrannyInputRef={tyrannyInputRef}
         t={tCompat}
       />
 
       <EmojiAutocompletePopover
-        ref={emojiAutocompleteRef as never}
-        emojiQuery={emojiQuery as never}
+        ref={emojiAutocompleteRef}
+        emojiQuery={emojiQuery}
         input={input || ""}
-        setInput={setInput as never}
-        setEmojiQuery={setEmojiQuery as never}
+        setInput={setInput || (() => {})}
+        setEmojiQuery={setEmojiQuery || (() => {})}
         tyrannyInputRef={tyrannyInputRef}
-        profile={profile as never}
-        peers={peers as never}
+        profile={profile}
+        peers={peers}
         t={tCompat}
       />
 
@@ -550,7 +551,7 @@ export default function ChatInputArea({
         <StickerPopover
           targetRect={stickersTargetRect}
           onClose={() => setStickersTargetRect?.(null)}
-          onSelectSticker={onSelectSticker as never}
+          onSelectSticker={onSelectSticker || (() => {})}
           onSharePackDirect={onSharePackDirect}
         />
       )}

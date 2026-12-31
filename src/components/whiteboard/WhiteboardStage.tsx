@@ -10,7 +10,7 @@ import React, {
 } from "react";
 import { useTranslation } from "react-i18next";
 import { Lock } from "lucide-react";
-import WhiteboardElement, { ShapeSvg } from "./WhiteboardElement";
+import WhiteboardElement, { ShapeSvg, type WbElement as RendererWbElement } from "./WhiteboardElement";
 import WhiteboardToolbar from "./WhiteboardToolbar";
 import WhiteboardContextBar from "./WhiteboardContextBar";
 import {
@@ -33,10 +33,10 @@ import {
 import { useWhiteboardSync } from "./useWhiteboardSync";
 import { useWhiteboardShortcuts } from "./useWhiteboardShortcuts";
 import { renderStrokesCanvas, renderCursorsCanvas } from "./whiteboardStageHelpers";
-import { normalizeKeybindings } from "../../lib/defaultKeybindings";
+import { normalizeKeybindings, type Keybinding } from "../../lib/defaultKeybindings";
 import { cn } from "../../lib/cn";
 
-type WbPoint = { x?: number; y?: number; rx?: number; ry?: number };
+type WbPoint = { x: number; y: number; rx?: number; ry?: number };
 
 interface WbElementStyle {
   fill?: string;
@@ -132,7 +132,7 @@ interface WhiteboardStageProps {
     id?: string;
     nickname?: string;
     username?: string;
-    keybindings?: unknown[];
+    keybindings?: Keybinding[] | null;
     general?: { autoDownloadFiles?: boolean; [key: string]: unknown };
     [key: string]: unknown;
   } | null;
@@ -306,7 +306,7 @@ export default function WhiteboardStage({
       if (!conn || conn.deleted || conn.type !== "connector" || conn.locked) return;
       const cleaned = String(rawValue || "").trim().slice(0, 120);
       if (cleaned === String(conn.text || "")) return;
-      upsertElement({ ...conn, text: cleaned } as never, { recordUndo: true, broadcast: true });
+      upsertElement({ ...conn, text: cleaned }, { recordUndo: true, broadcast: true });
     },
     [elementsMapRef, upsertElement]
   );
@@ -402,7 +402,7 @@ export default function WhiteboardStage({
       const el = elementsMapRef.current.get(id) as WbElement | undefined;
       if (el && !el.deleted) batch.push({ ...el, groupId: gid });
     });
-    upsertBatch(batch as never);
+    upsertBatch(batch);
   }, [canEdit, selectedIds, upsertBatch, elementsMapRef]);
 
   const ungroupSelectedElements = useCallback(() => {
@@ -420,7 +420,7 @@ export default function WhiteboardStage({
         batch.push({ ...el, groupId: null });
       }
     });
-    upsertBatch(batch as never);
+    upsertBatch(batch);
   }, [canEdit, selectedIds, upsertBatch, elementsMapRef]);
 
   const bringToFrontSelected = useCallback(() => {
@@ -439,7 +439,7 @@ export default function WhiteboardStage({
         batch.push({ ...el, zIndex: maxZ + 1 + idx });
       }
     });
-    upsertBatch(batch as never);
+    upsertBatch(batch);
   }, [canEdit, selectedIds, upsertBatch, elementsMapRef]);
 
   const sendToBackSelected = useCallback(() => {
@@ -459,7 +459,7 @@ export default function WhiteboardStage({
         batch.push({ ...el, zIndex: targetZ });
       }
     });
-    upsertBatch(batch as never);
+    upsertBatch(batch);
   }, [canEdit, selectedIds, upsertBatch, elementsMapRef]);
 
   const toggleLockSelected = useCallback(() => {
@@ -475,11 +475,11 @@ export default function WhiteboardStage({
         batch.push({ ...el, locked: anyUnlocked });
       }
     });
-    upsertBatch(batch as never);
+    upsertBatch(batch);
   }, [canEdit, selectedIds, upsertBatch, elementsMapRef]);
 
   const wbKeybindings = useMemo(
-    () => normalizeKeybindings(profile?.keybindings as never),
+    () => normalizeKeybindings(profile?.keybindings),
     [profile?.keybindings]
   );
 
@@ -906,7 +906,7 @@ export default function WhiteboardStage({
                   y2: item.y2 + dy,
                 }
               : { ...cur, x: item.x + dx, y: item.y + dy };
-          next.set(item.id, updatedEl as never);
+          next.set(item.id, updatedEl);
           updatedItems.push(updatedEl);
         }
         return next;
@@ -947,7 +947,7 @@ export default function WhiteboardStage({
         const updatedEl = { ...cur, x, y, w, h };
         setElementsMap((prev) => {
           const next = new Map(prev);
-          next.set(inter.id!, updatedEl as never);
+          next.set(inter.id!, updatedEl);
           return next;
         });
         emitLiveBatchSync([updatedEl]);
@@ -964,7 +964,7 @@ export default function WhiteboardStage({
         const updatedEl: WbElement = { ...cur, style: { ...cur.style, borderRadius: nextRadius } };
         setElementsMap((prev) => {
           const next = new Map(prev);
-          next.set(targetId, updatedEl as never);
+          next.set(targetId, updatedEl);
           return next;
         });
         emitLiveBatchSync([updatedEl]);
@@ -979,7 +979,7 @@ export default function WhiteboardStage({
         const updatedEl: WbElement = { ...cur, rotation: Math.round(nextRot) };
         setElementsMap((prev) => {
           const next = new Map(prev);
-          next.set(targetId, updatedEl as never);
+          next.set(targetId, updatedEl);
           return next;
         });
         emitLiveBatchSync([updatedEl]);
@@ -1112,7 +1112,7 @@ export default function WhiteboardStage({
           w,
           h,
           points: normPts,
-        } as never);
+        });
       }
     } else if (inter.mode === "drag") {
       const finalItems = (inter.origItems || [])
@@ -1173,7 +1173,7 @@ export default function WhiteboardStage({
     }
   };
 
-  const handleElementPointerDown = (e: ReactPointerEvent<HTMLElement>, el: WbElement) => {
+  const handleElementPointerDown = (e: ReactPointerEvent<Element>, el: WbElement) => {
     e.stopPropagation();
     if (activeTool === "eraser" && canEdit) {
       deleteElementsByIds([el.id]);
@@ -1325,7 +1325,7 @@ export default function WhiteboardStage({
     const updatedEl = { ...current, text: newText, updatedAt: Date.now(), updatedBy: myId };
     setElementsMap((prev) => {
       const next = new Map(prev);
-      next.set(id, updatedEl as never);
+      next.set(id, updatedEl);
       saveToStorage(next);
       return next;
     });
@@ -1344,7 +1344,7 @@ export default function WhiteboardStage({
     };
     setElementsMap((prev) => {
       const next = new Map(prev);
-      next.set(id, updatedEl as never);
+      next.set(id, updatedEl);
       saveToStorage(next);
       return next;
     });
@@ -1417,7 +1417,7 @@ export default function WhiteboardStage({
               fontSizeToken: sizeVal.id,
               fontSize: sizeVal.fontSize,
             },
-          })) as never
+          }))
         );
         return;
       }
@@ -1427,7 +1427,7 @@ export default function WhiteboardStage({
           textItems.map((el) => ({
             ...el,
             style: { ...el.style, textAlign: value },
-          })) as never
+          }))
         );
         return;
       }
@@ -1441,7 +1441,7 @@ export default function WhiteboardStage({
           textItems.map((el) => ({
             ...el,
             style: { ...el.style, fontWeight: value },
-          })) as never
+          }))
         );
         return;
       }
@@ -1457,7 +1457,7 @@ export default function WhiteboardStage({
             textItems.map((el) => ({
               ...el,
               style: { ...el.style, fontWeight: nextW },
-            })) as never
+            }))
           );
         }
         return;
@@ -1473,7 +1473,7 @@ export default function WhiteboardStage({
             textItems.map((el) => ({
               ...el,
               style: { ...el.style, fontStyle: nextItalic },
-            })) as never
+            }))
           );
         }
         return;
@@ -1490,7 +1490,7 @@ export default function WhiteboardStage({
             textItems.map((el) => ({
               ...el,
               style: { ...el.style, textDecoration: nextStrike },
-            })) as never
+            }))
           );
         }
         return;
@@ -1504,7 +1504,7 @@ export default function WhiteboardStage({
             textItems.map((el) => {
               const toggled = toggleRichTextBullets(el);
               return { ...el, ...toggled };
-            }) as never
+            })
           );
         }
       }
@@ -1521,7 +1521,7 @@ export default function WhiteboardStage({
     const updatedEl = { ...current, cells: nextCells, updatedAt: Date.now(), updatedBy: myId };
     setElementsMap((prev) => {
       const next = new Map(prev);
-      next.set(id, updatedEl as never);
+      next.set(id, updatedEl);
       saveToStorage(next);
       return next;
     });
@@ -1556,7 +1556,7 @@ export default function WhiteboardStage({
       cells: nextCells,
       w: nextW,
       h: nextH,
-    } as never);
+    });
   };
 
   const handleFinishEdit = () => {
@@ -1764,7 +1764,7 @@ export default function WhiteboardStage({
         else if (mode === "centerV") ny = midY - h / 2;
         else if (mode === "bottom") ny = maxY - h;
         return { ...el, x: nx, y: ny };
-      }) as never
+      })
     );
     setContextAlignOpen(false);
   };
@@ -1785,7 +1785,7 @@ export default function WhiteboardStage({
           const updated = { ...el, x: cursor };
           cursor += (el.w || 0) + gap;
           return updated;
-        }) as never
+        })
       );
     } else {
       const sorted = [...items].sort((a, b) => (a.y || 0) - (b.y || 0));
@@ -1798,7 +1798,7 @@ export default function WhiteboardStage({
           const updated = { ...el, y: cursor };
           cursor += (el.h || 0) + gap;
           return updated;
-        }) as never
+        })
       );
     }
     setContextAlignOpen(false);
@@ -1808,7 +1808,7 @@ export default function WhiteboardStage({
   const handleExportBoard = async () => {
     const { exportElementsToPng } = await import("./exportWhiteboardPng");
     exportElementsToPng({
-      elements: visibleElements as never,
+      elements: visibleElements,
       allElementsMap: elementsMap,
       getAnchorPos,
       filename: channel?.name || "pizarra",
@@ -1846,7 +1846,7 @@ export default function WhiteboardStage({
     }
     const { exportElementsToPng } = await import("./exportWhiteboardPng");
     exportElementsToPng({
-      elements: items as never,
+      elements: items,
       allElementsMap: elementsMap,
       getAnchorPos,
       filename: sectionEl.text || "seccion",
@@ -1864,7 +1864,7 @@ export default function WhiteboardStage({
     }
     const { exportElementsToPng } = await import("./exportWhiteboardPng");
     exportElementsToPng({
-      elements: items as never,
+      elements: items,
       allElementsMap: elementsMap,
       getAnchorPos,
       filename: `${channel?.name || "pizarra"}-grupo`,
@@ -2022,24 +2022,24 @@ export default function WhiteboardStage({
           {visibleElements.map((el) => (
             <WhiteboardElement
               key={el.id}
-              el={el as never}
+              el={el as RendererWbElement}
               isSelected={selectedSet.has(el.id)}
               isEditing={editingId === el.id}
-              editingBy={(remoteEditing[el.id] || null) as never}
+              editingBy={(remoteEditing[el.id] || null)}
               canEdit={canEdit}
               autoDownload={profile?.general?.autoDownloadFiles ?? true}
               activeEditorRef={editingId === el.id ? activeEditorRef : undefined}
-              onPointerDown={handleElementPointerDown as never}
-              onDoubleClick={handleElementDoubleClick as never}
+              onPointerDown={handleElementPointerDown}
+              onDoubleClick={handleElementDoubleClick}
               onTextChange={handleElementTextChange}
-              onRichTextChange={handleRichTextChange as never}
+              onRichTextChange={handleRichTextChange}
               onEditorSelectionChange={refreshInlineFormats}
               onTableCellChange={handleTableCellChange}
               onFinishEdit={handleFinishEdit}
-              onResizeStart={handleResizeStart as never}
-              onRadiusStart={handleRadiusStart as never}
-              onRotateStart={handleRotateStart as never}
-              onConnectStart={handleConnectStart as never}
+              onResizeStart={handleResizeStart}
+              onRadiusStart={handleRadiusStart}
+              onRotateStart={handleRotateStart}
+              onConnectStart={handleConnectStart}
             />
           ))}
           {draftShape && (
@@ -2185,8 +2185,8 @@ export default function WhiteboardStage({
         canvasWidth={canvasSize.w}
         canEdit={canEdit}
         commonProps={commonProps}
-        selectedElements={selectedElements as never}
-        selectedElement={selectedElement as never}
+        selectedElements={selectedElements as RendererWbElement[]}
+        selectedElement={selectedElement as RendererWbElement | null}
         contextShapeOpen={contextShapeOpen}
         setContextShapeOpen={setContextShapeOpen}
         contextColorOpen={contextColorOpen}

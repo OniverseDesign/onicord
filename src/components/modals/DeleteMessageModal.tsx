@@ -13,7 +13,7 @@ import MessageWebhookEmbed from "../chat/subcomponents/MessageWebhookEmbed";
 import { isInviteUrl } from "../../lib/inviteUtils";
 import { cn } from "../../lib/cn";
 import { useInternalClose } from "../../hooks/useAnimatedMount";
-import type { AppChatMessage, AppProfile, AppServer } from "../../types/domain";
+import type { AppChatMessage, AppMember, AppProfile, AppServer } from "../../types/domain";
 
 const URL_REGEX = /(https?:\/\/[^\s)]+)/;
 
@@ -30,7 +30,7 @@ export interface DeleteMessageModalProps {
   authorName?: string;
   authorAvatar?: string | null;
   profile?: AppProfile | null;
-  peers?: unknown;
+  peers?: AppMember[] | Record<string, AppMember> | null;
   server?: AppServer | null;
   onClose: () => void;
   onConfirm: () => void;
@@ -232,7 +232,7 @@ export default function DeleteMessageModal({
                 ) : textContent ? (
                   <MessageTextContent
                     textContent={textContent}
-                    peers={peers as never}
+                    peers={peers}
                     profile={profile}
                     roles={server?.roles || []}
                   />

@@ -129,7 +129,7 @@ const ChatMessageItem = memo(
     let { nickname, avatar } = resolveAuthorDisplay(
       safeMsg.authorId,
       profile,
-      peersLookup as never,
+      peersLookup,
       safeMsg,
       server,
     );
@@ -176,7 +176,7 @@ const ChatMessageItem = memo(
             const prevDisplay = resolveAuthorDisplay(
               prevMsg.authorId,
               profile,
-              peersLookup as never,
+              peersLookup,
               prevMsg,
               server
             );
@@ -361,7 +361,7 @@ const ChatMessageItem = memo(
       replies.forEach((r) => {
         const key = r.authorId || "";
         if (!userMap.has(key)) {
-          userMap.set(key, resolveAuthorDisplay(r.authorId, profile, peersLookup as never, r, server));
+          userMap.set(key, resolveAuthorDisplay(r.authorId, profile, peersLookup, r, server));
         }
       });
 
@@ -465,7 +465,7 @@ const ChatMessageItem = memo(
       ? resolveAuthorDisplay(
           replyToData.authorId,
           profile,
-          peersLookup as never,
+          peersLookup,
           fallbackForReply,
           server,
         )
@@ -519,7 +519,7 @@ const ChatMessageItem = memo(
         } catch (_) {}
       }
 
-      const resolvedWelcome = resolveWelcomeMessageText(welcomeText, welcomeData, server as never, t);
+      const resolvedWelcome = resolveWelcomeMessageText(welcomeText, welcomeData, server, t);
       welcomeText = resolvedWelcome.text;
       const displayNickname = resolvedWelcome.userNick || welcomeData.nickname || t("chat.newMember", "Nuevo Miembro");
 
@@ -593,11 +593,11 @@ const ChatMessageItem = memo(
                 <span className="truncate block">
                   {parseMessageText(
                     replyToData.text,
-                    peers as never,
+                    peers,
                     profile,
                     searchQuery,
                     true,
-                    (server?.roles || []) as never,
+                    (server?.roles || []),
                   )}
                 </span>
               )}

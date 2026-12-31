@@ -79,7 +79,7 @@ const PdfPageItem = memo(function PdfPageItem({
           transform: dpr !== 1 ? [dpr, 0, 0, dpr, 0, 0] : undefined,
         };
 
-        renderTask = page.render(renderContext as never);
+        renderTask = page.render(renderContext as Parameters<typeof page.render>[0]);
         await renderTask.promise;
 
         if (cancelled) return;

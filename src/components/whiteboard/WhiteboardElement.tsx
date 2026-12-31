@@ -43,7 +43,7 @@ export interface WbElementStyle {
 
 export interface WbElement {
   id: string;
-  type: string;
+  type?: string;
   x: number;
   y: number;
   w: number;
@@ -416,7 +416,7 @@ export interface WhiteboardElementProps {
   onPointerDown: (e: ReactPointerEvent<Element>, el: WbElement) => void;
   onDoubleClick: (e: ReactMouseEvent<HTMLDivElement>, el: WbElement) => void;
   onTextChange: (id: string, text: string) => void;
-  onRichTextChange?: (id: string, plain: string, rich: unknown) => void;
+  onRichTextChange?: (id: string, plain: string, rich: string) => void;
   onEditorSelectionChange?: (...args: unknown[]) => void;
   onTableCellChange?: (id: string, row: number, col: number, value: string) => void;
   onFinishEdit: () => void;
@@ -539,7 +539,7 @@ export default function WhiteboardElement({
               editorRef={
                 (activeEditorRef || textareaRef) as MutableRefObject<HTMLDivElement | null>
               }
-              onChange={(id: string | undefined, plain: string, rich: unknown) =>
+              onChange={(id: string | undefined, plain: string, rich: string) =>
                 id && (onRichTextChange ? onRichTextChange(id, plain, rich) : onTextChange(id, plain))
               }
               onFinishEdit={onFinishEdit}
@@ -579,7 +579,7 @@ export default function WhiteboardElement({
                   editorRef={
                     (activeEditorRef || textareaRef) as MutableRefObject<HTMLDivElement | null>
                   }
-                  onChange={(id: string | undefined, plain: string, rich: unknown) =>
+                  onChange={(id: string | undefined, plain: string, rich: string) =>
                     id && (onRichTextChange ? onRichTextChange(id, plain, rich) : onTextChange(id, plain))
                   }
                   onFinishEdit={onFinishEdit}
@@ -609,7 +609,7 @@ export default function WhiteboardElement({
               editorRef={
                 (activeEditorRef || textareaRef) as MutableRefObject<HTMLDivElement | null>
               }
-              onChange={(id: string | undefined, plain: string, rich: unknown) =>
+              onChange={(id: string | undefined, plain: string, rich: string) =>
                 id && (onRichTextChange ? onRichTextChange(id, plain, rich) : onTextChange(id, plain))
               }
               onFinishEdit={onFinishEdit}

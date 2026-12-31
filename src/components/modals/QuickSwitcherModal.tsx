@@ -32,8 +32,8 @@ interface QuickSwitcherServer {
 interface QuickSwitcherPeer {
   id?: string;
   userId?: string;
-  peerId?: string;
-  nickname?: string;
+  peerId?: string | null;
+  nickname?: string | null;
   displayName?: string;
   username?: string;
   name?: string;

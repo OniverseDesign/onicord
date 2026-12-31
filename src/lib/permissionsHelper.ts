@@ -23,6 +23,7 @@ export interface ServerPermissionsLike {
   roles?: ServerRoleLike[];
   userRoles?: Record<string, string | string[] | undefined>;
   afkSettings?: { channelId?: string | null } | null;
+  [key: string]: unknown;
 }
 
 export interface ChannelPermissionsLike {

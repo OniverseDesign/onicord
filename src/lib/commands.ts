@@ -14,11 +14,13 @@ export interface ParsedPoll {
 }
 
 export interface CommandContext {
-  setMessages: (messages: unknown[]) => void;
+  setMessages: (messages: []) => void;
   injectSystemMessage: (text: string) => void;
   currentPing?: number;
-  updateProfile: (nickname: string) => void;
+  updateProfile?: (nickname: string) => void;
   sendP2PMessage: (text: string) => void;
+  fullInput?: string;
+  resetInputState?: () => void;
 }
 
 export interface CommandDefinition {
@@ -110,7 +112,7 @@ export const ONICORD_COMMANDS: Record<string, CommandDefinition> = {
     description: "Changes your express nickname in room. Usage: /avatar [Name]",
     execute: (args, { updateProfile }) => {
       if (!args.length) return;
-      updateProfile(args.join(" "));
+      updateProfile?.(args.join(" "));
     },
   },
   "/tts": {
