@@ -1,7 +1,48 @@
-import React from "react";
+import React, { type MouseEvent } from "react";
 import { useTranslation } from "react-i18next";
 import MaterialIcon from "../../icons/MaterialIcon";
 import Tooltip from "../../ui/Tooltip";
+
+interface ActionMessage {
+  id: string;
+  authorId?: string;
+  isComplement?: boolean;
+  complementName?: string;
+  [key: string]: unknown;
+}
+
+interface ReplyPayload {
+  id: string;
+  authorId?: string;
+  text?: string;
+  authorNickname?: string;
+  authorAvatar?: string | null;
+  isComplement?: boolean;
+  complementName?: string;
+}
+
+export interface MessageActionsHoverBarProps {
+  isReplyPreview?: boolean;
+  isMyMessage?: boolean;
+  disableThreadAction?: boolean;
+  pickerTargetRect?: DOMRect | null;
+  setPickerTargetRect: (rect: DOMRect | null) => void;
+  msg: ActionMessage;
+  nickname?: string;
+  avatar?: string | null;
+  textContent?: string;
+  fileData?: { name?: string } | null;
+  isStickerPayload?: boolean;
+  onReplyClick: (payload: ReplyPayload) => void;
+  onForwardClick?: (msg: ActionMessage) => void;
+  onOpenThread?: (msg: ActionMessage) => void;
+  onOpenDeleteModal: (
+    e: MouseEvent<HTMLButtonElement>,
+    msg: ActionMessage,
+    nickname?: string,
+    avatar?: string | null,
+  ) => void;
+}
 
 export default function MessageActionsHoverBar({
   isReplyPreview,
@@ -19,7 +60,7 @@ export default function MessageActionsHoverBar({
   onForwardClick,
   onOpenThread,
   onOpenDeleteModal,
-}) {
+}: MessageActionsHoverBarProps) {
   const { t } = useTranslation();
 
   if (isReplyPreview) {

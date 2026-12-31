@@ -216,7 +216,7 @@ export interface ElectronAPIOverrides {
   joinServer: (
     code: string,
     name: string,
-    profile: UserProfile,
+    profile?: UserProfile | null,
     roomSecret?: string | null,
     keyData?: unknown
   ) => Promise<SavedServer>;
@@ -225,7 +225,14 @@ export interface ElectronAPIOverrides {
   setServerChannel: (serverId: string, channelId: string) => Promise<SavedServer | null>;
   updateServerSettings: (
     serverId: string,
-    settings: { name?: string; icon?: string | null; channels?: Channel[] }
+    settings: {
+      name?: string;
+      icon?: string | null;
+      channels?: Channel[];
+      directConnectionEnabled?: boolean;
+      directIP?: string;
+      directPort?: string | number;
+    }
   ) => Promise<SavedServer>;
   getChatHistory: (roomCode: string, channelId?: string) => Promise<ChatMessage[]>;
   sendChatMessage: (
@@ -253,7 +260,7 @@ export interface ElectronAPIOverrides {
   checkPendingDeepLink: () => Promise<string | null>;
   resolveInvite: (
     code: string,
-    profile: UserProfile
+    profile?: UserProfile | null
   ) => Promise<{
     roomCode: string;
     name: string;

@@ -1,15 +1,47 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, type MouseEvent } from "react";
 import { useTranslation } from "react-i18next";
 import MaterialIcon from "../icons/MaterialIcon";
 import SmartAnimatedImage from "../ui/SmartAnimatedImage";
 import { parseInviteUrl } from "../../lib/inviteUtils";
 
-export default function ServerInviteCard({ roomCode, fullUrl, ip, port }) {
+interface ServerRecord {
+  id?: string;
+  roomCode?: string;
+  name?: string;
+  icon?: string | null;
+  banner?: string | null;
+  savedMembers?: Record<string, unknown>;
+}
+
+interface InviteDetails {
+  roomCode?: string;
+  name?: string;
+  icon?: string | null;
+  banner?: string | null;
+  memberCount?: number;
+}
+
+interface ServerCardData {
+  name: string;
+  icon: string | null;
+  banner?: string | null;
+  memberCount?: number;
+  isMember: boolean;
+  serverObj?: ServerRecord | null;
+}
+
+export interface ServerInviteCardProps {
+  roomCode?: string | null;
+  fullUrl?: string | null;
+  ip?: string | null;
+  port?: string | number | null;
+}
+
+export default function ServerInviteCard({ roomCode, fullUrl, ip, port }: ServerInviteCardProps) {
   const { t } = useTranslation();
-  const [serverData, setServerData] = useState(null);
+  const [serverData, setServerData] = useState<ServerCardData | null>(null);
   const [loading, setLoading] = useState(true);
   const [joining, setJoining] = useState(false);
-  const [copied, setCopied] = useState(false);
 
   const cleanCode = String(roomCode || "").trim().toUpperCase();
 
@@ -23,7 +55,7 @@ export default function ServerInviteCard({ roomCode, fullUrl, ip, port }) {
         if (!api) return;
 
         // 1. Check if user is already a member of this server
-        const servers = await api.listServers();
+        const servers = (await api.listServers()) as ServerRecord[] | undefined;
         const existing = (servers || []).find(
           (s) => s.roomCode?.toUpperCase() === cleanCode || s.id?.toUpperCase() === cleanCode
         );
@@ -44,12 +76,14 @@ export default function ServerInviteCard({ roomCode, fullUrl, ip, port }) {
         }
 
         // 2. Fetch invite details from main process if not local member
-        let details = null;
+        let details: InviteDetails | null = null;
         if (api.resolveInvite) {
           try {
             const profile = await api.getProfile?.().catch(() => null);
-            details = await api.resolveInvite(cleanCode, profile);
-          } catch (e) {}
+            details = (await api.resolveInvite(cleanCode, profile)) as InviteDetails | null;
+          } catch {
+            // ignore resolution failures
+          }
         }
 
         if (isMounted) {
@@ -76,14 +110,14 @@ export default function ServerInviteCard({ roomCode, fullUrl, ip, port }) {
       }
     }
 
-    let offInviteUpdated = null;
+    let offInviteUpdated: (() => void) | null = null;
     if (window.electronAPI?.onInviteDetailsUpdated) {
-      offInviteUpdated = window.electronAPI.onInviteDetailsUpdated((updated) => {
+      offInviteUpdated = window.electronAPI.onInviteDetailsUpdated((updated: InviteDetails) => {
         if (!isMounted || !updated || String(updated.roomCode || "").trim().toUpperCase() !== cleanCode) return;
         setServerData((prev) => ({
-          ...(prev || {}),
+          ...(prev || { isMember: false }),
           name: updated.name || prev?.name || `Servidor ${cleanCode}`,
-          icon: updated.icon !== undefined ? updated.icon : prev?.icon,
+          icon: updated.icon !== undefined ? updated.icon : (prev?.icon ?? null),
           memberCount: updated.memberCount !== undefined ? updated.memberCount : (prev?.memberCount || 1),
         }));
       });
@@ -97,7 +131,7 @@ export default function ServerInviteCard({ roomCode, fullUrl, ip, port }) {
     };
   }, [cleanCode]);
 
-  const handleAction = async (e) => {
+  const handleAction = async (e: MouseEvent<HTMLButtonElement>) => {
     e.preventDefault();
     e.stopPropagation();
 
@@ -115,30 +149,35 @@ export default function ServerInviteCard({ roomCode, fullUrl, ip, port }) {
       } else {
         // Join new server
         const profile = await api.getProfile?.();
-        const joinedServer = await api.joinServer(
+        const joinedServer = (await api.joinServer(
           cleanCode,
           serverData?.name || `Servidor ${cleanCode}`,
           profile
-        );
+        )) as ServerRecord | null;
 
         // Persist direct TCP connection parameters if provided in the invite
         if ((ip && port) || fullUrl) {
           try {
-            const parsed = parseInviteUrl(fullUrl);
+            const parsed = fullUrl ? parseInviteUrl(fullUrl) : null;
             const directIp = ip || parsed?.ip;
             const directPort = port || parsed?.port;
             if (directIp && directPort && joinedServer?.id && api.updateServerSettings) {
               await api.updateServerSettings(joinedServer.id, {
                 directConnectionEnabled: true,
                 directIP: directIp,
-                directPort: parseInt(directPort, 10) || directPort,
+                directPort: parseInt(String(directPort), 10) || directPort,
               });
             }
-          } catch (_) {}
+          } catch {
+            // ignore direct settings persistence errors
+          }
         }
 
         setServerData((prev) => ({
-          ...prev,
+          name: prev?.name || `Servidor ${cleanCode}`,
+          icon: prev?.icon ?? null,
+          banner: prev?.banner ?? null,
+          memberCount: prev?.memberCount,
           isMember: true,
           serverObj: joinedServer,
         }));

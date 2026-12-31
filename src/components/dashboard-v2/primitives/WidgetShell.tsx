@@ -1,7 +1,8 @@
+import type { ReactNode } from "react";
 import { cn } from "../../../lib/cn";
 import { useWidgetLayout } from "../WidgetLayoutContext";
 
-const PADDING_BY_MODE = {
+const PADDING_BY_MODE: Record<string, string> = {
   micro: "p-2.5",
   compact: "p-3.5",
   strip: "px-4 py-3",
@@ -10,6 +11,15 @@ const PADDING_BY_MODE = {
   expanded: "p-5",
 };
 
+export interface WidgetShellProps {
+  title?: ReactNode;
+  headerRight?: ReactNode;
+  footer?: ReactNode;
+  hideHeaderInMicro?: boolean;
+  className?: string;
+  children?: ReactNode;
+}
+
 export default function WidgetShell({
   title,
   headerRight = null,
@@ -17,7 +27,7 @@ export default function WidgetShell({
   hideHeaderInMicro = true,
   className = "",
   children,
-}) {
+}: WidgetShellProps) {
   const { sizeMode, isCustomizing, customizeButtons } = useWidgetLayout();
   const paddingClass = PADDING_BY_MODE[sizeMode] || PADDING_BY_MODE.standard;
   const showEditControls = isCustomizing && Boolean(customizeButtons);

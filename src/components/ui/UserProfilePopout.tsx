@@ -1,7 +1,7 @@
-import { useEffect, useRef, useCallback } from "react";
+import { useEffect, useRef, type CSSProperties, type MouseEvent } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
-import RichPresenceCard from "./RichPresenceCard";
+import RichPresenceCard, { type RichPresenceParty } from "./RichPresenceCard";
 import FlameBadge from "./FlameBadge";
 import AvatarPicker from "./AvatarPicker";
 import SmartAnimatedImage from "./SmartAnimatedImage";
@@ -13,7 +13,64 @@ import { soundEngine } from "../../lib/soundEngine";
 import { useInternalClose } from "../../hooks/useAnimatedMount";
 import { cn } from "../../lib/cn";
 
-function getBrightness(color) {
+interface ProfileActivity {
+  name?: string;
+  cover?: string;
+  smallCover?: string;
+  startTime?: number;
+  type?: string;
+  state?: string;
+  party?: RichPresenceParty | null;
+  details?: string;
+  source?: string;
+  isCatalog?: boolean;
+}
+
+export interface ProfilePopoutMember {
+  id?: string;
+  nickname?: string;
+  globalNickname?: string;
+  avatar?: string | null;
+  banner?: string | null;
+  profileColor?: string | null;
+  online?: boolean;
+  status?: string;
+  customStatus?: string | null;
+  customLink?: string | null;
+  flame?: Record<string, unknown> | null;
+  activity?: ProfileActivity | null;
+  isSelf?: boolean;
+  verificationStatus?: string;
+  [key: string]: unknown;
+}
+
+export interface ProfilePopoutRole {
+  id: string;
+  name?: string;
+  color?: string;
+}
+
+export interface UserProfilePopoutProps {
+  x?: number;
+  y?: number;
+  member: ProfilePopoutMember;
+  volume?: number;
+  onVolumeChange?: (volume: number) => void;
+  onClose?: () => void;
+  isClosing?: boolean;
+  userRolesList?: ProfilePopoutRole[];
+  disableFlameSystem?: boolean;
+  serverId?: string;
+  isInlinePreview?: boolean;
+  onAvatarClick?: (() => void) | null;
+  onRemoveAvatar?: (() => void) | null;
+  onBannerClick?: (() => void) | null;
+  onRemoveBanner?: (() => void) | null;
+  onEditProfile?: (() => void) | null;
+  onOpenSecurity?: ((member: ProfilePopoutMember) => void) | null;
+}
+
+function getBrightness(color: string | null | undefined): number {
   if (!color) return 0;
   const clean = color.trim().toLowerCase();
 
@@ -40,7 +97,7 @@ function getBrightness(color) {
   return 0;
 }
 
-function isLightColor(color) {
+function isLightColor(color: string | null | undefined): boolean {
   if (!color) return false;
   const clean = color.replace(/\s+/g, "").toLowerCase();
 
@@ -80,8 +137,8 @@ function isLightColor(color) {
 }
 
 export default function UserProfilePopout({
-  x,
-  y,
+  x = 0,
+  y = 0,
   member,
   volume = 100,
   onVolumeChange,
@@ -97,9 +154,9 @@ export default function UserProfilePopout({
   onRemoveBanner = null,
   onEditProfile = null,
   onOpenSecurity = null,
-}) {
+}: UserProfilePopoutProps) {
   const { t } = useTranslation();
-  const popoutRef = useRef(null);
+  const popoutRef = useRef<HTMLDivElement | null>(null);
   const { isClosing: internalIsClosing, triggerClose } = useInternalClose(onClose, 110);
   const isClosing = Boolean(externalIsClosing || internalIsClosing);
 
@@ -117,16 +174,17 @@ export default function UserProfilePopout({
 
   useEffect(() => {
     if (isInlinePreview || !onClose) return;
-    const handleClickOutside = (e) => {
-      if (popoutRef.current && popoutRef.current.contains(e.target)) {
+    const handleClickOutside = (e: PointerEvent) => {
+      const target = e.target as Node | null;
+      if (popoutRef.current && target && popoutRef.current.contains(target)) {
         return;
       }
-      if (e.target.closest?.("[data-user-popout-trigger]")) {
+      if ((target as Element | null)?.closest?.("[data-user-popout-trigger]")) {
         return;
       }
       triggerClose();
     };
-    const handleKeyDown = (e) => {
+    const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         triggerClose();
       }
@@ -162,7 +220,7 @@ export default function UserProfilePopout({
       : member.profileColor || undefined;
 
   const isRightSide = x > window.innerWidth / 2;
-  const style = isInlinePreview
+  const style: CSSProperties = isInlinePreview
     ? {
         backgroundColor: resolvedBgColor,
         position: "relative",
@@ -175,7 +233,7 @@ export default function UserProfilePopout({
         transformOrigin: isRightSide ? "top right" : "top left",
         backgroundColor: resolvedBgColor,
         position: "fixed",
-        zIndex: "var(--z-popover, 50)",
+        zIndex: "var(--z-popover, 50)" as unknown as number,
       };
 
   const isOffline = member.online === false || member.status === "offline" || member.status === "invisible";
@@ -241,9 +299,10 @@ export default function UserProfilePopout({
       ? "light"
       : "dark";
 
-  const handleLinkClick = (e) => {
+  const handleLinkClick = (e: MouseEvent<HTMLButtonElement>) => {
     e.preventDefault();
-    let url = member.customLink;
+    let url = member.customLink || "";
+    if (!url) return;
     if (!url.startsWith("http://") && !url.startsWith("https://")) {
       url = "https://" + url;
     }
@@ -289,7 +348,7 @@ export default function UserProfilePopout({
         <div className="px-2.5 pt-2.5 pb-0 w-full">
           <div className="w-full h-[96px] rounded-xl overflow-hidden relative group">
             <SmartAnimatedImage
-              src={member.banner}
+              src={member.banner ?? undefined}
               alt=""
               className="absolute inset-0 w-full h-full object-cover"
             />
@@ -329,7 +388,7 @@ export default function UserProfilePopout({
         <div className="px-2.5 pt-2.5 pb-0 w-full">
           <button
             type="button"
-            onClick={onBannerClick}
+            onClick={onBannerClick ?? undefined}
             className={cn(
               "w-full h-[54px] rounded-xl border border-dashed transition-all flex items-center justify-center gap-2 text-xs font-semibold cursor-pointer group",
               isLightBg
@@ -450,11 +509,17 @@ export default function UserProfilePopout({
             <div className="flex flex-wrap gap-1.5 w-full justify-start minimal-scrollbar pr-1">
               {userRolesList.map((r) => {
                 const getAdaptedRgb = (
-                  hex,
+                  hex: string | undefined,
                   alpha = 0.3,
                   darkenFactor = 0.7,
                 ) => {
-                  if (!hex) return "transparent";
+                  if (!hex) {
+                    return {
+                      border: "transparent",
+                      solid: "transparent",
+                      translucent: "transparent",
+                    };
+                  }
                   const cleanHex = hex.replace("#", "");
                   let red = parseInt(cleanHex.substring(0, 2), 16);
                   let green = parseInt(cleanHex.substring(2, 4), 16);

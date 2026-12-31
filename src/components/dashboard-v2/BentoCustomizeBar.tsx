@@ -2,6 +2,16 @@ import { useTranslation } from "react-i18next";
 import MaterialIcon from "../icons/MaterialIcon";
 import Tooltip from "../ui/Tooltip";
 
+export interface BentoCustomizeBarProps {
+  canUndo?: boolean;
+  canRedo?: boolean;
+  onOpenGallery?: () => void;
+  onUndo?: () => void;
+  onRedo?: () => void;
+  onReset?: () => void;
+  onDone?: () => void;
+}
+
 export default function BentoCustomizeBar({
   canUndo = false,
   canRedo = false,
@@ -10,7 +20,7 @@ export default function BentoCustomizeBar({
   onRedo,
   onReset,
   onDone,
-}) {
+}: BentoCustomizeBarProps) {
   const { t } = useTranslation();
 
   return (

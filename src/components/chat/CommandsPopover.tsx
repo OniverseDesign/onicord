@@ -7,6 +7,10 @@ import React, {
   forwardRef,
   useCallback,
   useMemo,
+  type Dispatch,
+  type KeyboardEvent,
+  type RefObject,
+  type SetStateAction,
 } from "react";
 import { useTranslation } from "react-i18next";
 import { ONICORD_COMMANDS } from "../../lib/commands";
@@ -17,8 +21,57 @@ import {
   renderHTMLForInput,
 } from "../../lib/inputFormatter";
 
+interface ServerPluginEntry {
+  id?: string;
+  name?: string;
+  enabled?: boolean;
+}
+
+interface PluginCommandEntry {
+  id?: string;
+  pluginId?: string;
+  pluginName?: string;
+  command: string;
+  description?: string;
+  name?: string;
+  [key: string]: unknown;
+}
+
+interface PeerEntry {
+  id?: string;
+  nickname?: string;
+}
+
+interface ProfileEntry {
+  id?: string;
+  nickname?: string;
+}
+
+interface CommandListItem {
+  command: string;
+  description?: string;
+  isPlugin: boolean;
+  pluginName?: string;
+}
+
+export interface CommandsPopoverHandle {
+  isOpen: boolean;
+  handleKeyDown: (e: KeyboardEvent<HTMLElement> | globalThis.KeyboardEvent) => boolean;
+}
+
+export interface CommandsPopoverProps {
+  showCommandsPopup: boolean;
+  input: string;
+  setInput: Dispatch<SetStateAction<string>> | ((value: string) => void);
+  setShowCommandsPopup: Dispatch<SetStateAction<boolean>> | ((value: boolean) => void);
+  tyrannyInputRef?: RefObject<HTMLDivElement | null>;
+  serverPlugins?: ServerPluginEntry[];
+  profile?: ProfileEntry | null;
+  peers?: Record<string, PeerEntry> | null;
+}
+
 const CommandsPopover = memo(
-  forwardRef(function CommandsPopover(
+  forwardRef<CommandsPopoverHandle, CommandsPopoverProps>(function CommandsPopover(
     {
       showCommandsPopup,
       input,
@@ -32,21 +85,21 @@ const CommandsPopover = memo(
     ref
   ) {
     const { t, i18n } = useTranslation();
-    const [pluginCommands, setPluginCommands] = useState([]);
+    const [pluginCommands, setPluginCommands] = useState<PluginCommandEntry[]>([]);
     const [selectedIndex, setSelectedIndex] = useState(0);
     const hasNavigatedRef = useRef(false);
-    const itemRefs = useRef([]);
+    const itemRefs = useRef<Array<HTMLDivElement | null>>([]);
 
     useEffect(() => {
       if (window.electronAPI?.getPluginCommands) {
-        window.electronAPI.getPluginCommands().then((cmds) => {
-          if (Array.isArray(cmds)) setPluginCommands(cmds);
+        window.electronAPI.getPluginCommands().then((cmds: unknown) => {
+          if (Array.isArray(cmds)) setPluginCommands(cmds as PluginCommandEntry[]);
         });
       }
 
       if (window.electronAPI?.onPluginCommandsUpdated) {
-        const cleanup = window.electronAPI.onPluginCommandsUpdated((cmds) => {
-          if (Array.isArray(cmds)) setPluginCommands(cmds);
+        const cleanup = window.electronAPI.onPluginCommandsUpdated((cmds: unknown) => {
+          if (Array.isArray(cmds)) setPluginCommands(cmds as PluginCommandEntry[]);
         });
         return cleanup;
       }
@@ -58,7 +111,7 @@ const CommandsPopover = memo(
     }, [input]);
 
     const isPluginAllowed = useCallback(
-      (pc) => {
+      (pc: { pluginId?: string; id?: string; pluginName?: string }) => {
         if (!Array.isArray(serverPlugins) || serverPlugins.length === 0) return false;
         const pid = pc.pluginId || pc.id;
         if (!pid) return false;
@@ -81,7 +134,7 @@ const CommandsPopover = memo(
 
     // Map of plugin commands registered via IPC or in ONICORD_COMMANDS
     const pluginMap = useMemo(() => {
-      const map = new Map();
+      const map = new Map<string, PluginCommandEntry>();
       allowedPluginCommands.forEach((pc) => {
         const normalizedCmd = pc.command.startsWith("/")
           ? pc.command.toLowerCase()
@@ -91,7 +144,7 @@ const CommandsPopover = memo(
       return map;
     }, [allowedPluginCommands]);
 
-    const systemEntries = useMemo(() => {
+    const systemEntries = useMemo<CommandListItem[]>(() => {
       return Object.entries(ONICORD_COMMANDS)
         .filter(([, info]) => {
           if (info.isPlugin) {
@@ -101,18 +154,21 @@ const CommandsPopover = memo(
         })
         .map(([cmd, info]) => {
           const pc = pluginMap.get(cmd.toLowerCase());
-          const isPlugin = info.isPlugin || !!pc;
+          const isPlugin = Boolean(info.isPlugin || pc);
 
           let pluginName = info.pluginName || t("common.complement", "Complemento");
           let description = t ? t(`commands.${info.name}.desc`, info.description) : info.description;
 
           if (pc) {
             const meta = getPluginLocalizedMeta(pc, i18n.language);
+            const commandsMeta = meta.commands as
+              | Record<string, { description?: string } | undefined>
+              | undefined;
             pluginName = meta.name || pc.pluginName || pluginName;
             const cmdKey = cmd.startsWith("/") ? cmd : `/${cmd}`;
             description =
-              meta.commands?.[cmdKey]?.description ||
-              meta.commands?.[cmd]?.description ||
+              commandsMeta?.[cmdKey]?.description ||
+              commandsMeta?.[cmd]?.description ||
               pc.description ||
               description;
           }
@@ -127,7 +183,7 @@ const CommandsPopover = memo(
     }, [isPluginAllowed, pluginMap, t, i18n.language]);
 
     // Append external plugin commands not declared in base ONICORD_COMMANDS
-    const extraPluginEntries = useMemo(() => {
+    const extraPluginEntries = useMemo<CommandListItem[]>(() => {
       return allowedPluginCommands
         .filter((pc) => {
           const normalizedCmd = pc.command.startsWith("/")
@@ -137,10 +193,13 @@ const CommandsPopover = memo(
         })
         .map((pc) => {
           const meta = getPluginLocalizedMeta(pc, i18n.language);
+          const commandsMeta = meta.commands as
+            | Record<string, { description?: string } | undefined>
+            | undefined;
           const cmdKey = pc.command.startsWith("/") ? pc.command : `/${pc.command}`;
           const description =
-            meta.commands?.[cmdKey]?.description ||
-            meta.commands?.[pc.command]?.description ||
+            commandsMeta?.[cmdKey]?.description ||
+            commandsMeta?.[pc.command]?.description ||
             pc.description ||
             t("chat.pluginCommandFallback", "Comando del complemento {{name}}", {
               name: meta.name || pc.pluginName,
@@ -155,7 +214,7 @@ const CommandsPopover = memo(
         });
     }, [allowedPluginCommands, i18n.language, t]);
 
-    const allCommands = useMemo(
+    const allCommands = useMemo<CommandListItem[]>(
       () => [...systemEntries, ...extraPluginEntries],
       [systemEntries, extraPluginEntries]
     );
@@ -182,7 +241,7 @@ const CommandsPopover = memo(
     }, [validIndex]);
 
     const selectCommand = useCallback(
-      (item) => {
+      (item: CommandListItem | undefined) => {
         if (!item) return;
         const newText = item.command + " ";
         const newCursorPos = newText.length;
@@ -289,7 +348,9 @@ const CommandsPopover = memo(
             return (
               <div
                 key={item.command}
-                ref={(el) => (itemRefs.current[index] = el)}
+                ref={(el) => {
+                  itemRefs.current[index] = el;
+                }}
                 onClick={() => selectCommand(item)}
                 onMouseEnter={() => setSelectedIndex(index)}
                 className={`flex items-center justify-between px-2.5 py-1.5 rounded cursor-pointer transition-colors text-xs group ${

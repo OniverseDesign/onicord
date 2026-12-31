@@ -2,13 +2,26 @@ import React from "react";
 import { useTranslation } from "react-i18next";
 import MaterialIcon from "../../icons/MaterialIcon";
 
+export interface ThreadParticipant {
+  avatar?: string | null;
+  nickname?: string | null;
+}
+
+export interface MessageThreadBadgeProps {
+  threadRepliesCount: number;
+  threadParticipants?: ThreadParticipant[];
+  isReplyPreview?: boolean;
+  disableThreadAction?: boolean;
+  onOpenThread?: () => void;
+}
+
 export default function MessageThreadBadge({
   threadRepliesCount,
   threadParticipants = [],
   isReplyPreview,
   disableThreadAction,
   onOpenThread,
-}) {
+}: MessageThreadBadgeProps) {
   const { t } = useTranslation();
 
   if (threadRepliesCount <= 0 || isReplyPreview || disableThreadAction) {

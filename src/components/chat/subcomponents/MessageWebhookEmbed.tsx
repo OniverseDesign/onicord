@@ -1,7 +1,39 @@
 import React, { memo } from "react";
 import MaterialIcon from "../../icons/MaterialIcon";
 
-function formatEmbedColor(color) {
+interface WebhookEmbedAuthor {
+  name?: string;
+  url?: string;
+  icon_url?: string;
+}
+
+interface WebhookEmbedField {
+  name?: string;
+  value?: string;
+  inline?: boolean;
+}
+
+interface WebhookEmbedMedia {
+  url?: string;
+}
+
+export interface WebhookEmbed {
+  id?: string | number;
+  color?: string | number | null;
+  author?: WebhookEmbedAuthor;
+  title?: string;
+  description?: string;
+  url?: string;
+  fields?: WebhookEmbedField[];
+  thumbnail?: WebhookEmbedMedia | string | null;
+  image?: WebhookEmbedMedia | string | null;
+}
+
+export interface MessageWebhookEmbedProps {
+  embeds?: WebhookEmbed[];
+}
+
+function formatEmbedColor(color: string | number | null | undefined): string | null {
   if (!color) return null;
   if (typeof color === "string") {
     return color.startsWith("#") ? color : `#${color}`;
@@ -12,7 +44,7 @@ function formatEmbedColor(color) {
   return null;
 }
 
-function SingleWebhookEmbed({ embed }) {
+function SingleWebhookEmbed({ embed }: { embed: WebhookEmbed }) {
   if (!embed) return null;
 
   const accentColor = formatEmbedColor(embed.color);
@@ -20,8 +52,14 @@ function SingleWebhookEmbed({ embed }) {
   const title = embed.title;
   const description = embed.description;
   const fields = Array.isArray(embed.fields) ? embed.fields : [];
-  const rawThumbnail = embed.thumbnail?.url || (typeof embed.thumbnail === "string" ? embed.thumbnail : null);
-  const rawImage = embed.image?.url || (typeof embed.image === "string" ? embed.image : null);
+  const rawThumbnail =
+    typeof embed.thumbnail === "string"
+      ? embed.thumbnail
+      : (embed.thumbnail?.url || null);
+  const rawImage =
+    typeof embed.image === "string"
+      ? embed.image
+      : (embed.image?.url || null);
 
   // If title or description is present, single images are rendered as compact right-aligned thumbnails (OpenGraph style).
   // Full-width bottom layout is only used for secondary banners or embeds without descriptive text.
@@ -148,7 +186,9 @@ function SingleWebhookEmbed({ embed }) {
   );
 }
 
-const MessageWebhookEmbed = memo(function MessageWebhookEmbed({ embeds }) {
+const MessageWebhookEmbed = memo(function MessageWebhookEmbed({
+  embeds,
+}: MessageWebhookEmbedProps) {
   if (!Array.isArray(embeds) || embeds.length === 0) return null;
 
   return (

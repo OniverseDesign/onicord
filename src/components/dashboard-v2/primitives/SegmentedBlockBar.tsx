@@ -1,11 +1,25 @@
 import { cn } from "../../../lib/cn";
 import Tooltip from "../../ui/Tooltip";
 
+export interface SegmentedBlockItem {
+  id?: string | number;
+  value?: number | string;
+  label?: string;
+  opacity?: number;
+  className?: string;
+}
+
+export interface SegmentedBlockBarProps {
+  segments?: SegmentedBlockItem[];
+  mode?: "blocks" | "dots";
+  className?: string;
+}
+
 export default function SegmentedBlockBar({
   segments = [],
   mode = "blocks",
   className = "",
-}) {
+}: SegmentedBlockBarProps) {
   if (!segments || segments.length === 0) return null;
 
   const total = Math.max(

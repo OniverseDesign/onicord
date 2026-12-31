@@ -19,15 +19,31 @@ const RainbowStyles = () => (
   `}</style>
 );
 
+interface ColorOptionInfo {
+  key: string;
+  name: string;
+  colorVar: string;
+  rgbVar: string;
+  rawRgb?: string;
+  isLight?: boolean;
+  isStructure?: boolean;
+}
+
+export interface ColorPickerProps {
+  selectedColor?: string | null;
+  onSelectColor: (key: string, info: ColorOptionInfo) => void;
+  showStructures?: boolean;
+}
+
 export default function ColorPicker({
   selectedColor,
   onSelectColor,
   showStructures = false,
-}) {
+}: ColorPickerProps) {
   const { t } = useTranslation();
 
   // Helper to normalize strings for robust comparison (e.g. ignoring space differences in rgb values)
-  const cleanStr = (str) => str?.replace(/\s+/g, "") || "";
+  const cleanStr = (str: string | null | undefined) => str?.replace(/\s+/g, "") || "";
 
   // Check if selected color is one of our predefined colors
   const isPredefined = Object.values(APP_COLORS).some(
@@ -39,9 +55,9 @@ export default function ColorPicker({
       cleanStr(selectedColor) === cleanStr(`rgb(${info.rawRgb})`)
   );
 
-  const isCustomColor = selectedColor && !isPredefined;
+  const isCustomColor = Boolean(selectedColor && !isPredefined);
 
-  const handleCustomColorChange = (hex) => {
+  const handleCustomColorChange = (hex: string) => {
     onSelectColor("custom", {
       key: "custom",
       name: t("settings.theme.customColor", "Personalizado"),
@@ -109,7 +125,7 @@ export default function ColorPicker({
 
       {/* Custom color popout swatch for custom hex */}
       <ColorPickerPopout
-        value={isCustomColor ? selectedColor : "#7f849c"}
+        value={isCustomColor && selectedColor ? selectedColor : "#7f849c"}
         onChange={handleCustomColorChange}
         side="bottom"
         align="center"
@@ -126,7 +142,7 @@ export default function ColorPicker({
                 : "border-onicord-tint/15 hover:border-onicord-tint/30 color-picker-cycle"
             }`}
             style={{
-              backgroundColor: isCustomColor ? selectedColor : "#ff0055",
+              backgroundColor: isCustomColor && selectedColor ? selectedColor : "#ff0055",
             }}
             aria-label={t("settings.theme.customColor", "Color personalizado")}
             aria-pressed={isCustomColor}
@@ -135,7 +151,7 @@ export default function ColorPicker({
               name={isCustomColor ? "check" : "palette"}
               size={14}
               className={
-                isCustomColor
+                isCustomColor && selectedColor
                   ? isLightHex(selectedColor)
                     ? "text-onicord-dark"
                     : "text-onicord-on-scrim"
