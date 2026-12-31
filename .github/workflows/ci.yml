@@ -26,6 +26,12 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: npm ci
 
+      - name: Check Electron API DTS Sync
+        run: npm run ts:electron-dts -- --check
+
+      - name: Run TypeScript Check
+        run: npm run typecheck
+
       - name: Run ESLint (Errors)
         run: npm run lint:errors
 
