@@ -91,15 +91,15 @@ const ForumPostCard = memo(
     if (!msg) return null;
 
     const peersLookup = useMemo(
-      () => passedPeersLookup || buildPeerLookup(peers as never[]),
+      () => passedPeersLookup || buildPeerLookup(peers),
       [passedPeersLookup, peers]
     );
     const { nickname, avatar } = resolveAuthorDisplay(
       msg.authorId,
-      profile as never,
-      peersLookup as never,
-      msg as never,
-      server as never,
+      profile,
+      peersLookup,
+      msg,
+      server,
     );
 
     // Calculate thread replies count (fast lookup if precomputed)
@@ -309,9 +309,9 @@ const ForumPostCard = memo(
               textContent={bodySnippet}
               text={bodySnippet}
               profile={profile}
-              peers={peers as never}
+              peers={peers}
               searchQuery={searchQuery}
-              roles={server?.roles as never}
+              roles={server?.roles}
             />
           </div>
         )}
@@ -320,11 +320,11 @@ const ForumPostCard = memo(
         {imageAttachments.length > 0 && (
           <div className="mb-3 max-w-2xl">
             <MessageMediaGallery
-              images={imageAttachments as never}
-              msg={msg as never}
+              images={imageAttachments}
+              msg={msg}
               isMyMessage={isMyMessage}
-              profile={profile as never}
-              fileProgress={fileProgress as never}
+              profile={profile}
+              fileProgress={fileProgress}
               onDownloadFile={onDownloadFile}
               onOpenPreview={onOpenPreview}
             />
@@ -337,12 +337,12 @@ const ForumPostCard = memo(
             {otherAttachments.map((att, idx) => (
               <MessageMediaAttachment
                 key={att.id || idx}
-                fileData={att as never}
+                fileData={att}
                 msg={msg}
                 isMyMessage={isMyMessage}
                 profile={profile}
                 server={server}
-                fileProgress={fileProgress as never}
+                fileProgress={fileProgress}
                 onDownloadFile={onDownloadFile}
                 onCancelDownload={onCancelDownload}
                 onOpenPreview={onOpenPreview}
@@ -394,7 +394,7 @@ const ForumPostCard = memo(
               const userNames = users.map((uid) => {
                 if (uid === myId || uid === "self" || uid === profile?.id)
                   return t("common.you");
-                const display = resolveAuthorDisplay(uid, profile as never, peers as never, {} as never, server as never);
+                const display = resolveAuthorDisplay(uid, profile, peers, {}, server);
                 return display.nickname || t("common.user");
               });
               return (

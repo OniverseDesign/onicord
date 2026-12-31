@@ -69,9 +69,9 @@ export default function AddonStageHost({
         onClose={handleClose}
         isMini={isMini}
         isFullscreen={isFullscreen}
-        onToggleFullscreen={handleToggleFullscreen as never}
-        onToggleSize={handleToggleSize as never}
-        onShareToChat={onShareToChat as never}
+        onToggleFullscreen={handleToggleFullscreen}
+        onToggleSize={handleToggleSize}
+        onShareToChat={onShareToChat}
       />
     </Suspense>
   );

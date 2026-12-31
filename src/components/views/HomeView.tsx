@@ -1034,7 +1034,7 @@ export default function HomeView({
             activeServerId={activeServer?.id || null}
             activeServer={activeServer}
             isInRoom={activeView === "server" && Boolean(activeServer)}
-            peers={onlinePeers as never}
+            peers={onlinePeers}
             profile={profile}
             onSelectServer={(serverId) => handleSelectServer(serverId)}
             onGoHome={() => setActiveView("home")}

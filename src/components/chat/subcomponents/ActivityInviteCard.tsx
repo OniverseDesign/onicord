@@ -94,7 +94,7 @@ export default function ActivityInviteCard({
     // 1. Verificación y conexión obligatoria al canal de voz
     if (voiceChannelId) {
       if (!isInTargetVoice) {
-        if (server && profile?.id && !checkPermission(server as never, profile.id, "connect_voice")) {
+        if (server && profile?.id && !checkPermission(server, profile.id, "connect_voice")) {
           notificationManager.showToast(
             t("activityInvite.accessDenied", "Acceso denegado"),
             t("activityInvite.noVoicePermission", "No tienes permisos para unirte al canal de voz requerido por esta actividad."),

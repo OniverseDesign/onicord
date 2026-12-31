@@ -8,7 +8,7 @@ import { useAnimatedMount } from "../../../hooks/useAnimatedMount";
 import ChatInputArea from "./ChatInputArea";
 import ContextMenu, { type ContextMenuEntry } from "../../ui/ContextMenu";
 const DeleteMessageModal = lazy(() => import("../../modals/DeleteMessageModal"));
-const ForwardMessageModal = lazy(() => import("../../modals/ForwardMessageModal"));
+import ForwardMessageModal, { type ForwardableMessage } from "../../modals/ForwardMessageModal";
 import ConfirmDialogModal from "../../modals/ConfirmDialogModal";
 import { formatBytes } from "./MessageMediaAttachment";
 
@@ -35,7 +35,7 @@ import { useChatComposer } from "../composer/useChatComposer";
 import { useQuickSuggestions } from "../composer/useQuickSuggestions";
 import { buildInputContextMenuItems } from "../../../lib/inputContextMenu";
 import { replaceShortcodesInText } from "../../../lib/emojiData";
-import type { AppMember, AppProfile, AppServer, ChatReplyRef } from "../../../types/domain";
+import type { AppChatMessage, AppMember, AppProfile, AppServer, ChatReplyRef } from "../../../types/domain";
 
 export interface ThreadMessageLike {
   id: string;
@@ -148,7 +148,7 @@ export default function ThreadSidePanel({
     processComposerInput,
     handleSelectEmoji,
     applyFormatting,
-  } = useChatComposer({ profile: profile as never, peers: peers as never });
+  } = useChatComposer({ profile: profile, peers: peers });
 
   const [replyTarget, setReplyTarget] = useState<ThreadMessageLike | null>(null);
   const [isDragging, setIsDragging] = useState<boolean>(false);
@@ -299,7 +299,7 @@ export default function ThreadSidePanel({
               }
             },
             fullInput: text,
-          } as never);
+          });
         } catch (err) {
           console.error("Error al ejecutar comando interno en hilo:", err);
         } finally {
@@ -558,7 +558,7 @@ export default function ThreadSidePanel({
   };
 
   const handleMessageContextMenu = useCallback(
-    (e: ReactMouseEvent<HTMLElement>, msg: ThreadMessageLike, nickname: string, avatar: string | null | undefined, isMyMessage: boolean) => {
+    (e: ReactMouseEvent<HTMLElement>, msg: AppChatMessage, nickname: string, avatar: string | null | undefined, isMyMessage: boolean) => {
       let esUnSticker = msg.text?.startsWith('{"type":"sticker"');
       if (msg.text?.startsWith('{') && msg.text?.includes('"threadParentId"')) {
         try {
@@ -652,7 +652,7 @@ export default function ThreadSidePanel({
   }, [messageToDelete, server?.roomCode, parentMessage]);
 
   const handleForwardMessageConfirm = useCallback(
-    async (originalMsg: ThreadMessageLike, targetChannelId: string) => {
+    async (originalMsg: ForwardableMessage, targetChannelId: string) => {
       if (!originalMsg || !targetChannelId || !window.electronAPI?.sendChatMessage || !server?.roomCode) return;
       try {
         let cleanText = originalMsg.text || "";
@@ -740,7 +740,7 @@ export default function ThreadSidePanel({
     channelId: parentMessage?.channelId || "general",
     messages,
     profile,
-    peers: peers as never,
+    peers: peers,
     isInputFocused,
     input,
   });
@@ -872,10 +872,10 @@ export default function ThreadSidePanel({
                       onOpenDeleteModal={(_e, m, nick, av) => {
                         setMessageToDelete({ msg: m as ThreadMessageLike, nickname: nick, avatar: av });
                       }}
-                      onContextMenu={handleMessageContextMenu as never}
+                      onContextMenu={handleMessageContextMenu}
                       onToggleReaction={handleToggleReaction}
                       onForwardClick={(m) => setForwardModalMsg(m as ThreadMessageLike)}
-                      onOpenPreview={handleOpenPreview as never}
+                      onOpenPreview={handleOpenPreview}
                       onOpenThread={() => {
                         tyrannyInputRef.current?.focus();
                       }}
@@ -1031,7 +1031,7 @@ export default function ThreadSidePanel({
                 try {
                   const diskPath = await resolveMessageImageLocalPath({
                     imageAtt: targetImage,
-                    msg: msg as never,
+                    msg: msg,
                     isMyMessage,
                   });
                   if (!diskPath) {
@@ -1048,7 +1048,7 @@ export default function ThreadSidePanel({
                     server,
                     roomCode: server?.roomCode,
                     field,
-                    currentProfile: profile as never,
+                    currentProfile: profile,
                   });
                   soundEngine.playCue("success");
                   notificationManager.showToast(
@@ -1252,7 +1252,7 @@ export default function ThreadSidePanel({
           }
 
           if (contextMenu.type === "quick-suggestion" && contextMenu.data) {
-            const item = contextMenu.data as { kind?: string; isPinned?: boolean; normKey?: string };
+            const item = contextMenu.data as unknown as Parameters<typeof pinSuggestion>[0] & { kind?: string; isPinned?: boolean; normKey?: string };
             if (item.kind === "phrase") {
               menuItems.push({
                 label: item.isPinned
@@ -1266,7 +1266,7 @@ export default function ThreadSidePanel({
                 ),
                 onClick: () => {
                   if (item.isPinned) unpinSuggestion(item.normKey);
-                  else pinSuggestion(item as never);
+                  else pinSuggestion(item);
                 },
               });
             }
@@ -1313,7 +1313,7 @@ export default function ThreadSidePanel({
             message={forwardModalMsg}
             server={server}
             currentChannelId={parentMessage.channelId || "general"}
-            onForward={handleForwardMessageConfirm as never}
+            onForward={handleForwardMessageConfirm}
             onClose={() => setForwardModalMsg(null)}
           />
         </Suspense>

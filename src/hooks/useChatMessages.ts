@@ -64,6 +64,7 @@ interface FileProgressState {
 interface TypingUserEntry {
   nickname: string;
   timeoutId: ReturnType<typeof setTimeout>;
+  [key: string]: unknown;
 }
 
 interface ChatServerLike {

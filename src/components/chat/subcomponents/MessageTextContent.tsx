@@ -177,7 +177,7 @@ export function parseBlocks(
 
 export function parseMessageText(
   text: string | null | undefined,
-  peers: Record<string, ParserUserEntry> | null | undefined,
+  peers: Record<string, ParserUserEntry> | ParserUserEntry[] | null | undefined,
   profile: ParserUserEntry | null | undefined,
   searchQuery = "",
   isReplyPreview = false,

@@ -151,7 +151,7 @@ export default function ChatMessageList({
     return colorMap;
   }, [server?.roles, server?.userRoles]);
 
-  const peersLookup = useMemo(() => buildPeerLookup(peers as never), [peers]);
+  const peersLookup = useMemo(() => buildPeerLookup(peers), [peers]);
 
   // Precompute thread replies count map and participants map in a single pass O(M) across messages
   // to avoid O(N * M) JSON parse loops inside each card
@@ -192,7 +192,7 @@ export default function ChatMessageList({
         if (!userMap.has(authorKey)) {
           userMap.set(
             authorKey,
-            resolveAuthorDisplay(m.authorId, profile as never, peersLookup as never, m as never, server as never)
+            resolveAuthorDisplay(m.authorId, profile, peersLookup, m, server)
           );
         }
       }
@@ -430,7 +430,7 @@ export default function ChatMessageList({
                             msg={msg}
                             allMessages={messages}
                             threadRepliesCount={msg.id ? (threadRepliesCountMap.get(msg.id) || 0) : 0}
-                            peersLookup={peersLookup as never}
+                            peersLookup={peersLookup}
                             profile={profile}
                             peers={peers}
                             server={server}
@@ -455,7 +455,7 @@ export default function ChatMessageList({
                             allMessages={messages}
                             threadRepliesCount={msg.id ? (threadRepliesCountMap.get(msg.id) || 0) : 0}
                             precomputedThreadParticipants={(msg.id ? threadParticipantsMap.get(msg.id) : undefined) || EMPTY_PARTICIPANTS}
-                            peersLookup={peersLookup as never}
+                            peersLookup={peersLookup}
                             showDivider={showDivider}
                             profile={profile}
                             peers={peers}
@@ -471,7 +471,7 @@ export default function ChatMessageList({
                             onToggleReaction={onToggleReaction}
                             onForwardClick={onForwardClick}
                             onOpenThread={onOpenThread}
-                            onJumpToMessage={handleJumpToMessageLocal as never}
+                            onJumpToMessage={handleJumpToMessageLocal}
                             onPluginAction={onPluginAction}
                             onReplyClick={onReplyClick}
                             searchQuery={searchQuery}

@@ -2,6 +2,7 @@ import React, { useMemo } from "react";
 import { resolveAuthorDisplay } from "../../../lib/profileUtils";
 import ActivityInviteCard, { type ActivityInviteData } from "./ActivityInviteCard";
 import type { AppProfile, AppServer } from "../../../types/domain";
+import type { PeerLike } from "../../../lib/profileUtils";
 
 interface PollVoter {
   id?: string;
@@ -31,7 +32,7 @@ export interface MessagePluginEmbedProps {
   rawText?: string | null;
   msgId?: string;
   profile?: AppProfile | null;
-  peers?: unknown;
+  peers?: Map<string, PeerLike> | PeerLike[] | Record<string, PeerLike | undefined> | null;
   server?: AppServer | null;
   onPluginAction?: (
     msgId: string | undefined,
@@ -175,10 +176,10 @@ export default function MessagePluginEmbed({
                     {voters.length > 0 && (
                       <div className="flex items-center -space-x-1.5 overflow-hidden py-0.5">
                         {voters.slice(0, 3).map((v, i) => {
-                          const display = resolveAuthorDisplay(v.id, profile as never, peers as never, {
+                          const display = resolveAuthorDisplay(v.id, profile, peers, {
                             authorNickname: v.name,
                             authorAvatar: v.avatar,
-                          } as never);
+                          });
                           return (
                             <div
                               key={v.id || i}

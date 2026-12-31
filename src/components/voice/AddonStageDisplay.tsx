@@ -11,6 +11,7 @@ import {
   buildDirectMediaGame,
   extractTrackersFromUrlOrList,
   organizeSubtitlesList,
+  type SubtitleItem,
 } from "./addonStageHelpers";
 
 interface StageActionItem {
@@ -69,7 +70,7 @@ interface StageDataLike {
   fileIdx?: number;
   trackers?: unknown[];
   sources?: unknown[];
-  subtitles?: StageSubtitleItem[];
+  subtitles?: SubtitleItem[];
   actions?: StageActionItem[];
   controls?: StageControlItem[];
   duration?: number;
@@ -179,7 +180,7 @@ export default function AddonStageDisplay({
   }, []);
 
   // Dynamic states enabling smooth transitions between Launcher and the selected game
-  const initialDirectMedia = isDirectMediaPayload(stageData as never);
+  const initialDirectMedia = isDirectMediaPayload(stageData);
   const returnedFromDirectStageRef = useRef(false);
   const [activeUrl, setActiveUrl] = useState<string | null>(() =>
     initialDirectMedia ? (stageData?.streamUrl || stageData?.url || null) : (stageData?.url || null)
@@ -190,7 +191,7 @@ export default function AddonStageDisplay({
   const [activeTitle, setActiveTitle] = useState<string>(
     () => stageData?.title || "Escenario de Complemento"
   );
-  const [activeGame, setActiveGame] = useState<StageDataLike | null>(() => buildDirectMediaGame(stageData as never) as StageDataLike | null);
+  const [activeGame, setActiveGame] = useState<StageDataLike | null>(() => buildDirectMediaGame(stageData) as StageDataLike | null);
 
   const activeGameRef = useRef<StageDataLike | null>(activeGame);
   activeGameRef.current = activeGame;
@@ -216,7 +217,7 @@ export default function AddonStageDisplay({
           (activeGame.mediaType === "video" ||
             activeGame.type === "movie" ||
             Boolean(activeGame.streamUrl))
-      : isDirectMediaPayload(stageData as never) && !returnedFromDirectStageRef.current
+      : isDirectMediaPayload(stageData) && !returnedFromDirectStageRef.current
   );
 
   useEffect(() => {
@@ -617,7 +618,7 @@ export default function AddonStageDisplay({
     return code.length <= 4 ? code.toUpperCase() : code;
   };
 
-  const resolveSubtitlesList = useCallback(async (rawSubs: StageSubtitleItem[]) => {
+  const resolveSubtitlesList = useCallback(async (rawSubs: SubtitleItem[]) => {
     subtitleBlobsRef.current.forEach((u) => {
       try { URL.revokeObjectURL(u); } catch (_) {}
     });
@@ -820,9 +821,9 @@ export default function AddonStageDisplay({
       (async () => {
         let targetUrl = activeGame.streamUrl || activeUrl;
         const combinedTrackers = extractTrackersFromUrlOrList(
-          activeGame.trackers as never,
-          activeGame.sources as never,
-          stageData?.trackers as never,
+          activeGame.trackers,
+          activeGame.sources,
+          stageData?.trackers,
           watchPartySessionRef.current?.trackers,
           activeGame.streamUrl,
           stageData?.streamUrl,
@@ -1138,9 +1139,9 @@ export default function AddonStageDisplay({
 
     const combinedTrackers = extractTrackersFromUrlOrList(
       candidateUrl,
-      activeGame?.trackers as never,
-      activeGame?.sources as never,
-      stageData?.trackers as never,
+      activeGame?.trackers,
+      activeGame?.sources,
+      stageData?.trackers,
       watchPartySession?.trackers,
       activeGame?.streamUrl,
       stageData?.streamUrl,
@@ -2749,7 +2750,7 @@ export default function AddonStageDisplay({
                           disabled: true,
                           isSelected: false,
                           onClick: () => setShowSubtitlesMenu(false),
-                        } as never,
+                        },
                       ]),
                 ]}
               />

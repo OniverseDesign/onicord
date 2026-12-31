@@ -21,11 +21,14 @@ import {
   renderHTMLForInput,
 } from "../../lib/inputFormatter";
 
-interface ServerPluginEntry {
-  id?: string;
-  name?: string;
-  enabled?: boolean;
-}
+type ServerPluginEntry =
+  | string
+  | {
+      id?: string;
+      name?: string;
+      enabled?: boolean;
+      [key: string]: unknown;
+    };
 
 interface PluginCommandEntry {
   id?: string;
@@ -39,7 +42,7 @@ interface PluginCommandEntry {
 
 interface PeerEntry {
   id?: string;
-  nickname?: string;
+  nickname?: string | null;
 }
 
 interface ProfileEntry {
@@ -67,7 +70,7 @@ export interface CommandsPopoverProps {
   tyrannyInputRef?: RefObject<HTMLDivElement | null>;
   serverPlugins?: ServerPluginEntry[];
   profile?: ProfileEntry | null;
-  peers?: Record<string, PeerEntry> | null;
+  peers?: Record<string, PeerEntry> | PeerEntry[] | null;
 }
 
 const CommandsPopover = memo(
@@ -115,13 +118,17 @@ const CommandsPopover = memo(
         if (!Array.isArray(serverPlugins) || serverPlugins.length === 0) return false;
         const pid = pc.pluginId || pc.id;
         if (!pid) return false;
-        return serverPlugins.some(
-          (sp) =>
+        return serverPlugins.some((sp) => {
+          if (typeof sp === "string") {
+            return sp === pid || sp.includes(pid) || pid.includes(sp);
+          }
+          return (
             (sp.id === pid ||
               (sp.id && (sp.id.includes(pid) || pid.includes(sp.id))) ||
               (sp.name && pc.pluginName && sp.name.toLowerCase() === pc.pluginName.toLowerCase())) &&
             sp.enabled !== false
-        );
+          );
+        });
       },
       [serverPlugins]
     );

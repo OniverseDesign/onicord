@@ -138,7 +138,7 @@ export function getEffectiveProfile<T extends ProfileLike>(
 export function resolveAuthorDisplay(
   authorId: string | null | undefined,
   profile: ProfileLike | null | undefined,
-  peers: Map<string, PeerLike> | PeerLike[] | null | undefined,
+  peers: Map<string, PeerLike> | PeerLike[] | Record<string, PeerLike | undefined> | null | undefined,
   messageFallback: AuthorFallbackLike = {},
   serverContext: ServerRefLike | string | null = null,
 ): AuthorDisplay {
@@ -221,6 +221,9 @@ export function resolveAuthorDisplay(
     peer = peers.get(authorId);
   } else if (Array.isArray(peers)) {
     peer = peers.find((p) => p && (p.id === authorId || p.userId === authorId || p.peerId === authorId));
+  } else if (peers && typeof peers === "object") {
+    const record = peers as Record<string, PeerLike | undefined>;
+    peer = record[authorId] || Object.values(record).find((p) => p && (p.id === authorId || p.userId === authorId || p.peerId === authorId));
   }
 
   if (peer) {
@@ -382,7 +385,7 @@ export async function resolveMessageImageLocalPath({
   fileProgress = {},
 }: {
   imageAtt?: ImageAttachmentItem | null;
-  msg?: { roomCode?: string } | null;
+  msg?: { roomCode?: string; [key: string]: unknown } | null;
   isMyMessage?: boolean;
   fileProgress?: Record<string, { localPath?: string | null } | undefined>;
 }): Promise<string | null> {

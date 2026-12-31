@@ -33,6 +33,7 @@ interface RemoteEditingEntry {
   userId: string;
   nickname: string;
   time: number;
+  [key: string]: unknown;
 }
 
 interface WbIncomingEvent {

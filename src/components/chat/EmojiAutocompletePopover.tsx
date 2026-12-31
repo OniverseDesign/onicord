@@ -34,7 +34,7 @@ export interface EmojiAutocompleteHandle {
 
 interface EmojiPeerLike {
   id?: string;
-  nickname?: string;
+  nickname?: string | null;
 }
 
 interface EmojiSuggestionItem {

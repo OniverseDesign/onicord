@@ -62,7 +62,7 @@ export interface MentionsPopoverProps {
   server?: {
     id?: string;
     roomCode?: string;
-    savedMembers?: Record<string, MentionPeerLike> | MentionPeerLike[];
+    savedMembers?: Record<string, MentionPeerLike | undefined> | MentionPeerLike[];
   } | null;
   roles?: MentionRoleLike[];
   setShowMentionsPopup: (show: boolean) => void;

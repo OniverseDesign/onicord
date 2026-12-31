@@ -221,7 +221,7 @@ export function MusicProvider({ profile, activeServer, children }: MusicProvider
 
   const canManageMusic = Boolean(
     isDJ ||
-    checkPermission((currentVoiceServer || activeServer) as never, profile?.id ?? "", "manage_music")
+    checkPermission(currentVoiceServer || activeServer, profile?.id ?? "", "manage_music")
   );
 
   const showMusicErrorToast = useCallback((res: MusicErrorPayload | null | undefined) => {

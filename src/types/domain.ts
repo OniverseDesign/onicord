@@ -121,7 +121,7 @@ export interface AppServer {
   roles?: AppRole[];
   userRoles?: Record<string, string | string[]>;
   savedMembers?: Record<string, { nickname?: string | null; avatar?: string | null; [key: string]: unknown } | undefined>;
-  plugins?: unknown[];
+  plugins?: Array<string | { id?: string; name?: string; enabled?: boolean; [key: string]: unknown }>;
   bannedUsers?: string[];
   kickedUsers?: Record<string, number>;
   automodSettings?: { enabled?: boolean; [key: string]: unknown } | null;

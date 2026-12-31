@@ -4,8 +4,10 @@ import ModalShell from "../ui/ModalShell";
 import MaterialIcon from "../icons/MaterialIcon";
 import { cn } from "../../lib/cn";
 
-interface ForwardableMessage {
+export interface ForwardableMessage {
+  id?: string;
   authorNickname?: string;
+  user?: { nickname?: string };
   text?: string;
   [key: string]: unknown;
 }
