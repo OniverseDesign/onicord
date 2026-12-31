@@ -11,18 +11,48 @@ import {
 } from "../../lib/pluginUtils";
 import { notificationManager } from "../../lib/notificationManager";
 
-export default function PluginsTab({ profile, onSaved }) {
-  const { t, i18n } = useTranslation();
-  const [plugins, setPlugins] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [expandedPluginId, setExpandedPluginId] = useState(null);
-  const [pluginToDelete, setPluginToDelete] = useState(null);
+interface PluginItem {
+  id: string;
+  dirName?: string;
+  name?: string;
+  description?: string;
+  version?: string;
+  author?: string;
+  icon?: string | null;
+  enabled?: boolean;
+  permissions?: string[];
+  hash?: string;
+  isInstalled?: boolean;
+  catalogEntry?: PluginItem;
+  [key: string]: unknown;
+}
 
-  const [catalogPlugins, setCatalogPlugins] = useState([]);
+interface PluginsTabProfile {
+  general?: { autoUpdatePlugins?: boolean; [key: string]: unknown };
+  [key: string]: unknown;
+}
+
+export interface PluginsTabProps {
+  profile?: PluginsTabProfile | null;
+  onSaved?: (profile: PluginsTabProfile) => void;
+}
+
+export default function PluginsTab({ profile, onSaved }: PluginsTabProps) {
+  const { t, i18n } = useTranslation();
+  const [plugins, setPlugins] = useState<PluginItem[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [expandedPluginId, setExpandedPluginId] = useState<string | null>(null);
+  const [pluginToDelete, setPluginToDelete] = useState<{
+    id: string;
+    dirName?: string;
+    name?: string;
+  } | null>(null);
+
+  const [catalogPlugins, setCatalogPlugins] = useState<PluginItem[]>([]);
   const [loadingCatalog, setLoadingCatalog] = useState(false);
-  const [downloadingId, setDownloadingId] = useState(null);
+  const [downloadingId, setDownloadingId] = useState<string | null>(null);
   const [updatingAll, setUpdatingAll] = useState(false);
-  const [failedIcons, setFailedIcons] = useState({});
+  const [failedIcons, setFailedIcons] = useState<Record<string, boolean>>({});
 
   const [scopeFilter, setScopeFilter] = useState("all");
   const [searchQuery, setSearchQuery] = useState("");
@@ -32,7 +62,7 @@ export default function PluginsTab({ profile, onSaved }) {
     setLoading(true);
     try {
       if (window.electronAPI?.listPlugins) {
-        const list = await window.electronAPI.listPlugins();
+        const list = (await window.electronAPI.listPlugins()) as PluginItem[] | null;
         setPlugins(list || []);
       }
     } catch (err) {
@@ -61,7 +91,7 @@ export default function PluginsTab({ profile, onSaved }) {
       });
   }, []);
 
-  const handleInstallFromCatalog = async (plugin) => {
+  const handleInstallFromCatalog = async (plugin: PluginItem) => {
     const pluginId = plugin.id;
     setDownloadingId(pluginId);
 
@@ -69,7 +99,10 @@ export default function PluginsTab({ profile, onSaved }) {
       if (!window.electronAPI?.downloadAndInstallPlugin) {
         throw new Error(t("settings.plugins.installApiUnavailable", "API de instalación no disponible"));
       }
-      const res = await window.electronAPI.downloadAndInstallPlugin(pluginId);
+      const res = (await window.electronAPI.downloadAndInstallPlugin(pluginId)) as {
+        error?: string;
+        success?: boolean;
+      } | null;
       if (res && res.error) {
         throw new Error(res.error);
       }
@@ -83,11 +116,12 @@ export default function PluginsTab({ profile, onSaved }) {
         t("settings.plugins.installSuccess", "Complemento instalado correctamente."),
         "success"
       );
-    } catch (err) {
+    } catch (err: unknown) {
       console.error("Error al instalar complemento:", err);
       notificationManager.showToast(
         t("common.error", "Error"),
-        err.message || t("settings.plugins.installError", "Error al instalar complemento."),
+        (err instanceof Error ? err.message : "") ||
+          t("settings.plugins.installError", "Error al instalar complemento."),
         "danger"
       );
     } finally {
@@ -118,7 +152,9 @@ export default function PluginsTab({ profile, onSaved }) {
       onSaved(updated);
     }
     if (window.electronAPI?.saveProfile) {
-      await window.electronAPI.saveProfile(updated);
+      await window.electronAPI.saveProfile(
+        updated as unknown as Parameters<typeof window.electronAPI.saveProfile>[0]
+      );
     }
   };
 
@@ -126,7 +162,10 @@ export default function PluginsTab({ profile, onSaved }) {
     setUpdatingAll(true);
     try {
       if (window.electronAPI?.updateAllPlugins) {
-        const res = await window.electronAPI.updateAllPlugins();
+        const res = (await window.electronAPI.updateAllPlugins()) as {
+          success?: boolean;
+          updatedCount?: number;
+        } | null;
         if (res?.success) {
           await loadPlugins();
           notificationManager.showToast(
@@ -144,11 +183,11 @@ export default function PluginsTab({ profile, onSaved }) {
           if (entry) await handleInstallFromCatalog(entry);
         }
       }
-    } catch (err) {
+    } catch (err: unknown) {
       console.error("Error al actualizar complementos:", err);
       notificationManager.showToast(
         t("common.error", "Error"),
-        err.message || "Error al actualizar complementos.",
+        (err instanceof Error ? err.message : "") || "Error al actualizar complementos.",
         "danger"
       );
     } finally {
@@ -160,7 +199,10 @@ export default function PluginsTab({ profile, onSaved }) {
     setIsImporting(true);
     try {
       if (window.electronAPI?.installPluginDialog) {
-        const res = await window.electronAPI.installPluginDialog();
+        const res = (await window.electronAPI.installPluginDialog()) as {
+          success?: boolean;
+          manifest?: { name?: string };
+        } | null;
         if (res?.success && res.manifest) {
           await loadPlugins();
           notificationManager.showToast(
@@ -172,11 +214,12 @@ export default function PluginsTab({ profile, onSaved }) {
           );
         }
       }
-    } catch (err) {
+    } catch (err: unknown) {
       console.error("Error importando paquete:", err);
       notificationManager.showToast(
         t("common.error", "Error"),
-        err.message || t("settings.plugins.importError", "Error al importar el paquete."),
+        (err instanceof Error ? err.message : "") ||
+          t("settings.plugins.importError", "Error al importar el paquete."),
         "danger"
       );
     } finally {
@@ -187,7 +230,10 @@ export default function PluginsTab({ profile, onSaved }) {
   const handlePackFolder = async () => {
     try {
       if (window.electronAPI?.packPluginDialog) {
-        const res = await window.electronAPI.packPluginDialog();
+        const res = (await window.electronAPI.packPluginDialog()) as {
+          success?: boolean;
+          error?: string;
+        } | null;
         if (res?.success) {
           notificationManager.showToast(
             t("common.success", "Éxito"),
@@ -198,12 +244,16 @@ export default function PluginsTab({ profile, onSaved }) {
           notificationManager.showToast(t("common.error", "Error"), res.error, "danger");
         }
       }
-    } catch (err) {
-      notificationManager.showToast(t("common.error", "Error"), err.message, "danger");
+    } catch (err: unknown) {
+      notificationManager.showToast(
+        t("common.error", "Error"),
+        err instanceof Error ? err.message : String(err),
+        "danger"
+      );
     }
   };
 
-  const handleToggle = async (pluginId, currentEnabled) => {
+  const handleToggle = async (pluginId: string, currentEnabled: boolean) => {
     try {
       if (window.electronAPI?.togglePlugin) {
         await window.electronAPI.togglePlugin(pluginId, !currentEnabled);
@@ -214,7 +264,10 @@ export default function PluginsTab({ profile, onSaved }) {
     }
   };
 
-  const handleUninstall = async (pluginTarget, pluginName) => {
+  const handleUninstall = async (
+    pluginTarget: string | { id: string; dirName?: string | null },
+    pluginName?: string
+  ) => {
     try {
       if (window.electronAPI?.uninstallPlugin) {
         const idToUse = typeof pluginTarget === "object" ? pluginTarget.id : pluginTarget;
@@ -230,16 +283,20 @@ export default function PluginsTab({ profile, onSaved }) {
         );
         loadPlugins();
       }
-    } catch (err) {
+    } catch (err: unknown) {
       console.error("Error eliminando complemento:", err);
-      notificationManager.showToast(t("common.error", "Error"), err.message || "Error al desinstalar", "danger");
+      notificationManager.showToast(
+        t("common.error", "Error"),
+        (err instanceof Error ? err.message : "") || "Error al desinstalar",
+        "danger"
+      );
     }
   };
 
-  const allMergedPlugins = useMemo(() => {
-    const list = [];
-    const installedIds = new Set();
-    const installedDirs = new Set();
+  const allMergedPlugins = useMemo<PluginItem[]>(() => {
+    const list: PluginItem[] = [];
+    const installedIds = new Set<string>();
+    const installedDirs = new Set<string>();
 
     // 1. Locally installed plugins first
     for (const p of plugins) {
@@ -336,7 +393,7 @@ export default function PluginsTab({ profile, onSaved }) {
             size="sm"
             className="shrink-0 overflow-x-auto max-w-full"
             value={scopeFilter}
-            onChange={setScopeFilter}
+            onChange={(val) => setScopeFilter(val ?? "all")}
             options={[
               { value: "all", label: t("common.all", "Todos"), badge: allMergedPlugins.length },
               { value: "server", label: t("plugins.scope.server", "Servidor"), icon: "groups" },

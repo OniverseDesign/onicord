@@ -6,14 +6,55 @@ import { copyTextToClipboard } from "../../lib/clipboard";
 import { KOFI_URL, markSupportClicked } from "../../lib/supportPrompt";
 const ChangelogModal = lazy(() => import("../modals/ChangelogModal"));
 
+interface DiagInfo {
+  app?: string;
+  version?: string;
+  buildType?: string;
+  electron?: string;
+  chromium?: string;
+  node?: string;
+  v8?: string;
+  platform?: string;
+  arch?: string;
+  osName?: string;
+  cpuModel?: string;
+  cpuCores?: number;
+  processRamMB?: string;
+  totalRamGB?: string;
+  processCount?: number;
+  gpuPercent?: number;
+  hyperswarmVersion?: string;
+  [key: string]: unknown;
+}
+
+interface UpdateStateInfo {
+  status: string;
+  version: string | null;
+  percent: number;
+  bytesPerSecond: number;
+  error: string | null;
+  isPortable: boolean;
+  releaseNotes: string | null;
+  releaseDate: string | null;
+}
+
+interface ChangelogModalState {
+  isOpen: boolean;
+  version: string | null;
+  notes: string | null;
+  loading: boolean;
+  error: string | null;
+  isNewVersion: boolean;
+}
+
 export default function AboutTab() {
   const { t } = useTranslation();
   const [copiedDebug, setCopiedDebug] = useState(false);
   const [showThirdPartyLicenses, setShowThirdPartyLicenses] = useState(false);
-  const [diagInfo, setDiagInfo] = useState(null);
+  const [diagInfo, setDiagInfo] = useState<DiagInfo | null>(null);
 
   // Automatic update state
-  const [updateState, setUpdateState] = useState({
+  const [updateState, setUpdateState] = useState<UpdateStateInfo>({
     status: "idle",
     version: null,
     percent: 0,
@@ -25,7 +66,7 @@ export default function AboutTab() {
   });
 
   // Changelog modal state
-  const [changelogModal, setChangelogModal] = useState({
+  const [changelogModal, setChangelogModal] = useState<ChangelogModalState>({
     isOpen: false,
     version: null,
     notes: null,
@@ -187,7 +228,8 @@ export default function AboutTab() {
 
     // 1. Fetch current update state from background service immediately
     if (window.electronAPI?.getUpdateState) {
-      window.electronAPI.getUpdateState().then((state) => {
+      window.electronAPI.getUpdateState().then((rawState) => {
+        const state = rawState as Partial<UpdateStateInfo> | null;
         if (isMounted && state && state.status && state.status !== "idle") {
           setUpdateState((prev) => ({
             ...prev,
@@ -199,16 +241,16 @@ export default function AboutTab() {
 
     if (window.electronAPI?.isPortableBuild) {
       window.electronAPI.isPortableBuild().then((isPortable) => {
-        if (isMounted) setUpdateState((prev) => ({ ...prev, isPortable }));
+        if (isMounted) setUpdateState((prev) => ({ ...prev, isPortable: Boolean(isPortable) }));
       });
     }
 
     if (window.electronAPI?.onUpdateStatus) {
       const unsubscribe = window.electronAPI.onUpdateStatus((data) => {
-        if (isMounted) {
+        if (isMounted && data && typeof data === "object") {
           setUpdateState((prev) => ({
             ...prev,
-            ...data,
+            ...(data as Partial<UpdateStateInfo>),
           }));
         }
       });
@@ -219,7 +261,7 @@ export default function AboutTab() {
     };
   }, []);
 
-  const handleOpenChangelog = async (targetVersion, isNew = false) => {
+  const handleOpenChangelog = async (targetVersion: string | null, isNew = false) => {
     const cleanVer = String(targetVersion || APP_VERSION).replace(/^v/, "").trim();
 
     setChangelogModal({
@@ -233,19 +275,23 @@ export default function AboutTab() {
 
     if (window.electronAPI?.getReleaseNotes) {
       try {
-        const res = await window.electronAPI.getReleaseNotes(cleanVer);
+        const res = (await window.electronAPI.getReleaseNotes(cleanVer)) as {
+          releaseNotes?: string | null;
+        } | null;
         setChangelogModal((prev) => ({
           ...prev,
           notes: res?.releaseNotes || updateState.releaseNotes || "Sin notas de lanzamiento disponibles para esta versión.",
           loading: false,
           error: null,
         }));
-      } catch (err) {
+      } catch (err: unknown) {
         setChangelogModal((prev) => ({
           ...prev,
           notes: updateState.releaseNotes || null,
           loading: false,
-          error: updateState.releaseNotes ? null : (err.message || "No se pudieron obtener las notas de lanzamiento."),
+          error: updateState.releaseNotes
+            ? null
+            : ((err instanceof Error ? err.message : "") || "No se pudieron obtener las notas de lanzamiento."),
         }));
       }
     } else {
@@ -262,26 +308,36 @@ export default function AboutTab() {
     setUpdateState((prev) => ({ ...prev, status: "checking", error: null }));
     if (window.electronAPI?.checkForUpdates) {
       try {
-        const res = await window.electronAPI.checkForUpdates();
+        const res = (await window.electronAPI.checkForUpdates()) as {
+          status?: string;
+          message?: string;
+          version?: string | null;
+          error?: string;
+          updateInfo?: {
+            version: string;
+            releaseDate?: string | null;
+            releaseNotes?: string | null;
+          };
+        } | null;
         if (res?.status === "dev-mode") {
           setUpdateState((prev) => ({
             ...prev,
             status: "dev-mode",
-            error: res.message,
+            error: res.message ?? null,
           }));
         } else if (res?.status === "ok" && res?.updateInfo) {
           setUpdateState((prev) => ({
             ...prev,
             status: "available",
-            version: res.updateInfo.version,
-            releaseDate: res.updateInfo.releaseDate,
-            releaseNotes: res.updateInfo.releaseNotes,
+            version: res.updateInfo!.version,
+            releaseDate: res.updateInfo!.releaseDate ?? null,
+            releaseNotes: res.updateInfo!.releaseNotes ?? null,
           }));
         } else if (res?.status === "not-available") {
           setUpdateState((prev) => ({
             ...prev,
             status: "not-available",
-            version: res.version,
+            version: res.version ?? null,
           }));
         } else if (res?.status === "error") {
           setUpdateState((prev) => ({
@@ -290,11 +346,11 @@ export default function AboutTab() {
             error: res.error || "Error al comprobar actualizaciones",
           }));
         }
-      } catch (err) {
+      } catch (err: unknown) {
         setUpdateState((prev) => ({
           ...prev,
           status: "error",
-          error: err.message || "Error al comprobar actualizaciones",
+          error: (err instanceof Error ? err.message : "") || "Error al comprobar actualizaciones",
         }));
       }
     } else {
@@ -318,7 +374,7 @@ export default function AboutTab() {
     }
   };
 
-  const formatSpeed = (bytesPerSec) => {
+  const formatSpeed = (bytesPerSec: number) => {
     if (!bytesPerSec) return "0 KB/s";
     const mb = bytesPerSec / (1024 * 1024);
     if (mb >= 1) return `${mb.toFixed(2)} MB/s`;
@@ -328,10 +384,10 @@ export default function AboutTab() {
   useEffect(() => {
     let isMounted = true;
     const loadDiagnostics = async () => {
-      let data = null;
+      let data: DiagInfo | null = null;
       if (window.electronAPI?.getDiagnostics) {
         try {
-          data = await window.electronAPI.getDiagnostics();
+          data = (await window.electronAPI.getDiagnostics()) as DiagInfo | null;
         } catch (err) {
           console.error("Failed to load real system diagnostics via IPC:", err);
         }
@@ -367,7 +423,7 @@ export default function AboutTab() {
     };
   }, []);
 
-  const handleOpenLink = (url) => {
+  const handleOpenLink = (url: string) => {
     if (window.electronAPI?.openExternalLink) {
       window.electronAPI.openExternalLink(url);
     } else {
@@ -489,7 +545,7 @@ export default function AboutTab() {
                 <button
                   type="button"
                   onClick={handleCheckUpdates}
-                  disabled={updateState.status === "checking"}
+                  disabled={(updateState.status as string) === "checking"}
                   className="h-9 px-4 rounded-onicord-button bg-onicord-accent/20 hover:bg-onicord-accent/30 border border-onicord-accent/40 text-onicord-accent text-xs font-bold transition active:scale-95 cursor-pointer disabled:opacity-50 flex items-center gap-1.5"
                 >
                   <MaterialIcon name="refresh" size={16} />
@@ -811,10 +867,10 @@ export default function AboutTab() {
           <ChangelogModal
             isOpen={changelogModal.isOpen}
             onClose={() => setChangelogModal((prev) => ({ ...prev, isOpen: false }))}
-            version={changelogModal.version}
-            notes={changelogModal.notes}
+            version={changelogModal.version ?? undefined}
+            notes={changelogModal.notes ?? undefined}
             loading={changelogModal.loading}
-            error={changelogModal.error}
+            error={changelogModal.error ?? undefined}
             isNewVersion={changelogModal.isNewVersion}
           />
         </Suspense>

@@ -4,8 +4,39 @@ import MaterialIcon from "../icons/MaterialIcon";
 import { notificationManager } from "../../lib/notificationManager";
 import { soundEngine } from "../../lib/soundEngine";
 
-function formatNodeError(err, t, fallbackKey, fallbackText) {
-  const raw = String(err?.message || err || "");
+interface NodeServerItem {
+  id: string;
+  roomCode: string;
+  roomSecret?: string | null;
+  name?: string;
+  [key: string]: unknown;
+}
+
+interface NodeStatusInfo {
+  version?: string;
+  roomCount?: number;
+  totalPeers?: number;
+  memoryMB?: number;
+  [key: string]: unknown;
+}
+
+interface NodeRoomInfo {
+  roomCode: string;
+  name?: string;
+  [key: string]: unknown;
+}
+
+export interface NodeManagerTabProps {
+  servers?: NodeServerItem[];
+}
+
+function formatNodeError(
+  err: unknown,
+  t: (key: string, defaultValue: string) => string,
+  fallbackKey: string,
+  fallbackText: string
+) {
+  const raw = String(err instanceof Error ? err.message : err || "");
   if (/fetch failed|ECONNREFUSED|ENOTFOUND|ETIMEDOUT|network/i.test(raw)) {
     return t(
       "settings.node.offlineError",
@@ -21,20 +52,23 @@ function formatNodeError(err, t, fallbackKey, fallbackText) {
   return t(fallbackKey, fallbackText);
 }
 
-export default function NodeManagerTab({ servers = [] }) {
+export default function NodeManagerTab({ servers = [] }: NodeManagerTabProps) {
   const { t } = useTranslation();
   const [url, setUrl] = useState("http://127.0.0.1:47820");
   const [token, setToken] = useState("");
   const [hasSavedToken, setHasSavedToken] = useState(false);
   const [loading, setLoading] = useState(false);
-  const [nodeStatus, setNodeStatus] = useState(null);
-  const [nodeRooms, setNodeRooms] = useState([]);
+  const [nodeStatus, setNodeStatus] = useState<NodeStatusInfo | null>(null);
+  const [nodeRooms, setNodeRooms] = useState<NodeRoomInfo[]>([]);
   const [errorMsg, setErrorMsg] = useState("");
 
   const loadConfig = useCallback(async () => {
     if (!window.electronAPI?.nodeAdminGetConfig) return;
     try {
-      const cfg = await window.electronAPI.nodeAdminGetConfig();
+      const cfg = (await window.electronAPI.nodeAdminGetConfig()) as {
+        url?: string;
+        hasToken?: boolean;
+      } | null;
       if (cfg?.url) setUrl(cfg.url);
       setHasSavedToken(Boolean(cfg?.hasToken));
     } catch {}
@@ -45,14 +79,17 @@ export default function NodeManagerTab({ servers = [] }) {
     setLoading(true);
     setErrorMsg("");
     try {
-      const res = await window.electronAPI.nodeAdminGetStatus();
+      const res = (await window.electronAPI.nodeAdminGetStatus()) as {
+        status?: NodeStatusInfo | null;
+        rooms?: NodeRoomInfo[];
+      } | null;
       setNodeStatus(res?.status || null);
       setNodeRooms(Array.isArray(res?.rooms) ? res.rooms : []);
     } catch (err) {
       setNodeStatus(null);
       setNodeRooms([]);
       setErrorMsg(
-        formatNodeError(err, t, "settings.node.connectError", "No se pudo conectar con el nodo."),
+        formatNodeError(err, (k, d) => t(k, d), "settings.node.connectError", "No se pudo conectar con el nodo."),
       );
     } finally {
       setLoading(false);
@@ -67,19 +104,21 @@ export default function NodeManagerTab({ servers = [] }) {
     if (!window.electronAPI?.nodeAdminSaveConfig) return;
     setErrorMsg("");
     try {
-      const res = await window.electronAPI.nodeAdminSaveConfig({ url, token });
+      const res = (await window.electronAPI.nodeAdminSaveConfig({ url, token })) as {
+        hasToken?: boolean;
+      } | null;
       if (res?.hasToken || token.trim()) setHasSavedToken(true);
       setToken("");
       soundEngine.playCue?.("success");
       await refreshStatus();
     } catch (err) {
       setErrorMsg(
-        formatNodeError(err, t, "settings.node.saveError", "Error al guardar la configuración."),
+        formatNodeError(err, (k, d) => t(k, d), "settings.node.saveError", "Error al guardar la configuración."),
       );
     }
   };
 
-  const handleSendServer = async (server) => {
+  const handleSendServer = async (server: NodeServerItem) => {
     if (!server?.roomCode || !window.electronAPI?.nodeAdminAddRoom) return;
     try {
       await window.electronAPI.nodeAdminAddRoom({
@@ -95,12 +134,12 @@ export default function NodeManagerTab({ servers = [] }) {
       await refreshStatus();
     } catch (err) {
       setErrorMsg(
-        formatNodeError(err, t, "settings.node.actionError", "Error al actualizar el nodo."),
+        formatNodeError(err, (k, d) => t(k, d), "settings.node.actionError", "Error al actualizar el nodo."),
       );
     }
   };
 
-  const handleRemoveRoom = async (roomCode) => {
+  const handleRemoveRoom = async (roomCode: string) => {
     if (!window.electronAPI?.nodeAdminRemoveRoom) return;
     try {
       await window.electronAPI.nodeAdminRemoveRoom(roomCode);
@@ -108,7 +147,7 @@ export default function NodeManagerTab({ servers = [] }) {
       await refreshStatus();
     } catch (err) {
       setErrorMsg(
-        formatNodeError(err, t, "settings.node.actionError", "Error al actualizar el nodo."),
+        formatNodeError(err, (k, d) => t(k, d), "settings.node.actionError", "Error al actualizar el nodo."),
       );
     }
   };
@@ -124,7 +163,7 @@ export default function NodeManagerTab({ servers = [] }) {
       );
     } catch (err) {
       setErrorMsg(
-        formatNodeError(err, t, "settings.node.actionError", "Error al actualizar el nodo."),
+        formatNodeError(err, (k, d) => t(k, d), "settings.node.actionError", "Error al actualizar el nodo."),
       );
     }
   };

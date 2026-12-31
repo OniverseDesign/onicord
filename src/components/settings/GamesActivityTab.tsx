@@ -1,27 +1,89 @@
-import React, { useState, useEffect, useMemo } from "react";
+import React, {
+  useState,
+  useEffect,
+  useMemo,
+  type Dispatch,
+  type SetStateAction,
+} from "react";
 import { useTranslation } from "react-i18next";
 import MaterialIcon from "../icons/MaterialIcon";
 import { getPlaytimeData, formatPlaytime, formatRelativeDate } from "../../lib/playtimeTracker";
+
+interface MultiplayerFlags {
+  lan?: boolean;
+  remotePlay?: boolean;
+  [key: string]: unknown;
+}
+
+export interface CustomGameEntry {
+  id: string;
+  exe?: string | null;
+  title?: string;
+  name?: string;
+  type?: string;
+  cover?: string | null;
+  enabled?: boolean;
+  priority?: number;
+  isDetectedOverride?: boolean;
+  multiplayer?: MultiplayerFlags | null;
+  [key: string]: unknown;
+}
+
+interface ActiveGameState {
+  name?: string | null;
+  title?: string | null;
+  cover?: string | null;
+  smallCover?: string | null;
+  type?: string | null;
+  startTime?: number | null;
+  state?: string | null;
+  details?: string | null;
+  exe?: string | null;
+  source?: string | null;
+  isCatalog?: boolean;
+  multiplayer?: MultiplayerFlags | null;
+  lastPlayed?: number;
+  totalSeconds?: number;
+  [key: string]: unknown;
+}
+
+export interface GamesActivityTabProps {
+  showRichPresence: boolean;
+  setShowRichPresence: (val: boolean) => void;
+  customGames?: CustomGameEntry[];
+  setCustomGames: Dispatch<SetStateAction<CustomGameEntry[]>>;
+}
 
 export default function GamesActivityTab({
   showRichPresence,
   setShowRichPresence,
   customGames = [],
   setCustomGames,
-}) {
+}: GamesActivityTabProps) {
   const { t } = useTranslation();
-  const [activeGame, setActiveGame] = useState({ name: null, cover: null, type: "game", startTime: null });
+  const [activeGame, setActiveGame] = useState<ActiveGameState>({
+    name: null,
+    cover: null,
+    type: "game",
+    startTime: null,
+  });
   const [isBrowsing, setIsBrowsing] = useState(false);
-  const [notification, setNotification] = useState(null);
-  const [editingId, setEditingId] = useState(null);
+  const [notification, setNotification] = useState<{
+    type: "success" | "warning" | "error";
+    text: string;
+  } | null>(null);
+  const [editingId, setEditingId] = useState<string | null>(null);
   const [editTitle, setEditTitle] = useState("");
-  const [playtimeMap, setPlaytimeMap] = useState(() => getPlaytimeData());
+  const [playtimeMap, setPlaytimeMap] = useState<Record<string, ActiveGameState>>(
+    () => getPlaytimeData() as Record<string, ActiveGameState>
+  );
 
   // Subscribe to playtime updates for automatically detected games list
   useEffect(() => {
-    const handlePlaytimeUpdate = (e) => {
-      if (e?.detail) setPlaytimeMap(e.detail);
-      else setPlaytimeMap(getPlaytimeData());
+    const handlePlaytimeUpdate = (e: Event) => {
+      const detail = (e as CustomEvent<Record<string, ActiveGameState> | undefined>).detail;
+      if (detail) setPlaytimeMap(detail);
+      else setPlaytimeMap(getPlaytimeData() as Record<string, ActiveGameState>);
     };
     window.addEventListener("onicord-playtime-updated", handlePlaytimeUpdate);
     return () => window.removeEventListener("onicord-playtime-updated", handlePlaytimeUpdate);
@@ -34,12 +96,12 @@ export default function GamesActivityTab({
 
     if (api.getCurrentGame) {
       api.getCurrentGame().then((st) => {
-        if (st) setActiveGame(st);
+        if (st) setActiveGame(st as ActiveGameState);
       });
     }
 
     const unsub = api.onGameActivityChanged?.((st) => {
-      if (st) setActiveGame(st);
+      if (st) setActiveGame(st as ActiveGameState);
     });
 
     return () => unsub?.();
@@ -54,7 +116,12 @@ export default function GamesActivityTab({
     setNotification(null);
 
     try {
-      const result = await api.openExecutableDialog();
+      const result = (await api.openExecutableDialog()) as {
+        fileName?: string;
+        title?: string;
+        type?: string;
+        icon?: string | null;
+      } | null;
       if (!result || !result.fileName) {
         setIsBrowsing(false);
         return;
@@ -66,7 +133,7 @@ export default function GamesActivityTab({
 
       // Verify if executable already exists in registered list
       const exists = customGames.some(
-        (g) => g.exe.toLowerCase() === cleanExe.toLowerCase()
+        (g) => (g.exe || "").toLowerCase() === cleanExe.toLowerCase()
       );
 
       if (exists) {
@@ -107,13 +174,13 @@ export default function GamesActivityTab({
     }
   };
 
-  const handleToggleGame = (id) => {
+  const handleToggleGame = (id: string) => {
     setCustomGames((prev) =>
       prev.map((g) => (g.id === id ? { ...g, enabled: !g.enabled } : g))
     );
   };
 
-  const handleToggleMultiplayer = (id, key) => {
+  const handleToggleMultiplayer = (id: string, key: "lan" | "remotePlay") => {
     setCustomGames((prev) =>
       prev.map((g) => {
         if (g.id !== id) return g;
@@ -129,7 +196,7 @@ export default function GamesActivityTab({
     );
   };
 
-  const findOverrideForDetected = (item) => {
+  const findOverrideForDetected = (item: ActiveGameState) => {
     const targetExe = item?.exe ? String(item.exe).toLowerCase() : null;
     const targetTitle = String(item?.name || item?.title || "").trim().toLowerCase();
     return customGames.find(
@@ -139,7 +206,7 @@ export default function GamesActivityTab({
     );
   };
 
-  const getEffectiveMultiplayer = (item) => {
+  const getEffectiveMultiplayer = (item: ActiveGameState): MultiplayerFlags => {
     const override = findOverrideForDetected(item);
     return {
       ...(item?.multiplayer || {}),
@@ -147,7 +214,7 @@ export default function GamesActivityTab({
     };
   };
 
-  const handleToggleDetectedMultiplayer = (item, key) => {
+  const handleToggleDetectedMultiplayer = (item: ActiveGameState, key: "lan" | "remotePlay") => {
     const targetExe = item?.exe ? String(item.exe).toLowerCase() : null;
     const targetTitle = String(item?.name || item?.title || "").trim();
     const targetTitleLower = targetTitle.toLowerCase();
@@ -178,7 +245,7 @@ export default function GamesActivityTab({
         {
           id: crypto.randomUUID(),
           exe: item?.exe || null,
-          title: targetTitle || item?.exe,
+          title: targetTitle || item?.exe || undefined,
           type: item?.type || "game",
           cover: item?.cover || null,
           enabled: true,
@@ -198,7 +265,7 @@ export default function GamesActivityTab({
     [customGames]
   );
 
-  const isDetectableGame = (item) => {
+  const isDetectableGame = (item: ActiveGameState | null | undefined) => {
     if (!item?.name || item.isCatalog) return false;
     const rawType = typeof item.type === "string" ? item.type.trim().toLowerCase() : "game";
     if (rawType !== "game" && rawType !== "playing" && rawType !== "client") return false;
@@ -207,13 +274,13 @@ export default function GamesActivityTab({
     return true;
   };
 
-  const detectedGamesList = useMemo(() => {
-    const byKey = new Map();
+  const detectedGamesList = useMemo<ActiveGameState[]>(() => {
+    const byKey = new Map<string, ActiveGameState>();
     for (const entry of Object.values(playtimeMap || {})) {
-      if (!isDetectableGame(entry)) continue;
+      if (!isDetectableGame(entry) || !entry.name) continue;
       byKey.set(entry.name.toLowerCase(), entry);
     }
-    if (isDetectableGame(activeGame)) {
+    if (isDetectableGame(activeGame) && activeGame.name) {
       const key = activeGame.name.toLowerCase();
       const prev = byKey.get(key) || {};
       byKey.set(key, {
@@ -230,7 +297,7 @@ export default function GamesActivityTab({
     return Array.from(byKey.values()).sort((a, b) => (b.lastPlayed || 0) - (a.lastPlayed || 0));
   }, [playtimeMap, activeGame]);
 
-  const handleToggleType = (id) => {
+  const handleToggleType = (id: string) => {
     setCustomGames((prev) =>
       prev.map((g) => {
         if (g.id !== id) return g;
@@ -240,16 +307,16 @@ export default function GamesActivityTab({
     );
   };
 
-  const handleDeleteGame = (id) => {
+  const handleDeleteGame = (id: string) => {
     setCustomGames((prev) => prev.filter((g) => g.id !== id));
   };
 
-  const handleStartRename = (game) => {
+  const handleStartRename = (game: CustomGameEntry) => {
     setEditingId(game.id);
-    setEditTitle(game.title);
+    setEditTitle(game.title || "");
   };
 
-  const handleSaveRename = (id) => {
+  const handleSaveRename = (id: string) => {
     if (editTitle.trim()) {
       setCustomGames((prev) =>
         prev.map((g) => (g.id === id ? { ...g, title: editTitle.trim() } : g))
@@ -300,7 +367,7 @@ export default function GamesActivityTab({
               <div className="relative w-12 h-12 shrink-0">
                 <div className="w-full h-full rounded-lg bg-onicord-base border border-onicord-border-strong flex items-center justify-center overflow-hidden">
                   {activeGame?.cover ? (
-                    <img src={activeGame.cover} alt={activeGame.name} className="w-full h-full object-cover" />
+                    <img src={activeGame.cover} alt={activeGame.name || ""} className="w-full h-full object-cover" />
                   ) : (
                     <MaterialIcon
                       name={activeGame?.type === "app" ? "apps" : activeGame?.type === "music" ? "music_note" : "sports_esports"}
@@ -602,7 +669,7 @@ export default function GamesActivityTab({
                   <div className="flex items-center gap-3 min-w-0 flex-1">
                     <div className="w-10 h-10 rounded-lg bg-onicord-base border border-onicord-border-strong flex items-center justify-center shrink-0 overflow-hidden">
                       {item.cover ? (
-                        <img src={item.cover} alt={item.name} className="w-full h-full object-cover" />
+                        <img src={item.cover} alt={item.name || ""} className="w-full h-full object-cover" />
                       ) : (
                         <MaterialIcon
                           name={item.type === "app" ? "apps" : "sports_esports"}
@@ -614,8 +681,8 @@ export default function GamesActivityTab({
                     <div className="min-w-0 flex-1">
                       <p className="text-xs font-bold text-onicord-text truncate">{item.name}</p>
                       <p className="text-2xs text-onicord-muted truncate">
-                        {item.totalSeconds > 0
-                          ? `${formatPlaytime(item.totalSeconds)} • ${formatRelativeDate(item.lastPlayed, t)}`
+                        {(item.totalSeconds ?? 0) > 0
+                          ? `${formatPlaytime(item.totalSeconds ?? 0)} • ${formatRelativeDate(item.lastPlayed, t)}`
                           : formatRelativeDate(item.lastPlayed, t)}
                       </p>
                     </div>

@@ -1,4 +1,10 @@
-import { useState, useEffect, useRef, useMemo } from "react";
+import {
+  useState,
+  useEffect,
+  useRef,
+  useMemo,
+  type ChangeEvent,
+} from "react";
 import { useTranslation } from "react-i18next";
 import MaterialIcon from "../icons/MaterialIcon";
 import ColorPicker from "../ui/ColorPicker";
@@ -23,15 +29,25 @@ const STORAGE_BG_SATURATION_KEY = "onicord_bg_saturation";
 const STORAGE_BG_LIGHTNESS_KEY = "onicord_bg_lightness";
 const STORAGE_THEME_MODE_KEY = "onicord_theme_mode";
 
-export default function ThemeManagerTab({ profile }) {
+interface ThemeManagerProfile {
+  avatar?: string | null;
+  nickname?: string;
+  [key: string]: unknown;
+}
+
+export interface ThemeManagerTabProps {
+  profile?: ThemeManagerProfile | null;
+}
+
+export default function ThemeManagerTab({ profile }: ThemeManagerTabProps) {
   const { t } = useTranslation();
   const [activeAccent, setActiveAccent] = useState("lavender");
   const [customCSS, setCustomCSS] = useState("");
   const [cssEnabled, setCssEnabled] = useState(true);
   const [isCssModalOpen, setIsCssModalOpen] = useState(false);
   const [showTokensGuide, setShowTokensGuide] = useState(false);
-  const [copiedToken, setCopiedToken] = useState(null);
-  const [cssImportError, setCssImportError] = useState(null);
+  const [copiedToken, setCopiedToken] = useState<string | null>(null);
+  const [cssImportError, setCssImportError] = useState<string | null>(null);
   const [bgSaturation, setBgSaturation] = useState(50);
   const [bgLightness, setBgLightness] = useState(0);
   const [themeMode, setThemeMode] = useState("dark");
@@ -39,8 +55,8 @@ export default function ThemeManagerTab({ profile }) {
   const [previewSliderVal, setPreviewSliderVal] = useState(75);
   const [previewToggle, setPreviewToggle] = useState(true);
 
-  const fileInputRef = useRef(null);
-  const debounceTimerRef = useRef(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const safeMode = useMemo(() => isSafeCssMode(), []);
   const braceStatus = useMemo(() => validateCssBraces(customCSS), [customCSS]);
 
@@ -91,7 +107,7 @@ export default function ThemeManagerTab({ profile }) {
     };
   }, []);
 
-  const handleModeSelect = (newMode) => {
+  const handleModeSelect = (newMode: string) => {
     setThemeMode(newMode);
     localStorage.setItem(STORAGE_THEME_MODE_KEY, newMode);
 
@@ -103,7 +119,7 @@ export default function ThemeManagerTab({ profile }) {
     });
   };
 
-  const handleAccentSelect = (key, info) => {
+  const handleAccentSelect = (key: string, info: { colorVar: string }) => {
     const newAccent = key === "custom" ? info.colorVar : key;
     setActiveAccent(newAccent);
     localStorage.setItem(STORAGE_THEME_KEY, newAccent);
@@ -116,10 +132,10 @@ export default function ThemeManagerTab({ profile }) {
     });
   };
 
-  const handleSaturationChange = (e) => {
+  const handleSaturationChange = (e: ChangeEvent<HTMLInputElement>) => {
     const val = Number(e.target.value);
     setBgSaturation(val);
-    localStorage.setItem(STORAGE_BG_SATURATION_KEY, val);
+    localStorage.setItem(STORAGE_BG_SATURATION_KEY, String(val));
 
     applyDynamicTheme({
       accentKeyOrHex: activeAccent,
@@ -129,10 +145,10 @@ export default function ThemeManagerTab({ profile }) {
     });
   };
 
-  const handleLightnessChange = (e) => {
+  const handleLightnessChange = (e: ChangeEvent<HTMLInputElement>) => {
     const val = Number(e.target.value);
     setBgLightness(val);
-    localStorage.setItem(STORAGE_BG_LIGHTNESS_KEY, val);
+    localStorage.setItem(STORAGE_BG_LIGHTNESS_KEY, String(val));
 
     applyDynamicTheme({
       accentKeyOrHex: activeAccent,
@@ -145,8 +161,8 @@ export default function ThemeManagerTab({ profile }) {
   const handleResetBgDefaults = () => {
     setBgSaturation(50);
     setBgLightness(0);
-    localStorage.setItem(STORAGE_BG_SATURATION_KEY, 50);
-    localStorage.setItem(STORAGE_BG_LIGHTNESS_KEY, 0);
+    localStorage.setItem(STORAGE_BG_SATURATION_KEY, "50");
+    localStorage.setItem(STORAGE_BG_LIGHTNESS_KEY, "0");
 
     applyDynamicTheme({
       accentKeyOrHex: activeAccent,
@@ -156,13 +172,13 @@ export default function ThemeManagerTab({ profile }) {
     });
   };
 
-  const handleToggleMica = async (e) => {
+  const handleToggleMica = async (e: ChangeEvent<HTMLInputElement>) => {
     const next = e.target.checked;
     setWindowMica(next);
     await applyWindowMica(next);
   };
 
-  const handleCSSValueChange = (code) => {
+  const handleCSSValueChange = (code: string) => {
     setCustomCSS(code);
     setCssImportError(null);
 
@@ -175,7 +191,7 @@ export default function ThemeManagerTab({ profile }) {
     }, 250);
   };
 
-  const handleCSSChange = (e) => {
+  const handleCSSChange = (e: ChangeEvent<HTMLTextAreaElement>) => {
     handleCSSValueChange(e.target.value);
   };
 
@@ -222,7 +238,7 @@ export default function ThemeManagerTab({ profile }) {
     fileInputRef.current?.click();
   };
 
-  const handleImportFileChange = async (e) => {
+  const handleImportFileChange = async (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = "";
     if (!file) return;
@@ -264,7 +280,7 @@ export default function ThemeManagerTab({ profile }) {
     URL.revokeObjectURL(url);
   };
 
-  const handleCopyToken = async (token) => {
+  const handleCopyToken = async (token: string) => {
     const ok = await copyTextToClipboard(token);
     if (ok) {
       setCopiedToken(token);
@@ -731,7 +747,7 @@ export default function ThemeManagerTab({ profile }) {
             onKeyDown={(e) => handleCssTextareaKeyDown(e, customCSS, handleCSSValueChange)}
             placeholder={t("settings.theme.customCSSPlaceholder", "/* Escribe reglas CSS personalizadas aquí */\n.onicord-chat-input-bar {\n  border-color: var(--onicord-accent) !important;\n}")}
             className="w-full h-36 min-h-[144px] bg-onicord-base/80 border border-onicord-border-strong rounded-xl p-3.5 text-xs text-onicord-accent placeholder-onicord-muted/30 focus:outline-none focus:border-onicord-accent transition-colors resize-y font-mono leading-relaxed shadow-inner minimal-scrollbar select-text"
-            spellCheck="false"
+            spellCheck={false}
           />
           <div className="flex flex-wrap justify-between items-center gap-2 mt-1.5 px-1 text-2xs text-onicord-muted">
             <div className="flex items-center gap-2">

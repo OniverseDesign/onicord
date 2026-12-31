@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type Dispatch, type SetStateAction } from "react";
 import { useTranslation } from "react-i18next";
 import MaterialIcon from "../icons/MaterialIcon";
 
@@ -14,7 +14,7 @@ const POSITIONS = [
   { id: "bottom-right", row: 2, col: 2 },
 ];
 
-const POSITION_LABELS = {
+const POSITION_LABELS: Record<string, string> = {
   "top-left": "Superior Izquierda",
   "top-center": "Superior Centro",
   "top-right": "Superior Derecha",
@@ -25,7 +25,22 @@ const POSITION_LABELS = {
   "bottom-right": "Inferior Derecha",
 };
 
-export default function OverlayTab({ overlay, setOverlay }) {
+export interface OverlayConfig {
+  enabled?: boolean;
+  position?: string;
+  opacity?: number;
+  autoHideWhenQuiet?: boolean;
+  avatarOnly?: boolean;
+  showNameOnlyWhenSpeaking?: boolean;
+  [key: string]: unknown;
+}
+
+export interface OverlayTabProps {
+  overlay?: OverlayConfig | null;
+  setOverlay: Dispatch<SetStateAction<OverlayConfig>>;
+}
+
+export default function OverlayTab({ overlay, setOverlay }: OverlayTabProps) {
   const { t } = useTranslation();
   const [isTesting, setIsTesting] = useState(false);
 
@@ -36,7 +51,7 @@ export default function OverlayTab({ overlay, setOverlay }) {
   const avatarOnly = overlay?.avatarOnly ?? false;
   const showNameOnlyWhenSpeaking = overlay?.showNameOnlyWhenSpeaking ?? false;
 
-  const updateField = (field, value) => {
+  const updateField = <K extends keyof OverlayConfig>(field: K, value: OverlayConfig[K]) => {
     setOverlay((prev) => ({ ...prev, [field]: value }));
   };
 
