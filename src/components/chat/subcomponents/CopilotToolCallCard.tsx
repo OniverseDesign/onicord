@@ -4,30 +4,50 @@ import MaterialIcon from "../../icons/MaterialIcon";
 import { SAFE_APP_SETTINGS_SCHEMA } from "../../../lib/aiCopilotTools";
 import { safeParseArgs } from "../../../lib/aiCopilotToolExecutor";
 
-const TOOL_CARD_SPECS = Object.freeze({
+import type { TFunction } from "i18next";
+
+interface ToolCallRoomContextLike {
+  settings?: {
+    getSafeSettingsSnapshot?: () => Record<string, unknown> | null | undefined;
+  };
+}
+
+interface ToolCallSpec {
+  icon: string;
+  labelKey: string;
+  fallback: string;
+  isSensitive?: boolean;
+  isDanger?: boolean;
+  summary?: (
+    args: Record<string, unknown>,
+    ctx: { t: TFunction; roomContext?: ToolCallRoomContextLike | null }
+  ) => string;
+}
+
+const TOOL_CARD_SPECS: Readonly<Record<string, ToolCallSpec>> = Object.freeze({
   send_chat_message: {
     icon: "send",
     labelKey: "aiCopilot.tools.sendMessage",
     fallback: "Enviar mensaje al canal",
-    summary: (args) => args.text || "",
+    summary: (args) => String(args.text || ""),
   },
   react_to_message: {
     icon: "add_reaction",
     labelKey: "aiCopilot.tools.react",
     fallback: "Reaccionar a mensaje",
-    summary: (args) => `${args.emoji || ""} (${args.messageId || ""})`,
+    summary: (args) => `${String(args.emoji || "")} (${String(args.messageId || "")})`,
   },
   read_channel_history: {
     icon: "history",
     labelKey: "aiCopilot.tools.readHistory",
     fallback: "Leer historial del canal",
-    summary: (args) => (args.limit ? `${args.limit}` : ""),
+    summary: (args) => (args.limit ? `${String(args.limit)}` : ""),
   },
   inspect_message: {
     icon: "manage_search",
     labelKey: "aiCopilot.tools.inspectMessage",
     fallback: "Inspeccionar mensaje",
-    summary: (args) => args.messageId || "",
+    summary: (args) => String(args.messageId || ""),
   },
   get_room_members: {
     icon: "group",
@@ -43,7 +63,7 @@ const TOOL_CARD_SPECS = Object.freeze({
     icon: "extension",
     labelKey: "aiCopilot.tools.invokeAddon",
     fallback: "Ejecutar comando de addon",
-    summary: (args) => `${args.command || ""} ${args.args || ""}`.trim(),
+    summary: (args) => `${String(args.command || "")} ${String(args.args || "")}`.trim(),
   },
   whiteboard_read_elements: {
     icon: "draw",
@@ -56,7 +76,10 @@ const TOOL_CARD_SPECS = Object.freeze({
     fallback: "Dibujar diagrama en pizarra",
     summary: (args) => {
       const nodeLabels = Array.isArray(args.nodes)
-        ? args.nodes.slice(0, 6).map((n) => n?.label || n?.id).join(", ")
+        ? (args.nodes as Array<{ label?: string; id?: string } | null>)
+            .slice(0, 6)
+            .map((n) => n?.label || n?.id)
+            .join(", ")
         : "";
       const countText = `${Array.isArray(args.nodes) ? args.nodes.length : 0} nodos · ${Array.isArray(args.edges) ? args.edges.length : 0} conectores`;
       return nodeLabels ? `${countText}\n${nodeLabels}` : countText;
@@ -89,17 +112,18 @@ const TOOL_CARD_SPECS = Object.freeze({
     fallback: "Cambiar ajuste de Onicord",
     isSensitive: true,
     summary: (args, { roomContext }) => {
-      const spec = SAFE_APP_SETTINGS_SCHEMA[args.key];
+      const key = String(args.key || "");
+      const spec = (SAFE_APP_SETTINGS_SCHEMA as Record<string, { label?: string } | undefined>)[key];
       const currentSnapshot = roomContext?.settings?.getSafeSettingsSnapshot?.();
-      const prevVal = currentSnapshot && args.key in currentSnapshot ? currentSnapshot[args.key] : "?";
-      return `${spec?.label || args.key || ""}: ${String(prevVal)} → ${String(args.value)}`;
+      const prevVal = currentSnapshot && key in currentSnapshot ? currentSnapshot[key] : "?";
+      return `${spec?.label || key}: ${String(prevVal)} → ${String(args.value)}`;
     },
   },
   join_voice_channel: {
     icon: "volume_up",
     labelKey: "aiCopilot.tools.joinVoice",
     fallback: "Unirse a canal de voz",
-    summary: (args) => args.channelName || args.channelId || "",
+    summary: (args) => String(args.channelName || args.channelId || ""),
   },
   leave_voice_channel: {
     icon: "call_end",
@@ -110,13 +134,14 @@ const TOOL_CARD_SPECS = Object.freeze({
     icon: "tag",
     labelKey: "aiCopilot.tools.switchChannel",
     fallback: "Cambiar de canal",
-    summary: (args) => args.channelName || args.channelId || "",
+    summary: (args) => String(args.channelName || args.channelId || ""),
   },
   draft_chat_message: {
     icon: "edit",
     labelKey: "aiCopilot.tools.draftMessage",
     fallback: "Redactar borrador en el input",
-    summary: (args) => (args.title ? `${args.title}\n${args.text || ""}` : args.text || ""),
+    summary: (args) =>
+      args.title ? `${String(args.title)}\n${String(args.text || "")}` : String(args.text || ""),
   },
   get_drafted_message: {
     icon: "visibility",
@@ -137,50 +162,50 @@ const TOOL_CARD_SPECS = Object.freeze({
     icon: "forum",
     labelKey: "aiCopilot.tools.readThread",
     fallback: "Leer respuestas del hilo",
-    summary: (args) => args.parentMessageId || "",
+    summary: (args) => String(args.parentMessageId || ""),
   },
   reply_to_thread: {
     icon: "reply",
     labelKey: "aiCopilot.tools.replyThread",
     fallback: "Responder en hilo",
-    summary: (args) => args.text || "",
+    summary: (args) => String(args.text || ""),
   },
   create_forum_post: {
     icon: "post_add",
     labelKey: "aiCopilot.tools.createForumPost",
     fallback: "Crear publicación en foro",
-    summary: (args) => `${args.title || ""}\n${args.body || ""}`.trim(),
+    summary: (args) => `${String(args.title || "")}\n${String(args.body || "")}`.trim(),
   },
   list_custom_emojis_and_stickers: {
     icon: "emoji_emotions",
     labelKey: "aiCopilot.tools.listEmojisStickers",
     fallback: "Consultar emojis y stickers",
-    summary: (args) => args.query || "",
+    summary: (args) => String(args.query || ""),
   },
   send_sticker: {
     icon: "sticky_note_2",
     labelKey: "aiCopilot.tools.sendSticker",
     fallback: "Enviar sticker",
-    summary: (args) => args.stickerName || args.stickerId || "",
+    summary: (args) => String(args.stickerName || args.stickerId || ""),
   },
   create_poll: {
     icon: "poll",
     labelKey: "aiCopilot.tools.createPoll",
     fallback: "Crear encuesta",
     summary: (args) =>
-      `${args.question || ""}${Array.isArray(args.options) ? `\n${args.options.join(" · ")}` : ""}`,
+      `${String(args.question || "")}${Array.isArray(args.options) ? `\n${args.options.join(" · ")}` : ""}`,
   },
   edit_own_message: {
     icon: "edit_note",
     labelKey: "aiCopilot.tools.editOwnMessage",
     fallback: "Editar mensaje propio",
-    summary: (args) => args.newText || "",
+    summary: (args) => String(args.newText || ""),
   },
   delete_message: {
     icon: "delete",
     labelKey: "aiCopilot.tools.deleteMessage",
     fallback: "Eliminar mensaje",
-    summary: (args) => args.messageId || "",
+    summary: (args) => String(args.messageId || ""),
     isSensitive: true,
     isDanger: true,
   },
@@ -188,11 +213,28 @@ const TOOL_CARD_SPECS = Object.freeze({
     icon: "push_pin",
     labelKey: "aiCopilot.tools.togglePin",
     fallback: "Fijar / desfijar mensaje",
-    summary: (args) => args.messageId || "",
+    summary: (args) => String(args.messageId || ""),
   },
 });
 
-export default function ToolCallCard({ toolCall, approvalEntry, roomContext, onApprove, onReject }) {
+export interface ToolCallCardProps {
+  toolCall?: { name?: string; arguments?: unknown } | null;
+  approvalEntry?: {
+    status?: string;
+    result?: { ok?: boolean; blocked?: boolean; error?: string };
+  } | null;
+  roomContext?: ToolCallRoomContextLike | null;
+  onApprove?: () => void;
+  onReject?: () => void;
+}
+
+export default function ToolCallCard({
+  toolCall,
+  approvalEntry,
+  roomContext,
+  onApprove,
+  onReject,
+}: ToolCallCardProps) {
   const { t } = useTranslation();
   const args = useMemo(() => safeParseArgs(toolCall?.arguments), [toolCall?.arguments]);
   const status = approvalEntry?.status || "pending";

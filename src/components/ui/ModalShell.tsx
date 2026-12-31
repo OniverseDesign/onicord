@@ -28,6 +28,7 @@ interface FilteredModalSection extends ModalSection {
 }
 
 export interface ModalShellProps {
+  maxWidth?: string;
   title?: React.ReactNode;
   subtitle?: React.ReactNode;
   sections?: ModalSection[];

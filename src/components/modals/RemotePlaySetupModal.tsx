@@ -20,7 +20,7 @@ export default function RemotePlaySetupModal() {
 
   const isOpen = Boolean(setupModal);
   const { shouldRender, isAnimatingOut } = useAnimatedMount(isOpen, 140);
-  const [installingIds, setInstallingIds] = useState({});
+  const [installingIds, setInstallingIds] = useState<Record<string, boolean>>({});
   const [isInstallingAll, setIsInstallingAll] = useState(false);
 
   const handleClose = useCallback(() => {
@@ -31,7 +31,7 @@ export default function RemotePlaySetupModal() {
   useEffect(() => {
     if (!isOpen) return;
     soundEngine.playNav("open");
-    const onKeyDown = (e) => {
+    const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") handleClose();
     };
     window.addEventListener("keydown", onKeyDown);
@@ -43,12 +43,12 @@ export default function RemotePlaySetupModal() {
   const { role, requirements } = setupModal;
   const isLanMode = setupModal.mode === "lan";
   const items = Array.isArray(requirements?.items) ? requirements.items : [];
-  const completedCount = requirements?.completedCount ?? items.filter((i) => i.ready).length;
-  const totalCount = requirements?.totalCount ?? items.length;
+  const completedCount = Number(requirements?.completedCount ?? items.filter((i) => i.ready).length);
+  const totalCount = Number(requirements?.totalCount ?? items.length);
   const allReady = Boolean(requirements?.allReady);
   const progressPct = totalCount > 0 ? Math.round((completedCount / totalCount) * 100) : 0;
 
-  const handleInstallItem = async (id) => {
+  const handleInstallItem = async (id: string) => {
     if (installingIds[id]) return;
     soundEngine.playNav("select");
     setInstallingIds((prev) => ({ ...prev, [id]: true }));

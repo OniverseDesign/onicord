@@ -3,6 +3,7 @@ import emojiCatalog from "./emojiCatalog.json" with { type: "json" };
 export interface EmojiCatalogCategory {
   id: string;
   name: string;
+  icon?: string;
   emojis: string[];
 }
 

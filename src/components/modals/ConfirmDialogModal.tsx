@@ -1,9 +1,22 @@
-import React, { useEffect, useRef } from "react";
+import React, { useEffect, useRef, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { cn } from "../../lib/cn";
 import { useAnimatedMount } from "../../hooks/useAnimatedMount";
 import Heading from "../ui/Heading";
 import Text from "../ui/Text";
+
+export interface ConfirmDialogModalProps {
+  isOpen: boolean;
+  title?: ReactNode;
+  message?: ReactNode;
+  warningMessage?: ReactNode;
+  confirmLabel?: string;
+  cancelLabel?: string;
+  onConfirm?: () => void;
+  onCancel?: () => void;
+  type?: "confirm" | "danger" | "alert" | string;
+  confirmButtonClass?: string;
+}
 
 export default function ConfirmDialogModal({
   isOpen,
@@ -16,14 +29,14 @@ export default function ConfirmDialogModal({
   onCancel,
   type = "confirm", 
   confirmButtonClass = "",
-}) {
-  const confirmButtonRef = useRef(null);
+}: ConfirmDialogModalProps) {
+  const confirmButtonRef = useRef<HTMLButtonElement | null>(null);
   const { shouldRender, isAnimatingOut } = useAnimatedMount(isOpen, 140);
 
   useEffect(() => {
     if (isOpen && confirmButtonRef.current) {
       setTimeout(() => {
-        confirmButtonRef.current.focus();
+        confirmButtonRef.current?.focus();
       }, 50);
     }
   }, [isOpen]);

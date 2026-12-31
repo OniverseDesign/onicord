@@ -1,19 +1,46 @@
-import React, { memo, useEffect, useRef } from "react";
+import React, { memo, useEffect, useRef, type MouseEvent, type ReactNode } from "react";
 import { CUSTOM_EMOJI_TOKEN_SOURCE } from "../../lib/emojiData";
 import { parseRegexToken } from "../../lib/inputFormatter";
 import InlineCustomEmoji from "./subcomponents/InlineCustomEmoji";
 import MaterialIcon from "../icons/MaterialIcon";
 import { getReadableSuggestionText } from "./composer/useQuickSuggestions";
 
-function renderSuggestionContent(text, keyPrefix = "root") {
+interface SuggestionToken {
+  type: string;
+  content?: string;
+  animated?: boolean;
+  shortcode?: string;
+  id?: string;
+  ext?: string;
+}
+
+export interface QuickSuggestionItem {
+  id: string;
+  displayText: string;
+  isPinned?: boolean;
+  kind?: string;
+  [key: string]: unknown;
+}
+
+export interface QuickSuggestionsProps {
+  visibleSuggestions?: QuickSuggestionItem[];
+  selection?: unknown;
+  isHidden?: boolean;
+  hasPartialInput?: boolean;
+  selectedIndex?: number;
+  onSelectSuggestion?: (item: QuickSuggestionItem) => void;
+  onContextMenuSuggestion?: (e: MouseEvent<HTMLButtonElement>, item: QuickSuggestionItem) => void;
+}
+
+function renderSuggestionContent(text: string | undefined, keyPrefix = "root"): ReactNode {
   if (!text) return null;
 
-  let tokens = [{ type: "text", content: text }];
+  let tokens: SuggestionToken[] = [{ type: "text", content: text }];
 
   tokens = parseRegexToken(tokens, /`([^`]+)`/g, (match) => ({
     type: "code",
     content: match[1],
-  }));
+  })) as SuggestionToken[];
 
   tokens = parseRegexToken(
     tokens,
@@ -25,36 +52,36 @@ function renderSuggestionContent(text, keyPrefix = "root") {
       id: match[3],
       ext: match[4].toLowerCase(),
     })
-  );
+  ) as SuggestionToken[];
 
   tokens = parseRegexToken(tokens, /\*\*\*([^*]+)\*\*\*/g, (match) => ({
     type: "bold_italic",
     content: match[1],
-  }));
+  })) as SuggestionToken[];
   tokens = parseRegexToken(tokens, /___([^_]+)___/g, (match) => ({
     type: "bold_italic",
     content: match[1],
-  }));
+  })) as SuggestionToken[];
   tokens = parseRegexToken(tokens, /\*\*([^*]+)\*\*/g, (match) => ({
     type: "bold",
     content: match[1],
-  }));
+  })) as SuggestionToken[];
   tokens = parseRegexToken(tokens, /__([^_]+)__/g, (match) => ({
     type: "bold",
     content: match[1],
-  }));
+  })) as SuggestionToken[];
   tokens = parseRegexToken(tokens, /\*([^*]+)\*/g, (match) => ({
     type: "italic",
     content: match[1],
-  }));
+  })) as SuggestionToken[];
   tokens = parseRegexToken(tokens, /_([^_]+)_/g, (match) => ({
     type: "italic",
     content: match[1],
-  }));
+  })) as SuggestionToken[];
   tokens = parseRegexToken(tokens, /~~([^~]+)~~/g, (match) => ({
     type: "strike",
     content: match[1],
-  }));
+  })) as SuggestionToken[];
 
   return tokens.map((token, idx) => {
     const key = `${keyPrefix}-${idx}`;
@@ -112,7 +139,7 @@ function renderSuggestionContent(text, keyPrefix = "root") {
   });
 }
 
-const QuickSuggestions = memo(
+const QuickSuggestions = memo<QuickSuggestionsProps>(
   ({
     visibleSuggestions = [],
     selection,
@@ -123,7 +150,7 @@ const QuickSuggestions = memo(
     onContextMenuSuggestion,
   }) => {
     const show = visibleSuggestions.length > 0 && !selection && !isHidden;
-    const activePillRef = useRef(null);
+    const activePillRef = useRef<HTMLButtonElement | null>(null);
 
     useEffect(() => {
       if (show && hasPartialInput && activePillRef.current) {

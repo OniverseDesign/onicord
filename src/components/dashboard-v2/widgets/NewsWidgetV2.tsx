@@ -1,15 +1,42 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import { useTranslation } from "react-i18next";
 import MaterialIcon from "../../icons/MaterialIcon";
 import Tooltip from "../../ui/Tooltip";
 import { cn } from "../../../lib/cn";
 import { useWidgetLayout } from "../WidgetLayoutContext";
 import WidgetShell from "../primitives/WidgetShell";
-import NewsInlineSettings from "./NewsInlineSettings";
+import NewsInlineSettings, { type NewsPrefs } from "./NewsInlineSettings";
 import {
   normalizeCustomFeeds,
   resolveRssDisplayLabel,
 } from "../../../lib/bento-v2/newsHelpers";
+
+interface NewsItem {
+  id?: string;
+  link: string;
+  title: string;
+  source?: string;
+  sourceKey?: string;
+  topic?: string;
+  feedUrl?: string;
+  isCustomFeed?: boolean;
+  image?: string | null;
+  description?: string;
+  pubDate?: string;
+  savedAt?: number;
+}
+
+interface NewsFeedResponse {
+  items?: NewsItem[];
+  feedLabels?: Record<string, string>;
+  fetchedAt?: number;
+}
+
+interface NewsEnrichUpdate {
+  image?: string | null;
+  description?: string;
+  realUrl?: string;
+}
 
 const PREFS_STORAGE_KEY = "onicord_v2_news_prefs";
 const SAVED_STORAGE_KEY = "onicord_v2_news_saved";
@@ -18,7 +45,7 @@ const AUTO_REFRESH_MS = 15 * 60 * 1000;
 const STALE_CACHE_MS = 5 * 60 * 1000;
 const MAX_SAVED_ITEMS = 50;
 
-function normalizeSourceKey(value) {
+function normalizeSourceKey(value: unknown): string {
   return String(value || "")
     .toLowerCase()
     .normalize("NFD")
@@ -27,7 +54,7 @@ function normalizeSourceKey(value) {
     .trim();
 }
 
-function isSafeHttpUrl(urlStr) {
+function isSafeHttpUrl(urlStr: unknown): urlStr is string {
   if (!urlStr || typeof urlStr !== "string") return false;
   try {
     const parsed = new URL(urlStr);
@@ -37,11 +64,11 @@ function isSafeHttpUrl(urlStr) {
   }
 }
 
-function getInitialPrefs() {
+function getInitialPrefs(): NewsPrefs {
   try {
     const raw = localStorage.getItem(PREFS_STORAGE_KEY);
     if (raw) {
-      const parsed = JSON.parse(raw);
+      const parsed = JSON.parse(raw) as Partial<NewsPrefs> | null;
       if (parsed && typeof parsed === "object") {
         return {
           topics: Array.isArray(parsed.topics) ? parsed.topics : [],
@@ -51,7 +78,9 @@ function getInitialPrefs() {
         };
       }
     }
-  } catch {}
+  } catch {
+    // ignore storage errors
+  }
   return {
     topics: [],
     customFeeds: [],
@@ -60,18 +89,20 @@ function getInitialPrefs() {
   };
 }
 
-function getInitialSaved() {
+function getInitialSaved(): NewsItem[] {
   try {
     const raw = localStorage.getItem(SAVED_STORAGE_KEY);
     if (raw) {
-      const parsed = JSON.parse(raw);
-      return Array.isArray(parsed) ? parsed : [];
+      const parsed: unknown = JSON.parse(raw);
+      return Array.isArray(parsed) ? (parsed as NewsItem[]) : [];
     }
-  } catch {}
+  } catch {
+    // ignore storage errors
+  }
   return [];
 }
 
-function buildPrefsSignature(prefs, lang) {
+function buildPrefsSignature(prefs: NewsPrefs, lang: string | undefined): string {
   const feedUrls = normalizeCustomFeeds(prefs?.customFeeds)
     .map((f) => f.url)
     .sort();
@@ -83,7 +114,7 @@ function buildPrefsSignature(prefs, lang) {
   });
 }
 
-function isMeaningfulExcerpt(description, title) {
+function isMeaningfulExcerpt(description: string | undefined, title: string | undefined): boolean {
   if (!description) return false;
   const cleanDesc = normalizeSourceKey(description);
   const cleanTitle = normalizeSourceKey(title);
@@ -103,6 +134,15 @@ function NewsCoverImage({
   loading = false,
   hideOnEmpty = false,
   wrapperClassName = "",
+}: {
+  src?: string | null;
+  alt: string;
+  source?: string;
+  className?: string;
+  iconSize?: number;
+  loading?: boolean;
+  hideOnEmpty?: boolean;
+  wrapperClassName?: string;
 }) {
   const [failed, setFailed] = useState(false);
 
@@ -149,23 +189,23 @@ function NewsCoverImage({
 
 export default function NewsWidgetV2() {
   const { t, i18n } = useTranslation();
-  const { sizeMode, cols, rows } = useWidgetLayout();
+  const { cols, rows } = useWidgetLayout();
 
-  const [prefs, setPrefs] = useState(() => getInitialPrefs());
-  const [savedItems, setSavedItems] = useState(() => getInitialSaved());
-  const [items, setItems] = useState([]);
-  const [resolvedFeedLabels, setResolvedFeedLabels] = useState({});
+  const [prefs, setPrefs] = useState<NewsPrefs>(() => getInitialPrefs());
+  const [savedItems, setSavedItems] = useState<NewsItem[]>(() => getInitialSaved());
+  const [items, setItems] = useState<NewsItem[]>([]);
+  const [resolvedFeedLabels, setResolvedFeedLabels] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState("");
   const [editing, setEditing] = useState(false);
   const [activeFilter, setActiveFilter] = useState("all");
   const [carouselIdx, setCarouselIdx] = useState(0);
-  const [enrichingLinks, setEnrichingLinks] = useState(() => new Set());
+  const [, setEnrichingLinks] = useState<Set<string>>(() => new Set());
 
-  const feedScrollRef = useRef(null);
-  const requestedEnrichRef = useRef(new Set());
-  const pendingEnrichRef = useRef(new Map());
-  const enrichTimerRef = useRef(null);
+  const feedScrollRef = useRef<HTMLDivElement | null>(null);
+  const requestedEnrichRef = useRef<Set<string>>(new Set());
+  const pendingEnrichRef = useRef<Map<string, NewsItem>>(new Map());
+  const enrichTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const enrichInFlightRef = useRef(false);
   const prefsSignatureRef = useRef("");
 
@@ -252,13 +292,13 @@ export default function NewsWidgetV2() {
       setLoading(true);
       setErrorMsg("");
       try {
-        const res = await window.electronAPI.fetchNewsFeed({
+        const res = (await window.electronAPI.fetchNewsFeed({
           topics: prefs.topics,
           customFeeds: prefs.customFeeds,
           locale: prefs.locale,
           appLang: i18n.language,
           forceRefresh,
-        });
+        })) as NewsFeedResponse | null | undefined;
 
         const nextItems = Array.isArray(res?.items) ? res.items : [];
         const nextFeedLabels =
@@ -302,7 +342,7 @@ export default function NewsWidgetV2() {
   }, [fetchFeed, prefsSignature]);
 
   const formatRelativeTime = useCallback(
-    (isoDate) => {
+    (isoDate: string | undefined) => {
       if (!isoDate) return "";
       const ts = Date.parse(isoDate);
       if (Number.isNaN(ts)) return "";
@@ -320,7 +360,7 @@ export default function NewsWidgetV2() {
     [t]
   );
 
-  const openArticle = useCallback((url) => {
+  const openArticle = useCallback((url: string | undefined) => {
     if (!isSafeHttpUrl(url)) return;
     if (window.electronAPI?.openExternalLink) {
       window.electronAPI.openExternalLink(url);
@@ -334,7 +374,7 @@ export default function NewsWidgetV2() {
     [savedItems]
   );
 
-  const toggleSaveItem = useCallback((item, e) => {
+  const toggleSaveItem = useCallback((item: NewsItem, e?: MouseEvent<HTMLButtonElement>) => {
     e?.stopPropagation?.();
     if (!item?.link) return;
     setSavedItems((prev) => {
@@ -346,7 +386,7 @@ export default function NewsWidgetV2() {
     });
   }, []);
 
-  const handleMuteSource = useCallback((item, e) => {
+  const handleMuteSource = useCallback((item: NewsItem, e?: MouseEvent<HTMLButtonElement>) => {
     e?.stopPropagation?.();
     const label = String(item?.source || "").trim();
     const key = item?.sourceKey || normalizeSourceKey(label);
@@ -378,8 +418,8 @@ export default function NewsWidgetV2() {
     [prefs.customFeeds]
   );
 
-  const feedLabelByUrl = useMemo(() => {
-    const map = {};
+  const feedLabelByUrl = useMemo<Record<string, string>>(() => {
+    const map: Record<string, string> = {};
     normalizedFeeds.forEach((feed) => {
       map[feed.url] = resolveRssDisplayLabel(feed, resolvedFeedLabels);
     });
@@ -387,7 +427,7 @@ export default function NewsWidgetV2() {
   }, [normalizedFeeds, resolvedFeedLabels]);
 
   const filterChips = useMemo(() => {
-    const chips = [];
+    const chips: Array<{ id: string; kind: "topic" | "rss"; label: string; value: string }> = [];
     (prefs.topics || []).forEach((topic) => {
       chips.push({
         id: `topic:${topic}`,
@@ -438,7 +478,7 @@ export default function NewsWidgetV2() {
   }, [activeFilter, savedItems, visibleItems]);
 
   const getItemBadgeLabel = useCallback(
-    (item) => {
+    (item: NewsItem | null | undefined) => {
       if (item?.isCustomFeed && item.feedUrl && feedLabelByUrl[item.feedUrl]) {
         return feedLabelByUrl[item.feedUrl];
       }
@@ -469,11 +509,11 @@ export default function NewsWidgetV2() {
     });
 
     try {
-      const res = await window.electronAPI.enrichNewsArticles({
+      const res = (await window.electronAPI.enrichNewsArticles({
         items: batch,
         locale: prefs.locale,
         appLang: i18n.language,
-      });
+      })) as { updates?: Record<string, NewsEnrichUpdate> } | null | undefined;
 
       const updates = res?.updates;
       if (updates && typeof updates === "object" && Object.keys(updates).length > 0) {
@@ -525,7 +565,7 @@ export default function NewsWidgetV2() {
   }, [prefs.locale, i18n.language]);
 
   const queueEnrichArticle = useCallback(
-    (item) => {
+    (item: NewsItem | null | undefined) => {
       if (!item?.link || !isSafeHttpUrl(item.link)) return;
       const needsEnrich = !item.image || item.link.includes("news.google.com/");
       if (!needsEnrich) return;
@@ -534,7 +574,7 @@ export default function NewsWidgetV2() {
       requestedEnrichRef.current.add(item.link);
       pendingEnrichRef.current.set(item.link, item);
 
-      clearTimeout(enrichTimerRef.current);
+      if (enrichTimerRef.current) clearTimeout(enrichTimerRef.current);
       enrichTimerRef.current = setTimeout(() => {
         flushEnrichBatch();
       }, 120);
@@ -543,7 +583,9 @@ export default function NewsWidgetV2() {
   );
 
   useEffect(() => {
-    return () => clearTimeout(enrichTimerRef.current);
+    return () => {
+      if (enrichTimerRef.current) clearTimeout(enrichTimerRef.current);
+    };
   }, []);
 
   useEffect(() => {
@@ -913,7 +955,7 @@ export default function NewsWidgetV2() {
   }
 
   // Shared card action buttons helper (Save + Mute source)
-  const renderCardActions = (item, onImageOverlay = false) => {
+  const renderCardActions = (item: NewsItem, onImageOverlay = false) => {
     const isSaved = savedLinkSet.has(item.link);
     const btnClass = onImageOverlay
       ? "w-7 h-7 rounded-full inline-flex items-center justify-center bg-onicord-scrim hover:bg-onicord-scrim-heavy text-onicord-on-scrim transition-colors cursor-pointer"

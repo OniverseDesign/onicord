@@ -12,23 +12,62 @@ import { parseInviteUrl } from "../../lib/inviteUtils";
 import { soundEngine } from "../../lib/soundEngine";
 import { useInternalClose } from "../../hooks/useAnimatedMount";
 
-export default function AddServerModal({ profile, onClose, onCreated }) {
+import type { UserProfile, SavedServer } from "../../types/electronAPI";
+
+interface DiscordChannelPreview {
+  discordId: string | number;
+  parentDiscordId?: string | number | null;
+  type?: string;
+  name?: string;
+  isPrivate?: boolean;
+  nsfw?: boolean;
+}
+
+interface DiscordRolePreview {
+  discordId: string | number;
+  name?: string;
+  color?: string | null;
+}
+
+interface DiscordTemplatePreview {
+  serverName?: string;
+  channels?: DiscordChannelPreview[];
+  roles?: DiscordRolePreview[];
+  afkChannelDiscordId?: string | number | null;
+  afkTimeout?: number | null;
+}
+
+export interface AddServerModalProps {
+  profile: UserProfile | null;
+  onClose: () => void;
+  onCreated: (server: SavedServer) => Promise<unknown> | unknown;
+}
+
+function getErrMessage(err: unknown): string {
+  if (err instanceof Error) return err.message;
+  if (err && typeof err === "object" && "message" in err) {
+    return String((err as { message?: unknown }).message ?? "");
+  }
+  return "";
+}
+
+export default function AddServerModal({ profile, onClose, onCreated }: AddServerModalProps) {
   const { t } = useTranslation();
   const [activeTab, setActiveTab] = useState("default");
   const [name, setName] = useState("");
-  const [icon, setIcon] = useState(null);
+  const [icon, setIcon] = useState<string | null>(null);
   const [inviteInput, setInviteInput] = useState("");
   const [templateInput, setTemplateInput] = useState("");
-  const [discordPreview, setDiscordPreview] = useState(null);
+  const [discordPreview, setDiscordPreview] = useState<DiscordTemplatePreview | null>(null);
   const [discordServerName, setDiscordServerName] = useState("");
-  const [discordIcon, setDiscordIcon] = useState(null);
-  const [selectedChannelIds, setSelectedChannelIds] = useState(() => new Set());
-  const [selectedRoleIds, setSelectedRoleIds] = useState(() => new Set());
-  const [busyAction, setBusyAction] = useState(null);
-  const [error, setError] = useState(null);
+  const [discordIcon, setDiscordIcon] = useState<string | null>(null);
+  const [selectedChannelIds, setSelectedChannelIds] = useState<Set<string>>(() => new Set());
+  const [selectedRoleIds, setSelectedRoleIds] = useState<Set<string>>(() => new Set());
+  const [busyAction, setBusyAction] = useState<"previewDiscord" | "importDiscord" | "create" | "join" | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
-  const nameInputRef = useRef(null);
-  const templateInputRef = useRef(null);
+  const nameInputRef = useRef<HTMLInputElement | null>(null);
+  const templateInputRef = useRef<HTMLInputElement | null>(null);
   const { isClosing, triggerClose } = useInternalClose(onClose, 140);
 
   const handleClose = useCallback(() => {
@@ -38,7 +77,7 @@ export default function AddServerModal({ profile, onClose, onCreated }) {
   }, [busyAction, triggerClose]);
 
   useEffect(() => {
-    const handleKeyDown = (e) => {
+    const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         handleClose();
       }
@@ -115,19 +154,19 @@ export default function AddServerModal({ profile, onClose, onCreated }) {
     let categories = 0;
     let channels = 0;
     for (const ch of discordPreview.channels || []) {
-      if (!selectedChannelIds.has(ch.discordId)) continue;
+      if (!selectedChannelIds.has(String(ch.discordId))) continue;
       if (ch.type === "category") categories += 1;
       else channels += 1;
     }
     const roles = (discordPreview.roles || []).filter((r) =>
-      selectedRoleIds.has(r.discordId)
+      selectedRoleIds.has(String(r.discordId))
     ).length;
     return { categories, channels, roles };
   }, [discordPreview, selectedChannelIds, selectedRoleIds]);
 
   const resolveDiscordError = useCallback(
-    (err) => {
-      const msg = String(err?.message || "");
+    (err: unknown) => {
+      const msg = getErrMessage(err);
       if (msg.includes("INVALID_TEMPLATE_URL")) {
         return t(
           "addServerModal.discordInvalidUrl",
@@ -169,7 +208,7 @@ export default function AddServerModal({ profile, onClose, onCreated }) {
     setBusyAction("previewDiscord");
     setError(null);
     try {
-      const preview = await window.electronAPI.previewDiscordTemplate(trimmed);
+      const preview = (await window.electronAPI?.previewDiscordTemplate(trimmed)) as DiscordTemplatePreview;
       setDiscordPreview(preview);
       setDiscordServerName(preview.serverName || "");
       setDiscordIcon(null);
@@ -186,7 +225,7 @@ export default function AddServerModal({ profile, onClose, onCreated }) {
     }
   };
 
-  const toggleChannelSelection = (ch) => {
+  const toggleChannelSelection = (ch: DiscordChannelPreview) => {
     setSelectedChannelIds((prev) => {
       const next = new Set(prev);
       const id = String(ch.discordId);
@@ -196,7 +235,7 @@ export default function AddServerModal({ profile, onClose, onCreated }) {
 
       if (ch.type === "category" && discordPreview?.channels) {
         for (const child of discordPreview.channels) {
-          if (child.parentDiscordId === id) {
+          if (String(child.parentDiscordId) === id) {
             if (willSelect) next.add(String(child.discordId));
             else next.delete(String(child.discordId));
           }
@@ -206,7 +245,7 @@ export default function AddServerModal({ profile, onClose, onCreated }) {
     });
   };
 
-  const toggleRoleSelection = (roleId) => {
+  const toggleRoleSelection = (roleId: string | number) => {
     setSelectedRoleIds((prev) => {
       const next = new Set(prev);
       const id = String(roleId);
@@ -223,7 +262,7 @@ export default function AddServerModal({ profile, onClose, onCreated }) {
     setBusyAction("importDiscord");
     setError(null);
     try {
-      const server = await window.electronAPI.importDiscordTemplate(
+      const server = (await window.electronAPI?.importDiscordTemplate(
         {
           serverName: trimmedName,
           icon: discordIcon,
@@ -235,11 +274,11 @@ export default function AddServerModal({ profile, onClose, onCreated }) {
           afkTimeout: discordPreview.afkTimeout,
         },
         profile
-      );
+      )) as SavedServer;
       await onCreated(server);
     } catch (err) {
       setError(
-        err?.message ||
+        getErrMessage(err) ||
           t("addServerModal.discordImportError", "No se pudo importar el servidor.")
       );
     } finally {
@@ -249,14 +288,14 @@ export default function AddServerModal({ profile, onClose, onCreated }) {
 
   const handleCreate = async () => {
     const trimmedName = name.trim();
-    if (!trimmedName || busyAction) return;
+    if (!trimmedName || busyAction || !window.electronAPI) return;
 
     setBusyAction("create");
     setError(null);
     try {
       let server = await window.electronAPI.createServer(
         trimmedName,
-        profile,
+        profile!,
         icon,
       );
       if (icon && server?.id && !server?.icon && window.electronAPI.updateServerSettings) {
@@ -265,14 +304,14 @@ export default function AddServerModal({ profile, onClose, onCreated }) {
       }
       await onCreated(server);
     } catch (err) {
-      setError(err.message || "Could not create server");
+      setError(getErrMessage(err) || "Could not create server");
     } finally {
       setBusyAction(null);
     }
   };
 
   const resolveInviteError = useCallback(
-    (reason) => {
+    (reason: string | undefined) => {
       switch (reason) {
         case "EXPIRED":
           return t("addServerModal.inviteExpired", "Esta invitación venció. Pedí una nueva invitación a un administrador.");
@@ -291,18 +330,18 @@ export default function AddServerModal({ profile, onClose, onCreated }) {
   );
 
   const handleJoin = async () => {
-    if (!parsedInvite.valid || busyAction) return;
+    if (!parsedInvite.valid || busyAction || !window.electronAPI) return;
 
     setBusyAction("join");
     setError(null);
     try {
-      let server = null;
+      let server: SavedServer | null = null;
       if (parsedInvite.inviteSecret && window.electronAPI?.redeemServerInvite) {
-        const res = await window.electronAPI.redeemServerInvite(
+        const res = (await window.electronAPI.redeemServerInvite(
           parsedInvite.code,
           parsedInvite.inviteSecret,
           profile
-        );
+        )) as { ok?: boolean; server?: SavedServer; reason?: string } | null;
         if (!res?.ok || !res.server) {
           setError(resolveInviteError(res?.reason));
           return;
@@ -329,15 +368,15 @@ export default function AddServerModal({ profile, onClose, onCreated }) {
         });
         if (updated) server = updated;
       }
-      await onCreated(server);
+      if (server) await onCreated(server);
     } catch (err) {
-      setError(err.message || "Could not join server");
+      setError(getErrMessage(err) || "Could not join server");
     } finally {
       setBusyAction(null);
     }
   };
 
-  const renderChannelTypeIcon = (type) => {
+  const renderChannelTypeIcon = (type: string | undefined) => {
     const iconName =
       type === "category"
         ? "folder"
@@ -382,7 +421,7 @@ export default function AddServerModal({ profile, onClose, onCreated }) {
             disabled={Boolean(busyAction)}
             value={activeTab}
             onChange={(val) => {
-              setActiveTab(val);
+              if (val) setActiveTab(val);
               setError(null);
             }}
             options={[
@@ -418,7 +457,7 @@ export default function AddServerModal({ profile, onClose, onCreated }) {
             <div className="my-6 flex justify-center">
               <AvatarPicker
                 src={icon}
-                onChange={setIcon}
+                onChange={(dataUrl) => setIcon(typeof dataUrl === "string" ? dataUrl : null)}
                 onError={setError}
                 initial={name.trim() ? name.trim().slice(0, 2).toUpperCase() : ""}
                 fallbackIcon="dns"
@@ -577,7 +616,7 @@ export default function AddServerModal({ profile, onClose, onCreated }) {
             <div className="flex items-center gap-4 mb-4">
               <AvatarPicker
                 src={discordIcon}
-                onChange={setDiscordIcon}
+                onChange={(dataUrl) => setDiscordIcon(typeof dataUrl === "string" ? dataUrl : null)}
                 onError={setError}
                 initial={
                   discordServerName.trim()
@@ -688,7 +727,7 @@ export default function AddServerModal({ profile, onClose, onCreated }) {
                     {t("addServerModal.discordRolesSection", "Roles")}
                   </p>
                   <div className="flex flex-wrap gap-1.5">
-                    {discordPreview.roles.map((r) => {
+                    {(discordPreview.roles || []).map((r) => {
                       const isChecked = selectedRoleIds.has(String(r.discordId));
                       return (
                         <label
