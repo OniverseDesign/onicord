@@ -809,7 +809,9 @@ export default function HomeView({
               onLeave={handleLeaveRoom}
               onSwitchServer={handleSelectServer}
               onRefreshServers={refreshServers}
-              onServerUpdated={onServerUpdated}
+              onServerUpdated={(updated) => {
+                if (updated?.id) onServerUpdated?.(updated as ServerLike);
+              }}
               onProfileChange={onProfileChange}
               onOpenAppSettings={handleOpenAppSettings}
               getChannelUnreadCount={getChannelUnreadCount}
@@ -929,7 +931,6 @@ export default function HomeView({
               setShowSettings(false);
               setSettingsServer(null);
             }}
-            {...({} as { servers: never; onLeave: never; onRefreshServers: never; onProfileChange: never })}
           />
         </Suspense>
       )}
