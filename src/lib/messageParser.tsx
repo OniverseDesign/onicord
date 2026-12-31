@@ -1,4 +1,4 @@
-import React from "react";
+import React, { type MouseEvent, type ReactNode } from "react";
 import ServerInviteCard from "../components/chat/ServerInviteCard";
 import InlineCustomEmoji from "../components/chat/subcomponents/InlineCustomEmoji";
 import CensoredContent from "../components/chat/subcomponents/CensoredContent";
@@ -6,11 +6,45 @@ import Tooltip from "../components/ui/Tooltip";
 import { getEmojiShortcode } from "./emojiData";
 import { parseInviteUrl } from "./inviteUtils";
 
-export function escapeRegExp(string) {
+export interface ParserUserEntry {
+  id?: string;
+  nickname?: string;
+}
+
+export interface ParserRoleEntry {
+  id?: string;
+  name?: string;
+  color?: string;
+}
+
+export interface ParseInlineStylesOptions {
+  jumbo?: boolean;
+}
+
+export interface InlineToken {
+  type: string;
+  content?: string;
+  roomCode?: string;
+  ip?: string | null;
+  port?: string | number | null;
+  fullUrl?: string;
+  label?: string;
+  url?: string;
+  animated?: boolean;
+  shortcode?: string;
+  id?: string;
+  ext?: string;
+  emoji?: string;
+  roleId?: string;
+  color?: string;
+  userId?: string;
+}
+
+export function escapeRegExp(string: string): string {
   return string.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-export function highlightText(text, query) {
+export function highlightText(text: string, query?: string | null): ReactNode {
   if (!query || !text) return text;
 
   let cleanQuery = query.toLowerCase().trim();
@@ -20,7 +54,7 @@ export function highlightText(text, query) {
     .replace(/(?:^|\s)has:\S+/gi, " ")
     .trim();
 
-  const phrases = [];
+  const phrases: string[] = [];
   cleanQuery = cleanQuery.replace(/"([^"]+)"/g, (_, p) => {
     const trimmed = p.trim();
     if (trimmed) phrases.push(trimmed);
@@ -49,8 +83,12 @@ export function highlightText(text, query) {
   );
 }
 
-export function parseRegexToken(tokens, regex, factory) {
-  const result = [];
+export function parseRegexToken(
+  tokens: InlineToken[],
+  regex: RegExp,
+  factory: (match: RegExpExecArray) => InlineToken | InlineToken[] | null
+): InlineToken[] {
+  const result: InlineToken[] = [];
   for (const token of tokens) {
     if (token.type !== "text") {
       result.push(token);
@@ -58,10 +96,10 @@ export function parseRegexToken(tokens, regex, factory) {
     }
 
     let lastIndex = 0;
-    let match;
+    let match: RegExpExecArray | null;
     regex.lastIndex = 0;
 
-    const text = token.content;
+    const text = token.content ?? "";
     let hasMatch = false;
 
     while ((match = regex.exec(text)) !== null) {
@@ -94,10 +132,10 @@ export function parseRegexToken(tokens, regex, factory) {
   }
 
   // Normalizar fusionando tokens de texto adyacentes
-  const merged = [];
+  const merged: InlineToken[] = [];
   for (const t of result) {
     if (t.type === "text" && merged.length > 0 && merged[merged.length - 1].type === "text") {
-      merged[merged.length - 1].content += t.content;
+      merged[merged.length - 1].content = `${merged[merged.length - 1].content ?? ""}${t.content ?? ""}`;
     } else {
       merged.push(t);
     }
@@ -105,8 +143,9 @@ export function parseRegexToken(tokens, regex, factory) {
   return merged;
 }
 
-const handleExternalLinkClick = (e, url) => {
+const handleExternalLinkClick = (e: MouseEvent<HTMLAnchorElement>, url: string | undefined) => {
   e.preventDefault();
+  if (!url) return;
   if (window.electronAPI?.openExternalLink) {
     window.electronAPI.openExternalLink(url);
   } else {
@@ -119,12 +158,12 @@ const CUSTOM_EMOJI_MESSAGE_REGEX =
 const UNICODE_EMOJI_SEQUENCE_REGEX =
   /(?:\p{Extended_Pictographic}(?:\uFE0F|\p{Emoji_Modifier})?(?:\u200D\p{Extended_Pictographic}(?:\uFE0F|\p{Emoji_Modifier})?)*|[\u2600-\u27BF]\uFE0F?)/gu;
 
-export function redactSpoilersForPreview(text, placeholder = "[spoiler]") {
-  if (!text || typeof text !== "string") return text || "";
+export function redactSpoilersForPreview(text: unknown, placeholder = "[spoiler]"): string {
+  if (!text || typeof text !== "string") return typeof text === "string" ? text : "";
   return text.replace(/\|\|([^|](?:[\s\S]*?[^|])?)\|\|/g, placeholder);
 }
 
-export function isJumboEmojiOnlyMessage(text) {
+export function isJumboEmojiOnlyMessage(text: unknown): boolean {
   if (!text || typeof text !== "string") return false;
   const trimmed = text.trim();
   if (!trimmed || trimmed.includes("`") || trimmed.includes("||")) return false;
@@ -145,15 +184,15 @@ export function isJumboEmojiOnlyMessage(text) {
 }
 
 export function parseInlineStyles(
-  text,
-  allUsers = [],
+  text: string | null | undefined,
+  allUsers: ParserUserEntry[] = [],
   searchQuery = "",
-  roles = [],
-  options = {},
-) {
+  roles: ParserRoleEntry[] = [],
+  options: ParseInlineStylesOptions = {},
+): ReactNode[] {
   if (!text) return [];
 
-  let tokens = [{ type: "text", content: text }];
+  let tokens: InlineToken[] = [{ type: "text", content: text }];
 
   // 1. Inline code blocks (`...`) first to protect exact code literals
   tokens = parseRegexToken(tokens, /`([^`]+)`/g, (match) => ({
@@ -320,13 +359,13 @@ export function parseInlineStyles(
   if (hasAtMentionCandidate) {
     // 2. Match known Role names (sort longest names first for multi-word roles)
     const validRoles = (roles || [])
-      .filter((r) => r && r.name && typeof r.name === "string" && r.name.trim())
+      .filter((r): r is ParserRoleEntry & { name: string } => Boolean(r && r.name && typeof r.name === "string" && r.name.trim()))
       .sort((a, b) => b.name.length - a.name.length);
 
     for (const role of validRoles) {
       const escapedName = role.name.replace(/[-[\]{}()*+?.,\\^$|#\s]/g, "\\$&");
       const roleRegex = new RegExp(`@(${escapedName})(?=[\\s,.!?;:]|$)`, "gi");
-      tokens = parseRegexToken(tokens, roleRegex, (match) => ({
+      tokens = parseRegexToken(tokens, roleRegex, () => ({
         type: "roleMention",
         content: role.name,
         roleId: role.id,
@@ -336,13 +375,13 @@ export function parseInlineStyles(
 
     // 3. Match known User nicknames (sort longest nicknames first)
     const validUsers = (allUsers || [])
-      .filter((u) => u && u.nickname && typeof u.nickname === "string" && u.nickname.trim())
+      .filter((u): u is ParserUserEntry & { nickname: string } => Boolean(u && u.nickname && typeof u.nickname === "string" && u.nickname.trim()))
       .sort((a, b) => b.nickname.length - a.nickname.length);
 
     for (const user of validUsers) {
       const escapedNick = user.nickname.replace(/[-[\]{}()*+?.,\\^$|#\s]/g, "\\$&");
       const userRegex = new RegExp(`@(${escapedNick})(?=[\\s,.!?;:]|$)`, "gi");
-      tokens = parseRegexToken(tokens, userRegex, (match) => ({
+      tokens = parseRegexToken(tokens, userRegex, () => ({
         type: "mention",
         content: user.nickname,
         userId: user.id,
@@ -498,7 +537,7 @@ export function parseInlineStyles(
         );
       case "text":
       default:
-        return highlightText(token.content, searchQuery);
+        return highlightText(token.content ?? "", searchQuery);
     }
   });
 }

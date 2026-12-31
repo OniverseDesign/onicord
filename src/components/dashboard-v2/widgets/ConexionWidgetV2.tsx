@@ -5,6 +5,31 @@ import WidgetShell from "../primitives/WidgetShell";
 import HeroMetric from "../primitives/HeroMetric";
 import RadialTickGauge from "../primitives/RadialTickGauge";
 
+interface ConnectionPeer {
+  id?: string;
+  nickname?: string;
+  avatar?: string | null;
+  online?: boolean;
+  ping?: number | null;
+}
+
+interface MeshParticle {
+  tx: number;
+  ty: number;
+  p: number;
+  speed: number;
+  dir: number;
+}
+
+export interface ConexionWidgetV2Props {
+  connectedServer?: unknown;
+  activeConnectionsCount?: number;
+  peers?: ConnectionPeer[];
+  ping?: number;
+  profile?: { avatar?: string | null } | null;
+  isActive?: boolean;
+}
+
 export default function ConexionWidgetV2({
   connectedServer,
   activeConnectionsCount = 0,
@@ -12,14 +37,14 @@ export default function ConexionWidgetV2({
   ping = 0,
   profile,
   isActive = true,
-}) {
+}: ConexionWidgetV2Props) {
   const { t } = useTranslation();
   const { sizeMode } = useWidgetLayout();
-  const canvasRef = useRef(null);
-  const hostRef = useRef(null);
-  const imageCache = useRef({});
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const hostRef = useRef<HTMLDivElement | null>(null);
+  const imageCache = useRef<Record<string, HTMLImageElement | "loading" | "error">>({});
   const timeRef = useRef(0);
-  const particlesRef = useRef([]);
+  const particlesRef = useRef<MeshParticle[]>([]);
   const [, setImgTick] = useState(0);
 
   const onlinePeers = useMemo(
@@ -34,7 +59,7 @@ export default function ConexionWidgetV2({
     return Math.round(100 - penalty);
   }, [connectedServer, activeConnectionsCount, ping]);
 
-  const getLoadedImage = (url) => {
+  const getLoadedImage = (url: string | null | undefined): HTMLImageElement | null => {
     if (!url) return null;
     const cached = imageCache.current[url];
     if (cached === "loading" || cached === "error") return null;
@@ -59,7 +84,8 @@ export default function ConexionWidgetV2({
     const canvas = canvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext("2d");
-    let rafId;
+    if (!ctx) return;
+    let rafId = 0;
 
     const syncCanvasSize = () => {
       const rect = canvas.getBoundingClientRect();

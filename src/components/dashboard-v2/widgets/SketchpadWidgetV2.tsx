@@ -1,37 +1,91 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { useTranslation } from "react-i18next";
 import MaterialIcon from "../../icons/MaterialIcon";
 import Tooltip from "../../ui/Tooltip";
 import ColorPickerPopout, { isLightHex } from "../../ui/ColorPickerPopout";
 import { triggerServerFlameInteraction } from "../../../lib/flameService";
-import { cn } from "../../../lib/cn";
 import { useWidgetLayout } from "../WidgetLayoutContext";
 import WidgetShell from "../primitives/WidgetShell";
 
 const DEFAULT_BRUSH_COLOR = "#33CCFF";
 
-export default function SketchpadWidgetV2({ connectedServer, profile }) {
+function findLastIncompleteStroke(
+  strokes: SketchStroke[],
+  userId: string
+): SketchStroke | undefined {
+  for (let i = strokes.length - 1; i >= 0; i--) {
+    const s = strokes[i];
+    if (s.userId === userId && !s.isComplete) return s;
+  }
+  return undefined;
+}
+
+interface SketchPoint {
+  x: number;
+  y: number;
+}
+
+interface SketchStroke {
+  points: SketchPoint[];
+  color: string;
+  width: number;
+  userId: string;
+  nickname: string;
+  isEraser: boolean;
+  isComplete?: boolean;
+}
+
+interface RemoteSketchCursor {
+  nickname: string;
+  x: number;
+  y: number;
+  color: string;
+  time: number;
+}
+
+interface SketchDrawEvent {
+  serverId?: string;
+  userId?: string;
+  nickname?: string;
+  type?: "cursor" | "draw" | "stroke-end" | "clear" | string;
+  x?: number;
+  y?: number;
+  x0?: number;
+  y0?: number;
+  x1?: number;
+  y1?: number;
+  color?: string;
+  width?: number;
+  isEraser?: boolean;
+}
+
+export interface SketchpadWidgetV2Props {
+  connectedServer?: { roomCode?: string; id?: string; name?: string } | null;
+  profile?: { id?: string; nickname?: string; [key: string]: unknown } | null;
+}
+
+export default function SketchpadWidgetV2({ connectedServer, profile }: SketchpadWidgetV2Props) {
   const { t } = useTranslation();
   const { sizeMode } = useWidgetLayout();
 
-  const canvasRef = useRef(null);
-  const hostRef = useRef(null);
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const hostRef = useRef<HTMLDivElement | null>(null);
   const isDrawing = useRef(false);
-  const currentStroke = useRef(null);
+  const currentStroke = useRef<SketchStroke | null>(null);
   const spacePressed = useRef(false);
   const panStart = useRef({ x: 0, y: 0 });
 
   const [currentColor, setCurrentColor] = useState(DEFAULT_BRUSH_COLOR);
   const [brushWidth, setBrushWidth] = useState(4);
-  const [activeTool, setActiveTool] = useState("brush");
-  const [remoteCursors, setRemoteCursors] = useState({});
+  const [activeTool, setActiveTool] = useState<"brush" | "eraser" | "pan">("brush");
+  const [remoteCursors, setRemoteCursors] = useState<Record<string, RemoteSketchCursor>>({});
   const [canvasSize, setCanvasSize] = useState({ w: 0, h: 0 });
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const [isPanning, setIsPanning] = useState(false);
   const [isSpaceDown, setIsSpaceDown] = useState(false);
-  const [strokes, setStrokes] = useState([]);
-  const [undoneStrokes, setUndoneStrokes] = useState([]);
+  const [strokes, setStrokes] = useState<SketchStroke[]>([]);
+  const [undoneStrokes, setUndoneStrokes] = useState<SketchStroke[]>([]);
   const [toolsExpanded, setToolsExpanded] = useState(false);
 
   // Live refs so pointer/wheel/draw handlers never read stale closures
@@ -77,20 +131,24 @@ export default function SketchpadWidgetV2({ connectedServer, profile }) {
     lastLoadedServerId.current = serverId;
   }, [serverId]);
 
-  const updateAndSaveStrokes = (updater) => {
+  const updateAndSaveStrokes = (
+    updater: SketchStroke[] | ((prev: SketchStroke[]) => SketchStroke[])
+  ) => {
     setStrokes((prev) => {
       const next = typeof updater === "function" ? updater(prev) : updater;
       strokesRef.current = next;
       if (serverId === lastLoadedServerId.current) {
         try {
           localStorage.setItem(`onicord_sketchpad_strokes_${serverId}`, JSON.stringify(next));
-        } catch {}
+        } catch {
+          // ignore storage quota errors
+        }
       }
       return next;
     });
   };
 
-  const drawStroke = (ctx, stroke) => {
+  const drawStroke = (ctx: CanvasRenderingContext2D, stroke: SketchStroke) => {
     if (!stroke?.points || stroke.points.length === 0) return;
     ctx.save();
     if (stroke.isEraser) {
@@ -139,6 +197,7 @@ export default function SketchpadWidgetV2({ connectedServer, profile }) {
     if (!w || !h) return;
 
     const ctx = canvas.getContext("2d");
+    if (!ctx) return;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, w, h);
 
@@ -178,7 +237,7 @@ export default function SketchpadWidgetV2({ connectedServer, profile }) {
 
   // Spacebar panning support when hovering or focused on sketchpad
   useEffect(() => {
-    const onDown = (e) => {
+    const onDown = (e: KeyboardEvent) => {
       if (e.code !== "Space") return;
       const activeEl = document.activeElement;
       if (activeEl?.tagName === "INPUT" || activeEl?.tagName === "TEXTAREA") return;
@@ -198,7 +257,7 @@ export default function SketchpadWidgetV2({ connectedServer, profile }) {
         redrawRef.current();
       }
     };
-    const onUp = (e) => {
+    const onUp = (e: KeyboardEvent) => {
       if (e.code === "Space") resetSpace();
     };
     window.addEventListener("keydown", onDown);
@@ -238,18 +297,20 @@ export default function SketchpadWidgetV2({ connectedServer, profile }) {
   // P2P sketchpad sync listener
   useEffect(() => {
     if (!window.electronAPI?.onSketchDraw) return;
-    const unsub = window.electronAPI.onSketchDraw((data) => {
-      if (data.serverId !== serverId) return;
+    const unsub = window.electronAPI.onSketchDraw((raw: unknown) => {
+      const data = raw as SketchDrawEvent;
+      if (!data || data.serverId !== serverId) return;
       const myId = profile?.id || "self";
-      if (data.userId === myId) return;
+      if (!data.userId || data.userId === myId) return;
+      const remoteUserId = data.userId;
 
       if (data.type === "cursor") {
         setRemoteCursors((prev) => ({
           ...prev,
-          [data.userId]: {
+          [remoteUserId]: {
             nickname: data.nickname || "User",
-            x: data.x,
-            y: data.y,
+            x: data.x ?? 0,
+            y: data.y ?? 0,
             color: data.color || DEFAULT_BRUSH_COLOR,
             time: Date.now(),
           },
@@ -257,26 +318,26 @@ export default function SketchpadWidgetV2({ connectedServer, profile }) {
       } else if (data.type === "draw") {
         setStrokes((prev) => {
           const updated = [...prev];
-          let stroke = updated.findLast((s) => s.userId === data.userId && !s.isComplete);
+          let stroke = findLastIncompleteStroke(updated, remoteUserId);
           if (!stroke) {
             stroke = {
-              points: [{ x: data.x0, y: data.y0 }],
-              color: data.color,
-              width: data.width,
-              userId: data.userId,
-              nickname: data.nickname,
-              isEraser: data.isEraser,
+              points: [{ x: data.x0 ?? 0, y: data.y0 ?? 0 }],
+              color: data.color || DEFAULT_BRUSH_COLOR,
+              width: data.width ?? 4,
+              userId: remoteUserId,
+              nickname: data.nickname || "User",
+              isEraser: Boolean(data.isEraser),
             };
             updated.push(stroke);
           }
-          stroke.points.push({ x: data.x1, y: data.y1 });
+          stroke.points.push({ x: data.x1 ?? 0, y: data.y1 ?? 0 });
           strokesRef.current = updated;
           return updated;
         });
       } else if (data.type === "stroke-end") {
         updateAndSaveStrokes((prev) => {
           const updated = [...prev];
-          const stroke = updated.findLast((s) => s.userId === data.userId && !s.isComplete);
+          const stroke = findLastIncompleteStroke(updated, remoteUserId);
           if (stroke) stroke.isComplete = true;
           return updated;
         });
@@ -335,13 +396,13 @@ export default function SketchpadWidgetV2({ connectedServer, profile }) {
     return () => obs.disconnect();
   }, []);
 
-  const getPos = (e) => {
+  const getPos = (e: { clientX: number; clientY: number }) => {
     const rect = canvasRef.current?.getBoundingClientRect();
     if (!rect) return { x: 0, y: 0 };
     return { x: e.clientX - rect.left, y: e.clientY - rect.top };
   };
 
-  const handlePointerDown = (e) => {
+  const handlePointerDown = (e: ReactPointerEvent<HTMLCanvasElement>) => {
     e.stopPropagation();
     e.preventDefault();
     hostRef.current?.focus({ preventScroll: true });
@@ -378,7 +439,7 @@ export default function SketchpadWidgetV2({ connectedServer, profile }) {
     }
   };
 
-  const handlePointerMove = (e) => {
+  const handlePointerMove = (e: ReactPointerEvent<HTMLCanvasElement>) => {
     const pos = getPos(e);
     mousePosRef.current = pos;
 
@@ -433,7 +494,7 @@ export default function SketchpadWidgetV2({ connectedServer, profile }) {
     redrawCanvas();
   };
 
-  const handlePointerUp = (e) => {
+  const handlePointerUp = (e: ReactPointerEvent<HTMLCanvasElement>) => {
     e?.currentTarget?.releasePointerCapture?.(e.pointerId);
 
     if (isPanningRef.current) {
@@ -464,7 +525,7 @@ export default function SketchpadWidgetV2({ connectedServer, profile }) {
     }
   };
 
-  const handleWheel = (e) => {
+  const handleWheel = (e: WheelEvent) => {
     e.preventDefault();
     const pos = getPos(e);
     const currZoom = zoomRef.current;
@@ -481,13 +542,13 @@ export default function SketchpadWidgetV2({ connectedServer, profile }) {
     setPan(nextPan);
   };
 
-  const handleWheelRef = useRef(null);
+  const handleWheelRef = useRef<((e: WheelEvent) => void) | null>(null);
   handleWheelRef.current = handleWheel;
 
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
-    const onNativeWheel = (e) => handleWheelRef.current?.(e);
+    const onNativeWheel = (e: WheelEvent) => handleWheelRef.current?.(e);
     canvas.addEventListener("wheel", onNativeWheel, { passive: false });
     return () => canvas.removeEventListener("wheel", onNativeWheel);
   }, []);
@@ -497,7 +558,7 @@ export default function SketchpadWidgetV2({ connectedServer, profile }) {
       if (prev.length === 0) return prev;
       const copy = [...prev];
       const popped = copy.pop();
-      setUndoneStrokes((u) => [...u, popped]);
+      if (popped) setUndoneStrokes((u) => [...u, popped]);
       return copy;
     });
   };
@@ -507,7 +568,7 @@ export default function SketchpadWidgetV2({ connectedServer, profile }) {
     const copy = [...undoneStrokes];
     const popped = copy.pop();
     setUndoneStrokes(copy);
-    updateAndSaveStrokes((prev) => [...prev, popped]);
+    if (popped) updateAndSaveStrokes((prev) => [...prev, popped]);
   };
 
   const handleClear = () => {
@@ -518,7 +579,7 @@ export default function SketchpadWidgetV2({ connectedServer, profile }) {
     }
   };
 
-  const handleKeyDown = (e) => {
+  const handleKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>) => {
     if (!(e.ctrlKey || e.metaKey)) return;
     if (e.key.toLowerCase() === "z") {
       e.preventDefault();

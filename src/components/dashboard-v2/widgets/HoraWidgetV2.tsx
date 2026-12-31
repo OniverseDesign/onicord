@@ -6,10 +6,21 @@ import WidgetShell from "../primitives/WidgetShell";
 import DotMatrixText from "../primitives/DotMatrixText";
 
 const HORA_STYLE_KEY = "onicord_v2_hora_style";
-const STYLES = ["swiss", "matrix", "analog"];
-const STYLE_LABELS = { swiss: "DIG", matrix: "LED", analog: "ANA" };
+const STYLES = ["swiss", "matrix", "analog"] as const;
+type ClockStyle = (typeof STYLES)[number];
+const STYLE_LABELS: Record<ClockStyle, string> = { swiss: "DIG", matrix: "LED", analog: "ANA" };
 
-function AnalogClockFace({ hours, minutes, seconds, compact = false }) {
+function AnalogClockFace({
+  hours,
+  minutes,
+  seconds,
+  compact = false,
+}: {
+  hours: number;
+  minutes: number;
+  seconds: number;
+  compact?: boolean;
+}) {
   const secRad = ((seconds * 6) * Math.PI) / 180;
   const minRad = ((minutes * 6 + seconds * 0.1) * Math.PI) / 180;
   const hourRad = (((hours % 12) * 30 + minutes * 0.5) * Math.PI) / 180;
@@ -90,14 +101,18 @@ function AnalogClockFace({ hours, minutes, seconds, compact = false }) {
   );
 }
 
-export default function HoraWidgetV2({ isActive = true }) {
+export interface HoraWidgetV2Props {
+  isActive?: boolean;
+}
+
+export default function HoraWidgetV2({ isActive = true }: HoraWidgetV2Props) {
   const { t, i18n } = useTranslation();
   const { sizeMode } = useWidgetLayout();
   const [now, setNow] = useState(() => new Date());
-  const [clockStyle, setClockStyle] = useState(() => {
+  const [clockStyle, setClockStyle] = useState<ClockStyle>(() => {
     try {
       const saved = localStorage.getItem(HORA_STYLE_KEY);
-      return STYLES.includes(saved) ? saved : "swiss";
+      return saved && STYLES.includes(saved as ClockStyle) ? (saved as ClockStyle) : "swiss";
     } catch {
       return "swiss";
     }

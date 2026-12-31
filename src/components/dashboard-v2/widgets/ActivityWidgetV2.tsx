@@ -11,7 +11,31 @@ import { useWidgetLayout } from "../WidgetLayoutContext";
 import WidgetShell from "../primitives/WidgetShell";
 import SegmentedBlockBar from "../primitives/SegmentedBlockBar";
 
-function formatElapsed(startTime) {
+interface ActivityGameEntry {
+  name: string;
+  cover?: string | null;
+  type?: string;
+  source?: string;
+  isCatalog?: boolean;
+  totalSeconds: number;
+  lastPlayed: number;
+  startTime?: number;
+}
+
+export interface ActiveGameInput {
+  name?: string;
+  cover?: string | null;
+  type?: string;
+  source?: string;
+  isCatalog?: boolean;
+  startTime?: number;
+}
+
+export interface ActivityWidgetV2Props {
+  activeGame?: ActiveGameInput | null;
+}
+
+function formatElapsed(startTime: number | null | undefined): string {
   if (!startTime) return "00:00";
   const diff = Math.max(0, Math.floor((Date.now() - startTime) / 1000));
   const h = Math.floor(diff / 3600);
@@ -22,10 +46,22 @@ function formatElapsed(startTime) {
   return h > 0 ? `${h}:${mm}:${ss}` : `${mm}:${ss}`;
 }
 
-function ActivityCardV2({ game, isActive, elapsed, isDarkSurface, compact = false }) {
+function ActivityCardV2({
+  game,
+  isActive,
+  elapsed,
+  isDarkSurface,
+  compact = false,
+}: {
+  game: ActivityGameEntry;
+  isActive: boolean;
+  elapsed: string;
+  isDarkSurface: boolean;
+  compact?: boolean;
+}) {
   const { t } = useTranslation();
-  const containerRef = useRef(null);
-  const textRef = useRef(null);
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const textRef = useRef<HTMLParagraphElement | null>(null);
   const [isOverflowing, setIsOverflowing] = useState(false);
 
   useEffect(() => {
@@ -160,15 +196,18 @@ function ActivityCardV2({ game, isActive, elapsed, isDarkSurface, compact = fals
   );
 }
 
-export default function ActivityWidgetV2({ activeGame = null }) {
+export default function ActivityWidgetV2({ activeGame = null }: ActivityWidgetV2Props) {
   const { t } = useTranslation();
   const { sizeMode, isDarkSurface } = useWidgetLayout();
-  const [playtimeMap, setPlaytimeMap] = useState(() => getPlaytimeData());
+  const [playtimeMap, setPlaytimeMap] = useState<Record<string, ActivityGameEntry>>(
+    () => (getPlaytimeData() as unknown as Record<string, ActivityGameEntry>) || {}
+  );
   const [elapsed, setElapsed] = useState("00:00");
 
   useEffect(() => {
-    const onUpdate = (e) => {
-      if (e.detail) setPlaytimeMap(e.detail);
+    const onUpdate = (e: Event) => {
+      const detail = (e as CustomEvent<Record<string, ActivityGameEntry>>).detail;
+      if (detail) setPlaytimeMap(detail);
     };
     window.addEventListener("onicord-playtime-updated", onUpdate);
     return () => window.removeEventListener("onicord-playtime-updated", onUpdate);
@@ -182,7 +221,7 @@ export default function ActivityWidgetV2({ activeGame = null }) {
   );
 
   useEffect(() => {
-    if (!isValidActiveGame) return;
+    if (!isValidActiveGame || !activeGame) return;
     const start = activeGame.startTime || Date.now();
     setElapsed(formatElapsed(start));
     const id = setInterval(() => setElapsed(formatElapsed(start)), 1000);
@@ -190,8 +229,8 @@ export default function ActivityWidgetV2({ activeGame = null }) {
   }, [isValidActiveGame, activeGame?.name, activeGame?.startTime]);
 
   const gamesList = useMemo(() => {
-    const map = { ...playtimeMap };
-    if (isValidActiveGame && !map[activeGame.name]) {
+    const map: Record<string, ActivityGameEntry> = { ...playtimeMap };
+    if (isValidActiveGame && activeGame?.name && !map[activeGame.name]) {
       map[activeGame.name] = {
         name: activeGame.name,
         cover: activeGame.cover || null,

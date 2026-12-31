@@ -1,7 +1,28 @@
 import { useEffect, useRef } from "react";
-import SandboxedPluginFrame from "../../plugins/SandboxedPluginFrame";
+import SandboxedPluginFrame, {
+  type PluginWidgetDescriptor,
+  type SandboxedPluginFrameProps,
+} from "../../plugins/SandboxedPluginFrame";
 import { useWidgetLayout } from "../WidgetLayoutContext";
 import WidgetShell from "../primitives/WidgetShell";
+
+export interface PluginWidgetMeta extends PluginWidgetDescriptor {
+  title?: string;
+  badgeText?: string;
+  frameless?: boolean;
+  [key: string]: unknown;
+}
+
+export interface PluginWidgetAdapterV2Props {
+  widgetMeta?: PluginWidgetMeta | null;
+  roomCode?: string | null;
+  peerId?: string | null;
+  profile?: SandboxedPluginFrameProps["profile"];
+  activeGame?: SandboxedPluginFrameProps["activeGame"];
+  voiceState?: SandboxedPluginFrameProps["voice"];
+  serverDetails?: SandboxedPluginFrameProps["server"];
+  setCustomBackground?: SandboxedPluginFrameProps["setCustomBackground"];
+}
 
 export default function PluginWidgetAdapterV2({
   widgetMeta,
@@ -12,10 +33,10 @@ export default function PluginWidgetAdapterV2({
   voiceState,
   serverDetails,
   setCustomBackground,
-}) {
+}: PluginWidgetAdapterV2Props) {
   const { cols, rows, widthPx, heightPx, sizeMode, isCustomizing, customizeButtons } =
     useWidgetLayout();
-  const frameHostRef = useRef(null);
+  const frameHostRef = useRef<HTMLDivElement | null>(null);
   const isFrameless = Boolean(widgetMeta?.frameless);
 
   useEffect(() => {
@@ -33,15 +54,17 @@ export default function PluginWidgetAdapterV2({
         },
         "*"
       );
-    } catch {}
+    } catch {
+      // ignore cross-origin postMessage errors
+    }
   }, [sizeMode, cols, rows, widthPx, heightPx]);
 
   const frameContent = (
     <div ref={frameHostRef} className="w-full h-full min-h-0 relative overflow-hidden">
       <SandboxedPluginFrame
         widget={widgetMeta}
-        roomCode={roomCode}
-        peerId={peerId}
+        roomCode={roomCode ?? undefined}
+        peerId={peerId ?? undefined}
         profile={profile}
         server={serverDetails}
         voice={voiceState}

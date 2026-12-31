@@ -12,10 +12,10 @@ import ConcentricRings from "../primitives/ConcentricRings";
 const HISTORY_LIMIT = 24;
 
 const telemetryCache = {
-  cpuHistory: Array(16).fill(0),
-  ramHistory: Array(16).fill(0),
-  gpuHistory: Array(16).fill(0),
-  netHistory: Array(16).fill(0),
+  cpuHistory: Array<number>(16).fill(0),
+  ramHistory: Array<number>(16).fill(0),
+  gpuHistory: Array<number>(16).fill(0),
+  netHistory: Array<number>(16).fill(0),
   cpuNum: 0,
   ramNum: 0,
   gpuNum: 0,
@@ -26,31 +26,38 @@ const telemetryCache = {
   netText: "0.0 KB/s",
 };
 
-function parseRamMb(ramStr) {
+interface HardwareMetricsSnapshot {
+  cpuText?: string;
+  ramText?: string;
+  gpuText?: string;
+  netText?: string;
+  cpuNum?: number;
+  ramNum?: number;
+  gpuNum?: number;
+  netKbs?: number;
+}
+
+function parseRamMb(ramStr: string | null | undefined): number {
   const num = parseFloat(String(ramStr || "0").replace(/[^\d.]/g, ""));
   return Number.isFinite(num) ? num : 0;
 }
 
-function parseNetKbs(netStr) {
+function parseNetKbs(netStr: string | null | undefined): number {
   const str = String(netStr || "0");
   const num = parseFloat(str.replace(/[^\d.]/g, "")) || 0;
   if (str.toUpperCase().includes("MB/S")) return num * 1024;
   return num;
 }
 
-const MODES = [
-  { id: "all", label: "ALL" },
-  { id: "cpu", label: "CPU" },
-  { id: "ram", label: "RAM" },
-  { id: "gpu", label: "GPU" },
-  { id: "net", label: "NET" },
-];
+export interface HardwareWidgetV2Props {
+  ping?: number;
+  activeConnectionsCount?: number;
+  isActive?: boolean;
+}
 
 export default function HardwareWidgetV2({
-  ping = 0,
-  activeConnectionsCount = 0,
   isActive = true,
-}) {
+}: HardwareWidgetV2Props) {
   const { t } = useTranslation();
   const { sizeMode } = useWidgetLayout();
   const [selectedMetric, setSelectedMetric] = useState("cpu");
@@ -72,16 +79,16 @@ export default function HardwareWidgetV2({
         let netVal = 0;
 
         if (api.getHardwareMetrics) {
-          const snap = await api.getHardwareMetrics();
+          const snap = (await api.getHardwareMetrics()) as HardwareMetricsSnapshot | null;
           if (snap) {
             cpuText = snap.cpuText ?? "0.0";
             ramText = snap.ramText ?? "0 MB";
             gpuText = snap.gpuText ?? "0.0";
             netText = snap.netText ?? "0.0 KB/s";
-            cpuVal = Number.isFinite(snap.cpuNum) ? snap.cpuNum : parseFloat(cpuText) || 0;
-            ramVal = Number.isFinite(snap.ramNum) ? snap.ramNum : parseRamMb(ramText);
-            gpuVal = Number.isFinite(snap.gpuNum) ? snap.gpuNum : parseFloat(gpuText) || 0;
-            netVal = Number.isFinite(snap.netKbs) ? snap.netKbs : parseNetKbs(netText);
+            cpuVal = Number.isFinite(snap.cpuNum) ? snap.cpuNum! : parseFloat(cpuText) || 0;
+            ramVal = Number.isFinite(snap.ramNum) ? snap.ramNum! : parseRamMb(ramText);
+            gpuVal = Number.isFinite(snap.gpuNum) ? snap.gpuNum! : parseFloat(gpuText) || 0;
+            netVal = Number.isFinite(snap.netKbs) ? snap.netKbs! : parseNetKbs(netText);
           }
         } else {
           const [cpu, ram, gpu, net] = await Promise.all([
@@ -90,10 +97,10 @@ export default function HardwareWidgetV2({
             api.getRealGPU?.(),
             api.getNetworkSpeed?.(),
           ]);
-          cpuText = cpu || "0.0";
-          ramText = ram || "0 MB";
-          gpuText = gpu || "0.0";
-          netText = net || "0.0 KB/s";
+          cpuText = String(cpu || "0.0");
+          ramText = String(ram || "0 MB");
+          gpuText = String(gpu || "0.0");
+          netText = String(net || "0.0 KB/s");
           cpuVal = Math.max(0, parseFloat(cpuText) || 0);
           ramVal = parseRamMb(ramText);
           gpuVal = Math.max(0, parseFloat(gpuText) || 0);
@@ -117,7 +124,9 @@ export default function HardwareWidgetV2({
         if (isActive) {
           setTick((v) => v + 1);
         }
-      } catch {}
+      } catch {
+        // ignore hardware polling errors
+      }
     };
 
     sample();
@@ -134,7 +143,7 @@ export default function HardwareWidgetV2({
           ? telemetryCache.netHistory.map((v, i) => ({ id: i, label: `${i + 1}`, value: v }))
           : telemetryCache.cpuHistory.map((v, i) => ({ id: i, label: `${i + 1}`, value: v }));
 
-  const formatActiveVal = (v) => {
+  const formatActiveVal = (v: number): string => {
     if (selectedMetric === "ram") return `${Math.round(v)} MB`;
     if (selectedMetric === "net") return `${v.toFixed(1)} KB/s`;
     return `${v.toFixed(1)}%`;

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import MaterialIcon from "../../icons/MaterialIcon";
 import Tooltip from "../../ui/Tooltip";
@@ -7,6 +7,30 @@ import {
   normalizeCustomFeeds,
   resolveRssDisplayLabel,
 } from "../../../lib/bento-v2/newsHelpers";
+
+interface MutedNewsSource {
+  key: string;
+  label: string;
+}
+
+interface CustomNewsFeedInput {
+  url: string;
+  label?: string;
+}
+
+export interface NewsPrefs {
+  topics?: string[];
+  customFeeds?: Array<CustomNewsFeedInput | string>;
+  mutedSources?: MutedNewsSource[];
+  locale?: string;
+  [key: string]: unknown;
+}
+
+export interface NewsInlineSettingsProps {
+  prefs: NewsPrefs;
+  onChangePrefs: (updater: (prev: NewsPrefs) => NewsPrefs) => void;
+  resolvedFeedLabels?: Record<string, string>;
+}
 
 const SUGGESTED_CATEGORY_KEYS = [
   "tech",
@@ -33,7 +57,7 @@ export default function NewsInlineSettings({
   prefs,
   onChangePrefs,
   resolvedFeedLabels = {},
-}) {
+}: NewsInlineSettingsProps) {
   const { t } = useTranslation();
   const [activeTab, setActiveTab] = useState("topics");
   const [topicInput, setTopicInput] = useState("");
@@ -46,10 +70,10 @@ export default function NewsInlineSettings({
   const mutedSources = prefs?.mutedSources || [];
   const locale = prefs?.locale || "auto";
 
-  const hasTopic = (label) =>
+  const hasTopic = (label: string) =>
     topics.some((item) => item.toLowerCase() === String(label || "").trim().toLowerCase());
 
-  const handleAddTopic = (e) => {
+  const handleAddTopic = (e?: FormEvent<HTMLFormElement>) => {
     e?.preventDefault?.();
     const cleaned = topicInput.trim();
     if (!cleaned) return;
@@ -62,14 +86,14 @@ export default function NewsInlineSettings({
     setTopicInput("");
   };
 
-  const handleRemoveTopic = (target) => {
+  const handleRemoveTopic = (target: string) => {
     onChangePrefs((prev) => ({
       ...prev,
       topics: (prev.topics || []).filter((item) => item !== target),
     }));
   };
 
-  const handleToggleSuggested = (label) => {
+  const handleToggleSuggested = (label: string) => {
     if (hasTopic(label)) {
       onChangePrefs((prev) => ({
         ...prev,
@@ -85,7 +109,7 @@ export default function NewsInlineSettings({
     }
   };
 
-  const handleAddRss = (e) => {
+  const handleAddRss = (e?: FormEvent<HTMLFormElement>) => {
     e?.preventDefault?.();
     const raw = rssInput.trim();
     if (!raw) return;
@@ -117,7 +141,7 @@ export default function NewsInlineSettings({
     }
   };
 
-  const handleRemoveRss = (feedUrl) => {
+  const handleRemoveRss = (feedUrl: string) => {
     onChangePrefs((prev) => ({
       ...prev,
       customFeeds: normalizeCustomFeeds(prev.customFeeds).filter(
@@ -126,14 +150,14 @@ export default function NewsInlineSettings({
     }));
   };
 
-  const handleUnmuteSource = (sourceKey) => {
+  const handleUnmuteSource = (sourceKey: string) => {
     onChangePrefs((prev) => ({
       ...prev,
       mutedSources: (prev.mutedSources || []).filter((m) => m.key !== sourceKey),
     }));
   };
 
-  const formatFeedHost = (urlStr) => {
+  const formatFeedHost = (urlStr: string) => {
     try {
       const u = new URL(urlStr);
       return `${u.hostname.replace(/^www\./i, "")}${u.pathname !== "/" ? u.pathname : ""}`;

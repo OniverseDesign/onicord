@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type Dispatch, type MouseEvent, type RefObject, type SetStateAction } from "react";
 import { useTranslation } from "react-i18next";
 import MaterialIcon from "../../icons/MaterialIcon";
 import MusicProgressBar from "../../ui/MusicProgressBar";
@@ -8,12 +8,61 @@ import { useWidgetLayout } from "../WidgetLayoutContext";
 import WidgetShell from "../primitives/WidgetShell";
 import { useMusicPlaybackStore } from "../../../stores/useMusicPlaybackStore";
 
-export default function MusicPlayerWidgetV2({ musicState, setCustomBackground }) {
+interface MusicTrackItem {
+  trackId: string;
+  title?: string;
+  author?: string;
+  thumbnail?: string;
+  duration?: string;
+  originalUrl?: string;
+  source?: string;
+}
+
+interface MusicCustomBackgroundPayload {
+  type: "image";
+  value: string;
+  unblurred: boolean;
+}
+
+export interface MusicWidgetState {
+  currentTrack?: MusicTrackItem | null;
+  playlist?: MusicTrackItem[];
+  isPlaying?: boolean;
+  volume?: number;
+  setVolume?: (volume: number) => void;
+  playHistory?: MusicTrackItem[];
+  repeatMode?: number;
+  audioRef?: RefObject<HTMLAudioElement | null>;
+  setPlaylist?: Dispatch<SetStateAction<MusicTrackItem[]>>;
+  canManageMusic?: boolean;
+  removeFromQueue?: (trackId: string) => void;
+  reorderQueue?: (fromIndex: number, toIndex: number) => void;
+  pauseTrack?: () => void;
+  resumeTrack?: () => void;
+  skipTrack?: () => void;
+  stopTrack?: () => void;
+  playTrackNow?: (url: string) => void;
+  playFromQueue?: (index: number, track: MusicTrackItem) => void;
+  enqueueTrack?: (url: string) => void;
+  seekTo?: (seconds: number) => void;
+  toggleRepeat?: () => void;
+  setRepeatMode?: (mode: number) => void;
+}
+
+export interface MusicPlayerWidgetV2Props {
+  musicState?: MusicWidgetState | null;
+  setCustomBackground?: (bg: MusicCustomBackgroundPayload | null) => void;
+}
+
+export default function MusicPlayerWidgetV2({
+  musicState,
+  setCustomBackground,
+}: MusicPlayerWidgetV2Props) {
   const { t } = useTranslation();
   const isLoadingTrack = useMusicPlaybackStore((s) => s.isLoadingTrack);
-  const { sizeMode, cols, rows, widthPx, heightPx } = useWidgetLayout();
-  const [activeTab, setActiveTab] = useState("queue");
-  const [draggedIdx, setDraggedIdx] = useState(null);
+  const { sizeMode, cols, rows, widthPx } = useWidgetLayout();
+  const [activeTab, setActiveTab] = useState<"queue" | "history">("queue");
+  const [draggedIdx, setDraggedIdx] = useState<number | null>(null);
 
   const isOneByOne = cols === 1 && rows === 1;
   const showQueueHistory = rows >= 3 && cols >= 2;
@@ -97,13 +146,13 @@ export default function MusicPlayerWidgetV2({ musicState, setCustomBackground })
     else if (setRepeatMode) setRepeatMode((repeatMode + 1) % 3);
   };
 
-  const resolveTrackUrl = (track) =>
+  const resolveTrackUrl = (track: MusicTrackItem) =>
     track.originalUrl ||
     (track.source?.toLowerCase().includes("soundcloud")
       ? `https://soundcloud.com/tracks/${track.trackId}`
       : `https://youtube.com/watch?v=${track.trackId}`);
 
-  const handlePlayTrack = (track, index) => {
+  const handlePlayTrack = (track: MusicTrackItem, index = 0) => {
     if (activeTab === "queue" && currentTrack) {
       if (canManageMusic) playFromQueue?.(index, track);
       return;
@@ -113,14 +162,14 @@ export default function MusicPlayerWidgetV2({ musicState, setCustomBackground })
     else enqueueTrack?.(url);
   };
 
-  const handleRemove = (trackId, e) => {
+  const handleRemove = (trackId: string, e: MouseEvent<HTMLButtonElement>) => {
     e.stopPropagation();
     if (!canManageMusic) return;
     if (removeFromQueue) removeFromQueue(trackId);
     else setPlaylist?.((prev) => prev.filter((item) => item.trackId !== trackId));
   };
 
-  const handleAddToQueue = (track, e) => {
+  const handleAddToQueue = (track: MusicTrackItem, e: MouseEvent<HTMLButtonElement>) => {
     e.stopPropagation();
     enqueueTrack?.(resolveTrackUrl(track));
   };
