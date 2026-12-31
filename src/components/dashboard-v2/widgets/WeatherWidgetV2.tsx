@@ -7,7 +7,12 @@ import WidgetShell from "../primitives/WidgetShell";
 import SplineSparkline from "../primitives/SplineSparkline";
 import TrackBarChart from "../primitives/TrackBarChart";
 
-const WEATHER_CODES = {
+interface WeatherCodeInfo {
+  icon: string;
+  text: string;
+}
+
+const WEATHER_CODES: Record<number, WeatherCodeInfo> = {
   0: { icon: "wb_sunny", text: "Despejado" },
   1: { icon: "wb_sunny", text: "Mayormente despejado" },
   2: { icon: "partly_cloudy_day", text: "Parcialmente nublado" },
@@ -36,10 +41,61 @@ const DEFAULT_CITY = {
   longitude: -68.8458,
 };
 
-function extractHourlySlice(hourly) {
+interface WeatherCitySuggestion {
+  name: string;
+  country?: string;
+  countryCode?: string;
+  admin1?: string;
+  latitude: number;
+  longitude: number;
+}
+
+interface HourlyForecastInput {
+  time?: string[];
+  temperature_2m?: number[];
+  weather_code?: number[];
+}
+
+interface ForecastApiResponse {
+  current?: {
+    temperature_2m: number;
+    apparent_temperature?: number;
+    relative_humidity_2m?: number;
+    wind_speed_10m: number;
+    weather_code: number;
+  };
+  daily?: {
+    temperature_2m_min?: number[];
+    temperature_2m_max?: number[];
+  };
+  hourly?: HourlyForecastInput;
+}
+
+interface HourlySliceItem {
+  id: string | number;
+  label: string;
+  value: number;
+  code?: number;
+  [key: string]: unknown;
+}
+
+interface WeatherState {
+  city: string;
+  country: string;
+  temperature: number;
+  apparent: number | null;
+  humidity: number | undefined;
+  wind: number;
+  weatherCode: number;
+  tempMin: number | null;
+  tempMax: number | null;
+  hourly: HourlySliceItem[];
+}
+
+function extractHourlySlice(hourly: HourlyForecastInput | undefined): HourlySliceItem[] {
   if (!hourly?.time || !hourly?.temperature_2m) return [];
   const nowMs = Date.now();
-  const result = [];
+  const result: HourlySliceItem[] = [];
   for (let i = 0; i < hourly.time.length; i++) {
     const tMs = new Date(hourly.time[i]).getTime();
     if (tMs >= nowMs - 30 * 60 * 1000 && result.length < 8) {
@@ -58,28 +114,30 @@ function extractHourlySlice(hourly) {
 export default function WeatherWidgetV2() {
   const { t, i18n } = useTranslation();
   const { sizeMode } = useWidgetLayout();
-  const [weather, setWeather] = useState(null);
+  const [weather, setWeather] = useState<WeatherState | null>(null);
   const [editing, setEditing] = useState(false);
   const [search, setSearch] = useState("");
-  const [suggestions, setSuggestions] = useState([]);
-  const debounceRef = useRef(null);
-  const compactBodyRef = useRef(null);
-  const compactIconRef = useRef(null);
-  const compactTextRef = useRef(null);
+  const [suggestions, setSuggestions] = useState<WeatherCitySuggestion[]>([]);
+  const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const compactBodyRef = useRef<HTMLDivElement | null>(null);
+  const compactIconRef = useRef<HTMLSpanElement | null>(null);
+  const compactTextRef = useRef<HTMLParagraphElement | null>(null);
 
-  const loadWeather = async (cityData) => {
+  const loadWeather = async (cityData: WeatherCitySuggestion) => {
     try {
-      const data = await window.electronAPI?.loadForecast?.(
+      const data = (await window.electronAPI?.loadForecast?.(
         cityData.latitude,
         cityData.longitude
-      );
+      )) as ForecastApiResponse | null | undefined;
       if (!data?.current) {
         throw new Error("Forecast unavailable");
       }
 
       try {
         localStorage.setItem("weather-city", JSON.stringify(cityData));
-      } catch {}
+      } catch {
+        // ignore storage errors
+      }
 
       setWeather({
         city: cityData.name,
@@ -139,23 +197,31 @@ export default function WeatherWidgetV2() {
   }, []);
 
   useEffect(() => {
-    clearTimeout(debounceRef.current);
+    if (debounceRef.current) clearTimeout(debounceRef.current);
     if (!editing || !search || search.trim().length < 2) {
       setSuggestions([]);
       return;
     }
     debounceRef.current = setTimeout(async () => {
       try {
-        const res = await window.electronAPI?.searchCities?.(search);
+        const res = (await window.electronAPI?.searchCities?.(search)) as
+          | { results?: WeatherCitySuggestion[] }
+          | null
+          | undefined;
         setSuggestions(res?.results || []);
       } catch {
         setSuggestions([]);
       }
     }, 280);
-    return () => clearTimeout(debounceRef.current);
+    return () => {
+      if (debounceRef.current) clearTimeout(debounceRef.current);
+    };
   }, [search, editing]);
 
-  const codeInfo = WEATHER_CODES[weather?.weatherCode] || { icon: "cloud", text: "Despejado" };
+  const codeInfo = (weather?.weatherCode !== undefined && WEATHER_CODES[weather.weatherCode]) || {
+    icon: "cloud",
+    text: "Despejado",
+  };
   const conditionText = t(
     "widgets.weather.codes." + (weather?.weatherCode ?? "nodata"),
     codeInfo.text
@@ -168,7 +234,7 @@ export default function WeatherWidgetV2() {
     const iconEl = compactIconRef.current;
     if (!body || !textEl || !iconEl) return;
 
-    let rafId = null;
+    let rafId: number | null = null;
     let lastW = 0;
     let lastH = 0;
 

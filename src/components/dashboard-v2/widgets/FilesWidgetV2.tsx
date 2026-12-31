@@ -7,7 +7,26 @@ import WidgetShell from "../primitives/WidgetShell";
 import HeroMetric from "../primitives/HeroMetric";
 import SegmentedBlockBar from "../primitives/SegmentedBlockBar";
 
-function getFileIcon(name = "") {
+export interface DashboardFileItem {
+  id?: string;
+  name?: string;
+  ownerId?: string | null;
+  size?: number | string;
+  fileSize?: number | string;
+  localPath?: string;
+  path?: string;
+  filePath?: string;
+  isDm?: boolean;
+  channelId?: string;
+  dir?: "sent" | "recv";
+}
+
+export interface FilesWidgetV2Props {
+  recentFiles?: DashboardFileItem[];
+  profile?: { id?: string | null } | null;
+}
+
+function getFileIcon(name = ""): string {
   const ext = String(name).split(".").pop()?.toLowerCase() || "";
   if (["png", "jpg", "jpeg", "gif", "webp", "svg", "avif"].includes(ext)) return "image";
   if (["mp4", "mkv", "webm", "mov", "avi"].includes(ext)) return "movie";
@@ -18,7 +37,7 @@ function getFileIcon(name = "") {
   return "insert_drive_file";
 }
 
-function formatFileSize(bytes) {
+function formatFileSize(bytes: number | string | undefined): string {
   const num = Number(bytes);
   if (!Number.isFinite(num) || num <= 0) return "";
   if (num < 1024) return `${num} B`;
@@ -27,10 +46,10 @@ function formatFileSize(bytes) {
   return `${(num / (1024 * 1024 * 1024)).toFixed(2)} GB`;
 }
 
-export default function FilesWidgetV2({ recentFiles = [], profile }) {
+export default function FilesWidgetV2({ recentFiles = [], profile }: FilesWidgetV2Props) {
   const { t } = useTranslation();
   const { sizeMode } = useWidgetLayout();
-  const [filterTab, setFilterTab] = useState("all");
+  const [filterTab, setFilterTab] = useState<"all" | "sent" | "received">("all");
 
   const myUserId = profile?.id || null;
 
@@ -42,16 +61,16 @@ export default function FilesWidgetV2({ recentFiles = [], profile }) {
 
   const total = recentFiles.length;
 
-  const visibleList = useMemo(() => {
-    if (filterTab === "sent") return sentFiles.map((f) => ({ ...f, dir: "sent" }));
-    if (filterTab === "received") return receivedFiles.map((f) => ({ ...f, dir: "recv" }));
+  const visibleList = useMemo<DashboardFileItem[]>(() => {
+    if (filterTab === "sent") return sentFiles.map((f) => ({ ...f, dir: "sent" as const }));
+    if (filterTab === "received") return receivedFiles.map((f) => ({ ...f, dir: "recv" as const }));
     return recentFiles.map((f) => ({
       ...f,
-      dir: f.ownerId === myUserId && myUserId !== null ? "sent" : "recv",
+      dir: f.ownerId === myUserId && myUserId !== null ? ("sent" as const) : ("recv" as const),
     }));
   }, [filterTab, sentFiles, receivedFiles, recentFiles, myUserId]);
 
-  const openFileFolder = (file) => {
+  const openFileFolder = (file: DashboardFileItem) => {
     const targetPath = file.localPath || file.path || file.filePath;
     if (targetPath && window.electronAPI?.showItemInFolder) {
       window.electronAPI.showItemInFolder(targetPath);
@@ -70,7 +89,7 @@ export default function FilesWidgetV2({ recentFiles = [], profile }) {
           <button
             key={tab.id}
             type="button"
-            onClick={() => setFilterTab(tab.id)}
+            onClick={() => setFilterTab(tab.id as "all" | "sent" | "received")}
             style={
               active
                 ? { backgroundColor: "var(--widget-pill-fg)", color: "var(--widget-pill-bg)" }

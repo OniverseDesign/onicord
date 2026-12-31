@@ -40,7 +40,91 @@ const DEFAULT_TURN_SERVERS = [
 
 const DEFAULT_ICE_SERVERS = [...DEFAULT_STUN_SERVERS, ...DEFAULT_TURN_SERVERS];
 
-function hasTurnServer(servers) {
+type VoiceAudioSettings = Record<string, unknown> & {
+  inputDeviceId?: string;
+  inputDeviceLabel?: string;
+  outputDeviceId?: string;
+  outputDeviceLabel?: string;
+  outputVolume?: number;
+  echoCancellation?: boolean;
+  noiseSuppression?: boolean;
+  autoGainControl?: boolean;
+};
+
+interface VoiceMemberLike {
+  peerId: string;
+  channelId?: string | null;
+  roomCode?: string | null;
+  muted?: boolean;
+  deafened?: boolean;
+  isSelf?: boolean;
+  videoStreamId?: string | null;
+  audioStreamId?: string | null;
+}
+
+interface PendingSignalItem {
+  signal: unknown;
+  at: number;
+}
+
+interface ProcessedScreenAudio {
+  rawTrackId: string;
+  track: MediaStreamTrack;
+  cleanup?: () => void;
+}
+
+interface NativePeerLike {
+  destroyed?: boolean;
+  isGameMode?: boolean;
+  peerCount?: number;
+  _pc?: RTCPeerConnection;
+  _pcSerial?: number;
+  addTrack: (track: MediaStreamTrack, stream: MediaStream) => void;
+  replaceTrack: (oldTrack: MediaStreamTrack, newTrack: MediaStreamTrack, stream: MediaStream) => void;
+  removeTrack: (track: MediaStreamTrack, stream: MediaStream) => void;
+  signal: (signal: unknown) => void;
+  destroy: () => void;
+  removeAllListeners?: () => void;
+  on: (event: string, cb: (...args: unknown[]) => void) => void;
+}
+
+interface VoicePeerManagerOptions {
+  localPeerId: string;
+  channelId: string;
+  roomCode?: string | null;
+  onSignalOut: (toPeerId: string, channelId: string, signal: unknown) => void;
+  onRemoteStream?: (peerId: string, stream: MediaStream) => void;
+  onError?: (err: unknown) => void;
+  audioSettings?: VoiceAudioSettings;
+  inputDeviceId?: string;
+  outputDeviceId?: string;
+  peerVolumes?: Record<string, number>;
+  peers?: Record<string, { nickname?: string; [key: string]: unknown }>;
+  iceServers?: RTCIceServer[];
+  alwaysRelay?: boolean;
+  lanPeerIPs?: Map<string, string[]>;
+  sameHostPeers?: Set<string>;
+  initialMuted?: boolean;
+  initialDeafened?: boolean;
+  onDeviceRebound?: ((patch: Record<string, string>) => void) | null;
+  onConnectionStatusChange?: ((status: string) => void) | null;
+}
+
+function getErrName(err: unknown): string | undefined {
+  return err && typeof err === "object" && "name" in err
+    ? String((err as { name?: unknown }).name ?? "")
+    : undefined;
+}
+
+function getErrMessage(err: unknown): string {
+  if (err instanceof Error) return err.message;
+  if (err && typeof err === "object" && "message" in err) {
+    return String((err as { message?: unknown }).message ?? "");
+  }
+  return String(err ?? "");
+}
+
+function hasTurnServer(servers: RTCIceServer[] | undefined): boolean {
   if (!Array.isArray(servers)) return false;
   return servers.some((srv) => {
     const urls = Array.isArray(srv?.urls) ? srv.urls : [srv?.urls];
@@ -53,6 +137,55 @@ function hasTurnServer(servers) {
 }
 
 export class VoicePeerManager {
+  options: {
+    iceServers: RTCIceServer[];
+    alwaysRelay: boolean;
+    onConnectionStatusChange?: ((status: string) => void) | null;
+  };
+  audioSettings: VoiceAudioSettings;
+  localPeerId: string;
+  channelId: string;
+  roomCode: string | null;
+  onSignalOut: (toPeerId: string, channelId: string, signal: unknown) => void;
+  onRemoteStream?: (peerId: string, stream: MediaStream) => void;
+  onError?: (err: unknown) => void;
+  onDeviceRebound?: ((patch: Record<string, string>) => void) | null;
+  inputDeviceId: string;
+  outputDeviceId: string;
+  inputDeviceLabel: string;
+  outputDeviceLabel: string;
+  peerVolumes: Record<string, number>;
+  peerIdentities: Record<string, { nickname?: string; [key: string]: unknown }>;
+  localStream: MediaStream | null;
+  _rawMicStream: MediaStream | null;
+  localVideoStream: MediaStream | null;
+  _processedScreenAudio: ProcessedScreenAudio | null;
+  _screenAudioSessionId: number;
+  peers: Map<string, NativePeerLike>;
+  muted: boolean;
+  deafened: boolean;
+  speakingTimeouts: Map<string, ReturnType<typeof setTimeout>>;
+  reconnectAttempts: Map<string, number>;
+  _lastBitrateUpdatePeerCount: number;
+  _voiceJoinedAt: number;
+  _notifiedPeerJoins: Set<string>;
+  lanPeerIPs: Map<string, string[]>;
+  sameHostPeers: Set<string>;
+  _remoteVideoStreams: Map<string, MediaStream>;
+  micHardwareError: boolean;
+  micErrorMessage: string | null;
+  micErrorName: string | null;
+  _negotiationWatchdogs: Map<string, ReturnType<typeof setTimeout>>;
+  _peerSerialCounters: Map<string, number>;
+  _pendingRemoteSignals: Map<string, PendingSignalItem[]>;
+  _hasEverConnectedPeer: boolean;
+  audioEngine: VoiceAudioEngine;
+  sfuRouter: VoiceSfuRouter;
+  statsMonitor: VoiceStatsMonitor;
+  streamOptions?: { gameMode?: boolean; [key: string]: unknown };
+  handleOnline: () => void;
+  _unlockAudio: () => void;
+
   constructor({
     localPeerId,
     channelId,
@@ -73,7 +206,7 @@ export class VoicePeerManager {
     initialDeafened = false,
     onDeviceRebound = null,
     onConnectionStatusChange = null,
-  }) {
+  }: VoicePeerManagerOptions) {
     this.options = {
       iceServers,
       alwaysRelay: Boolean(alwaysRelay),
@@ -150,7 +283,7 @@ export class VoicePeerManager {
       const activeMemberIds = new Set(activeMembers.map((m) => m.peerId));
       for (const peerId of this.peers.keys()) {
         const peer = this.peers.get(peerId);
-        if (!activeMemberIds.has(peerId) || peer._pc?.connectionState === "failed" || peer._pc?.connectionState === "disconnected") {
+        if (!activeMemberIds.has(peerId) || peer?._pc?.connectionState === "failed" || peer?._pc?.connectionState === "disconnected") {
           this.removePeer(peerId);
         }
       }
@@ -213,7 +346,7 @@ export class VoicePeerManager {
 
   startStatsMonitoring() {
     this.statsMonitor.start(this.peers, 3000, () => ({
-      lanPeerIPs: this.lanPeerIPs,
+      lanPeerIPs: this.lanPeerIPs as unknown as Set<string>,
       alwaysRelay: Boolean(this.options.alwaysRelay),
     }));
   }
@@ -226,7 +359,7 @@ export class VoicePeerManager {
     return this.statsMonitor.pollOnce();
   }
 
-  subscribePeerStats(cb) {
+  subscribePeerStats(cb: Parameters<VoiceStatsMonitor["subscribe"]>[0]) {
     return this.statsMonitor.subscribe(cb);
   }
 
@@ -242,7 +375,7 @@ export class VoicePeerManager {
     return this.audioEngine.resumeAudioContext();
   }
 
-  removePeer(peerId) {
+  removePeer(peerId: string) {
     if (this._negotiationWatchdogs.has(peerId)) {
       clearTimeout(this._negotiationWatchdogs.get(peerId));
       this._negotiationWatchdogs.delete(peerId);
@@ -255,7 +388,7 @@ export class VoicePeerManager {
         peer._pc?.close();
         peer.destroy();
       } catch (err) {
-        console.warn(`[voice] Error menor al destruir peer ${peerId}:`, err.message);
+        console.warn(`[voice] Error menor al destruir peer ${peerId}:`, getErrMessage(err));
       }
       this.peers.delete(peerId);
     }
@@ -267,11 +400,11 @@ export class VoicePeerManager {
     this._remoteVideoStreams.delete(peerId);
   }
 
-  getPeerVolume(peerId) {
+  getPeerVolume(peerId: string) {
     return getPeerVolumePercent(this.peerVolumes, peerId);
   }
 
-  setPeerVolume(peerId, percent) {
+  setPeerVolume(peerId: string, percent: number) {
     this.peerVolumes[peerId] = percent;
     const entry = this.audioEngine.peerAudio.get(peerId);
     if (entry && entry.gain) {
@@ -282,25 +415,25 @@ export class VoicePeerManager {
     }
   }
 
-  setPeerEntries(map) {
+  setPeerEntries(map: Record<string, { nickname?: string; [key: string]: unknown }>) {
     this.peerIdentities = map;
   }
 
-  setLanPeerIPs(map) {
+  setLanPeerIPs(map: Map<string, string[]>) {
     this.lanPeerIPs = map instanceof Map ? map : new Map();
   }
 
-  setSameHostPeers(set) {
+  setSameHostPeers(set: Set<string>) {
     this.sameHostPeers = set instanceof Set ? set : new Set();
   }
 
-  setOutputDevice(deviceId, label = "") {
+  setOutputDevice(deviceId: string, label = "") {
     this.outputDeviceId = (deviceId && deviceId !== "default") ? deviceId : "";
     if (label) this.outputDeviceLabel = label;
     this.audioEngine.setOutputDevice(this.outputDeviceId);
   }
 
-  setInputDevice(deviceId, label = "") {
+  setInputDevice(deviceId: string, label = "") {
     this.inputDeviceId = (deviceId && deviceId !== "default") ? deviceId : "";
     if (label) this.inputDeviceLabel = label;
   }
@@ -370,17 +503,18 @@ export class VoicePeerManager {
     } catch {}
   }
 
-  _formatMicError(err) {
-    if (err?.name === "NotReadableError") {
+  _formatMicError(err: unknown): string {
+    const name = getErrName(err);
+    if (name === "NotReadableError") {
       return "El micrófono está siendo ocupado por otra app (ej. Discord, Zoom) o Windows en modo exclusivo.";
     }
-    if (err?.name === "NotAllowedError" || err?.name === "PermissionDeniedError") {
+    if (name === "NotAllowedError" || name === "PermissionDeniedError") {
       return "Permiso de micrófono denegado.";
     }
-    if (err?.name === "NotFoundError" || err?.name === "DevicesNotFoundError") {
+    if (name === "NotFoundError" || name === "DevicesNotFoundError") {
       return "No se encontró ningún micrófono conectado.";
     }
-    return err?.message || "Could not access microphone";
+    return getErrMessage(err) || "Could not access microphone";
   }
 
   async _releaseMicForReacquire(delayMs = 150) {
@@ -467,7 +601,7 @@ export class VoicePeerManager {
         });
       } catch (err) {
         lastErr = err;
-        if (err?.name === "NotReadableError") {
+        if (getErrName(err) === "NotReadableError") {
           await new Promise((resolve) => setTimeout(resolve, 120));
         }
       }
@@ -476,7 +610,7 @@ export class VoicePeerManager {
     throw lastErr || new Error("Could not access microphone");
   }
 
-  async replaceAudioTrackInPeers(newAudioTrack) {
+  async replaceAudioTrackInPeers(newAudioTrack: MediaStreamTrack | null) {
     if (!newAudioTrack) return;
     for (const peer of this.peers.values()) {
       if (peer && !peer.destroyed && peer._pc) {
@@ -487,7 +621,7 @@ export class VoicePeerManager {
             await audioSender.replaceTrack(newAudioTrack);
           }
         } catch (e) {
-          console.warn("[voice] replaceAudioTrackInPeers error:", e.message);
+          console.warn("[voice] replaceAudioTrackInPeers error:", getErrMessage(e));
         }
       }
     }
@@ -514,21 +648,24 @@ export class VoicePeerManager {
           this.audioSettings,
           this.muted,
         );
-        const newAudioTrack = pipeline?.track || rawStream.getAudioTracks()[0];
+        const newAudioTrack = (pipeline as { track?: MediaStreamTrack } | null)?.track || rawStream.getAudioTracks()[0];
         if (newAudioTrack) {
           newAudioTrack.enabled = !this.muted;
           if (this.localStream) {
-            this.localStream.getAudioTracks().forEach((tr) => {
+            const currentStream = this.localStream;
+            currentStream.getAudioTracks().forEach((tr) => {
               if (tr !== newAudioTrack) {
                 tr.enabled = false;
                 tr.stop();
                 try {
-                  this.localStream.removeTrack(tr);
-                } catch {}
+                  currentStream.removeTrack(tr);
+                } catch {
+                  // ignore track removal error
+                }
               }
             });
-            if (!this.localStream.getAudioTracks().includes(newAudioTrack)) {
-              this.localStream.addTrack(newAudioTrack);
+            if (!currentStream.getAudioTracks().includes(newAudioTrack)) {
+              currentStream.addTrack(newAudioTrack);
             }
           } else {
             this.localStream = pipeline?.stream || new MediaStream([newAudioTrack]);
@@ -543,15 +680,17 @@ export class VoicePeerManager {
         }
       }
     } catch (err) {
-      console.warn("[voice] Reclamo de micrófono fallido:", err.message);
+      console.warn("[voice] Reclamo de micrófono fallido:", getErrMessage(err));
       this.micHardwareError = true;
       this.micErrorMessage = this._formatMicError(err);
-      this.micErrorName = err?.name || null;
+      this.micErrorName = getErrName(err) || null;
     }
     return false;
   }
 
-  async startMicrophone(options = {}) {
+  async startMicrophone(
+    options: { forceReclaim?: boolean; retryCount?: number } = {}
+  ): Promise<MediaStream | null> {
     if (this.localStream && !options.forceReclaim) return this.localStream;
 
     if (options.forceReclaim) {
@@ -575,7 +714,7 @@ export class VoicePeerManager {
 
       const retryDelays = [400, 900];
       const retryCount = options.retryCount || 0;
-      if (err5?.name === "NotReadableError" && retryCount < retryDelays.length) {
+      if (getErrName(err5) === "NotReadableError" && retryCount < retryDelays.length) {
         await new Promise((resolve) => setTimeout(resolve, retryDelays[retryCount]));
         return this.startMicrophone({ ...options, retryCount: retryCount + 1 });
       }
@@ -583,7 +722,7 @@ export class VoicePeerManager {
       this.micHardwareError = true;
       const friendlyMsg = this._formatMicError(err5);
       this.micErrorMessage = friendlyMsg;
-      this.micErrorName = err5?.name || null;
+      this.micErrorName = getErrName(err5) || null;
       this.onError?.(err5);
 
       const silentTrack = this.createSilentAudioTrack();
@@ -618,7 +757,7 @@ export class VoicePeerManager {
     return this.localStream;
   }
 
-  async applyDeviceSettings(newSettings) {
+  async applyDeviceSettings(newSettings: VoiceAudioSettings) {
     const oldSettings = { ...this.audioSettings };
     const prevInputDeviceId = this.inputDeviceId;
     this.audioSettings = { ...oldSettings, ...newSettings };
@@ -673,7 +812,7 @@ export class VoicePeerManager {
         try {
           rawStream = await this._acquireRawMicStream(this.audioSettings);
         } catch (acquireErr) {
-          if (acquireErr?.name === "NotReadableError") {
+          if (getErrName(acquireErr) === "NotReadableError") {
             await new Promise((resolve) => setTimeout(resolve, 500));
             rawStream = await this._acquireRawMicStream(this.audioSettings);
           } else {
@@ -692,7 +831,7 @@ export class VoicePeerManager {
         );
 
         const newStream = pipeline?.stream || rawStream;
-        const newTrack = pipeline?.track || newStream.getAudioTracks()[0];
+        const newTrack = (pipeline as { track?: MediaStreamTrack } | null)?.track || newStream.getAudioTracks()[0];
         if (newTrack) {
           newTrack.enabled = !this.muted;
         }
@@ -720,7 +859,7 @@ export class VoicePeerManager {
     }
   }
 
-  setMuted(muted) {
+  setMuted(muted: boolean) {
     this.muted = Boolean(muted);
     this.audioEngine.setLocalMicMuted?.(this.muted);
     if (!this.localStream) return;
@@ -729,7 +868,7 @@ export class VoicePeerManager {
     }
   }
 
-  setDeafened(deafened) {
+  setDeafened(deafened: boolean) {
     this.deafened = Boolean(deafened);
     const masterVolume = (this.audioSettings?.outputVolume ?? 100) / 100;
     for (const [peerId, entry] of this.audioEngine.peerAudio) {
@@ -742,7 +881,7 @@ export class VoicePeerManager {
     }
   }
 
-  _isMemberInCurrentChannel(member) {
+  _isMemberInCurrentChannel(member: VoiceMemberLike | null | undefined): boolean {
     if (!member || member.channelId !== this.channelId) return false;
     if (member.roomCode && this.roomCode) {
       return String(member.roomCode).trim().toUpperCase() === this.roomCode;
@@ -750,7 +889,7 @@ export class VoicePeerManager {
     return true;
   }
 
-  _isPeerAlive(peer) {
+  _isPeerAlive(peer: NativePeerLike | undefined): boolean {
     if (!peer || peer.destroyed || !peer._pc) return false;
     const pc = peer._pc;
     return (
@@ -777,10 +916,10 @@ export class VoicePeerManager {
     this._pendingRemoteSignals.clear();
   }
 
-  _isVideoShareStream(ownerId, remoteStream) {
+  _isVideoShareStream(ownerId: string, remoteStream: MediaStream | null | undefined): boolean {
     if (!remoteStream) return false;
     if (remoteStream.getVideoTracks().length > 0) return true;
-    const memberInfo = this.voiceMembers?.find((m) => m.peerId === ownerId);
+    const memberInfo = (this.voiceMembers as VoiceMemberLike[] | undefined)?.find((m) => m.peerId === ownerId);
     if (
       memberInfo?.videoStreamId &&
       remoteStream.id === memberInfo.videoStreamId &&
@@ -791,7 +930,7 @@ export class VoicePeerManager {
     return false;
   }
 
-  _ensureRemoteAudio(ownerId, track, remoteStream) {
+  _ensureRemoteAudio(ownerId: string, track: MediaStreamTrack, remoteStream: MediaStream) {
     if (track.kind !== "audio") return;
 
     // Do not route screen share audio tracks to the voice chat engine!
@@ -802,7 +941,7 @@ export class VoicePeerManager {
 
     // Gather live microphone audio tracks from this peer's RTCPeerConnection receivers
     const peer = this.peers.get(ownerId);
-    let voiceAudioTracks = [];
+    let voiceAudioTracks: MediaStreamTrack[] = [];
     if (peer && peer._pc) {
       const videoStream = this._remoteVideoStreams.get(ownerId);
       const screenAudioTracks = videoStream ? videoStream.getAudioTracks() : [];
@@ -838,12 +977,18 @@ export class VoicePeerManager {
     }
   }
 
-  shouldInitiate(remotePeerId) {
+  shouldInitiate(remotePeerId: string): boolean {
     if (!this.localPeerId || !remotePeerId) return false;
     return this.localPeerId < remotePeerId;
   }
 
-  _createNativePeer(remotePeerId, initiator, iceServers, isLan = false, iceTransportPolicy = "all") {
+  _createNativePeer(
+    remotePeerId: string,
+    initiator: boolean | undefined,
+    iceServers: RTCIceServer[],
+    isLan = false,
+    iceTransportPolicy: RTCIceTransportPolicy = "all"
+  ): NativePeerLike {
     const peerCount = Math.max(2, this.peers.size + 1);
     return createNativePeer({
       localPeerId: this.localPeerId,
@@ -864,10 +1009,10 @@ export class VoicePeerManager {
           this._remoteVideoStreams.delete(pId);
         }
       },
-    });
+    }) as unknown as NativePeerLike;
   }
 
-  async connectToPeer(remotePeerId, { initiator } = {}) {
+  async connectToPeer(remotePeerId: string, { initiator }: { initiator?: boolean } = {}) {
     if (!remotePeerId || remotePeerId === this.localPeerId) return;
 
     const existing = this.peers.get(remotePeerId);
@@ -904,7 +1049,7 @@ export class VoicePeerManager {
     console.log(`[voice] Peer creado con ${remotePeerId} (initiator=${Boolean(initiator)}, pcSerial=${serial}, alwaysRelay=${alwaysRelay})`);
 
     const isLan = alwaysRelay ? false : this.lanPeerIPs.has(remotePeerId);
-    const iceTransportPolicy = alwaysRelay ? "relay" : "all";
+    const iceTransportPolicy: RTCIceTransportPolicy = alwaysRelay ? "relay" : "all";
     const peer = this._createNativePeer(
       remotePeerId,
       initiator,
@@ -933,19 +1078,20 @@ export class VoicePeerManager {
     this._negotiationWatchdogs.set(remotePeerId, watchdogTimer);
 
     if (this.localStream) {
-      const audioTracks = this.localStream.getAudioTracks();
+      const localStream = this.localStream;
+      const audioTracks = localStream.getAudioTracks();
       audioTracks.forEach((track) => {
-        peer.addTrack(track, this.localStream);
+        peer.addTrack(track, localStream);
       });
 
       const liveVideoTrack = this.localVideoStream?.getVideoTracks()[0];
       if (liveVideoTrack && liveVideoTrack.readyState === "live") {
-        peer.addTrack(liveVideoTrack, this.localVideoStream || this.localStream);
+        peer.addTrack(liveVideoTrack, this.localVideoStream || localStream);
       }
 
       const liveScreenAudioTrack = this._processedScreenAudio?.track || this.localVideoStream?.getAudioTracks()[0];
       if (liveScreenAudioTrack && liveScreenAudioTrack.readyState === "live") {
-        peer.addTrack(liveScreenAudioTrack, this.localVideoStream || this.localStream);
+        peer.addTrack(liveScreenAudioTrack, this.localVideoStream || localStream);
       }
     }
 
@@ -987,7 +1133,8 @@ export class VoicePeerManager {
       }
     });
 
-    peer.on("stream", (remoteStream) => {
+    peer.on("stream", (rawRemoteStream) => {
+      const remoteStream = rawRemoteStream as MediaStream;
       this.audioEngine.ensureContext();
       let ownerId = remotePeerId;
       if (this.networkTopology === "sfu" && !this.isLocalHost) {
@@ -1016,7 +1163,9 @@ export class VoicePeerManager {
       this.onRemoteStream?.(ownerId, remoteStream);
     });
 
-    peer.on("track", (track, remoteStream) => {
+    peer.on("track", (rawTrack, rawRemoteStream) => {
+      const track = rawTrack as MediaStreamTrack;
+      const remoteStream = rawRemoteStream as MediaStream;
       this.audioEngine.ensureContext();
 
       let ownerId = remotePeerId;
@@ -1070,7 +1219,9 @@ export class VoicePeerManager {
       }
     });
 
-    peer.on("track-unmuted", (track, remoteStream) => {
+    peer.on("track-unmuted", (rawTrack, rawRemoteStream) => {
+      const track = rawTrack as MediaStreamTrack;
+      const remoteStream = rawRemoteStream as MediaStream;
       let ownerId = remotePeerId;
       if (this.networkTopology === "sfu" && !this.isLocalHost) {
         const resolvedId = this.sfuRouter.resolvePeerIdFromStreamId(remoteStream.id);
@@ -1086,7 +1237,7 @@ export class VoicePeerManager {
 
     peer.on("error", (err) => {
       const nickname = this.peerIdentities[remotePeerId]?.nickname || remotePeerId;
-      this.onError?.(new Error(`WebRTC connection failed with ${nickname}: ${err.message}`));
+      this.onError?.(new Error(`WebRTC connection failed with ${nickname}: ${getErrMessage(err)}`));
       this.disconnectPeer(remotePeerId);
       this._notifyConnectionStatus();
       this.attemptReconnection(remotePeerId);
@@ -1107,18 +1258,18 @@ export class VoicePeerManager {
           try {
             peer.signal(item.signal);
           } catch (err) {
-            console.warn(`[voice] Error flushing buffered signal for ${remotePeerId}:`, err.message);
+            console.warn(`[voice] Error flushing buffered signal for ${remotePeerId}:`, getErrMessage(err));
           }
         }
       }
     }
   }
 
-  async onRemoteJoinedVoice(peerId) {
+  async onRemoteJoinedVoice(peerId: string) {
     if (!peerId || peerId === this.localPeerId) return;
     const existing = this.peers.get(peerId);
     if (this._isPeerAlive(existing)) {
-      console.log(`[voice] onRemoteJoinedVoice: conexion viva con ${peerId} (${existing._pc?.connectionState}), se conserva`);
+      console.log(`[voice] onRemoteJoinedVoice: conexion viva con ${peerId} (${existing?._pc?.connectionState}), se conserva`);
       return;
     }
     if (existing) this.disconnectPeer(peerId, true);
@@ -1126,13 +1277,13 @@ export class VoicePeerManager {
     await this.connectToPeer(peerId, { initiator });
   }
 
-  onRemoteLeftVoice(peerId) {
+  onRemoteLeftVoice(peerId: string) {
     this._notifiedPeerJoins.delete(peerId);
     this.reconnectAttempts.delete(peerId);
     this.disconnectPeer(peerId);
   }
 
-  attemptReconnection(remotePeerId) {
+  attemptReconnection(remotePeerId: string) {
     if (!this.localStream || !this.channelId) return;
 
     const isStillInChannel = this.voiceMembers?.some(
@@ -1156,36 +1307,31 @@ export class VoicePeerManager {
     }, 2000);
   }
 
-  async handleSignal(fromPeerId, signal) {
+  async handleSignal(fromPeerId: string, signal: unknown) {
     if (!fromPeerId || fromPeerId === this.localPeerId) return;
 
     if (!this.localStream) {
       console.log(`[voice] Senal encolada de ${fromPeerId} (motivo: sin microfono)`);
-      if (!this._pendingRemoteSignals.has(fromPeerId)) {
-        this._pendingRemoteSignals.set(fromPeerId, []);
-      }
-      const queue = this._pendingRemoteSignals.get(fromPeerId);
+      const queue = this._pendingRemoteSignals.get(fromPeerId) ?? [];
       if (queue.length < 50) {
         queue.push({ signal, at: Date.now() });
       }
+      this._pendingRemoteSignals.set(fromPeerId, queue);
       return;
     }
 
     let peer = this.peers.get(fromPeerId);
-    const isOffer = signal?.type === "offer";
+    const isOffer = (signal as { type?: string } | null)?.type === "offer";
 
     const isDead = !this._isPeerAlive(peer);
     const isDisconnectedOffer = isOffer && peer && peer._pc?.connectionState === "disconnected";
 
     if (isDead || isDisconnectedOffer) {
       if (!isOffer) {
-        if (!this._pendingRemoteSignals.has(fromPeerId)) {
-          this._pendingRemoteSignals.set(fromPeerId, []);
-        }
         const now = Date.now();
-        const queue = this._pendingRemoteSignals
-          .get(fromPeerId)
-          .filter((item) => now - item.at < 15000);
+        const queue = (this._pendingRemoteSignals.get(fromPeerId) ?? []).filter(
+          (item) => now - item.at < 15000
+        );
         if (queue.length < 50) {
           queue.push({ signal, at: now });
         }
@@ -1201,12 +1347,12 @@ export class VoicePeerManager {
     try {
       peer.signal(signal);
     } catch (err) {
-      console.error("[voice] signal error", err.message);
+      console.error("[voice] signal error", getErrMessage(err));
       this.disconnectPeer(fromPeerId, true);
     }
   }
 
-  disconnectPeer(peerId, silent = false) {
+  disconnectPeer(peerId: string, silent = false) {
     if (this._negotiationWatchdogs.has(peerId)) {
       clearTimeout(this._negotiationWatchdogs.get(peerId));
       this._negotiationWatchdogs.delete(peerId);
@@ -1230,7 +1376,7 @@ export class VoicePeerManager {
         peer._pc?.close();
         peer.destroy();
       } catch (err) {
-        console.warn(`[voice] Error menor al destruir peer ${peerId}:`, err.message);
+        console.warn(`[voice] Error menor al destruir peer ${peerId}:`, getErrMessage(err));
       }
       this.peers.delete(peerId);
     }
@@ -1258,7 +1404,10 @@ export class VoicePeerManager {
     }
   }
 
-  async setLocalVideoStream(videoStream, streamOptions = {}) {
+  async setLocalVideoStream(
+    videoStream: MediaStream | null,
+    streamOptions: { gameMode?: boolean; [key: string]: unknown } = {}
+  ) {
     const sessionId = ++this._screenAudioSessionId;
     this.localVideoStream = videoStream;
     this.streamOptions = streamOptions;
@@ -1281,8 +1430,9 @@ export class VoicePeerManager {
     const audioId = this.localStream ? this.localStream.id : null;
     const videoId = videoStream ? videoStream.id : null;
     let downlinkSpeed = 10;
-    if (navigator.connection && typeof navigator.connection.downlink === "number") {
-      downlinkSpeed = navigator.connection.downlink;
+    const navConn = (navigator as Navigator & { connection?: { downlink?: number } }).connection;
+    if (navConn && typeof navConn.downlink === "number") {
+      downlinkSpeed = navConn.downlink;
     }
     window.electronAPI?.updateVoiceStreamIds?.(audioId, videoId, downlinkSpeed);
 
@@ -1345,7 +1495,7 @@ export class VoicePeerManager {
         if (videoTrack) {
           if (existingVideoSender) {
             existingVideoSender.replaceTrack(videoTrack);
-          } else {
+          } else if (videoStream) {
             peer.addTrack(videoTrack, videoStream);
           }
 
@@ -1365,30 +1515,30 @@ export class VoicePeerManager {
               }
             }
           } catch {}
-        } else if (existingVideoSender) {
+        } else if (existingVideoSender && existingVideoSender.track && videoStream) {
           peer.removeTrack(existingVideoSender.track, videoStream);
         }
       } catch (err) {
-        console.warn(`[voice mesh] Error video sync with ${peerId}:`, err.message);
+        console.warn(`[voice mesh] Error video sync with ${peerId}:`, getErrMessage(err));
       }
 
       try {
         if (screenAudioTrack) {
           if (existingScreenAudioSender) {
             existingScreenAudioSender.replaceTrack(screenAudioTrack);
-          } else {
+          } else if (videoStream) {
             peer.addTrack(screenAudioTrack, videoStream);
           }
-        } else if (existingScreenAudioSender && existingScreenAudioSender.track) {
+        } else if (existingScreenAudioSender && existingScreenAudioSender.track && videoStream) {
           peer.removeTrack(existingScreenAudioSender.track, videoStream);
         }
       } catch (err) {
-        console.warn(`[voice mesh] Error screen audio sync with ${peerId}:`, err.message);
+        console.warn(`[voice mesh] Error screen audio sync with ${peerId}:`, getErrMessage(err));
       }
     }
   }
 
-  getRemoteStream(peerId) {
+  getRemoteStream(peerId: string): MediaStream | null {
     if (!peerId) return null;
     const peer = this.peers.get(peerId);
     if (peer && peer._pc) {
@@ -1444,7 +1594,7 @@ export class VoicePeerManager {
       (m) => m && m.peerId && m.peerId !== this.localPeerId && this._isMemberInCurrentChannel(m),
     );
     const pendingState = this._hasEverConnectedPeer ? "reconnecting" : "connecting";
-    const isConnectedPeer = (peerId) => {
+    const isConnectedPeer = (peerId: string) => {
       const peer = this.peers.get(peerId);
       return Boolean(peer && !peer.destroyed && peer._pc?.connectionState === "connected");
     };
@@ -1486,7 +1636,7 @@ export class VoicePeerManager {
           peer._pc.restartIce?.();
           restarted++;
         } catch (err) {
-          console.warn(`[voice] restartIce error for ${peerId}:`, err?.message);
+          console.warn(`[voice] restartIce error for ${peerId}:`, getErrMessage(err));
         }
       }
     }
@@ -1498,12 +1648,14 @@ export class VoicePeerManager {
     this.options.onConnectionStatusChange?.(this.getVoiceConnectionStatus());
   }
 
-  setTopology(topology, sfuHostId) {
-    this.sfuRouter.setTopology(topology, sfuHostId, (peerId, silent) => this.disconnectPeer(peerId, silent));
+  setTopology(topology: "mesh" | "sfu", sfuHostId: string | null) {
+    this.sfuRouter.setTopology(topology, sfuHostId, (peerId: string, silent?: boolean) =>
+      this.disconnectPeer(peerId, silent)
+    );
     this._notifyConnectionStatus();
   }
 
-  updatePeerIdentities(members) {
+  updatePeerIdentities(members: VoiceMemberLike[]) {
     this.voiceMembers = Array.isArray(members) ? members : [];
     this.sfuRouter.updateMembers(members);
 

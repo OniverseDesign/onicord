@@ -8,13 +8,29 @@ import { useAnimatedMount } from "../../hooks/useAnimatedMount";
 import { soundEngine } from "../../lib/soundEngine";
 import { cn } from "../../lib/cn";
 
+export interface WidgetGalleryConfig {
+  id: string;
+  title?: string;
+  description?: string;
+  icon?: string;
+  isPlugin?: boolean;
+}
+
+export interface WidgetGalleryDrawerProps {
+  isOpen: boolean;
+  configs?: WidgetGalleryConfig[];
+  activeIds?: Set<string>;
+  onToggleWidget?: (id: string) => void;
+  onClose?: () => void;
+}
+
 export default function WidgetGalleryDrawer({
   isOpen,
   configs = [],
-  activeIds = new Set(),
+  activeIds = new Set<string>(),
   onToggleWidget,
   onClose,
-}) {
+}: WidgetGalleryDrawerProps) {
   const { t } = useTranslation();
   const { shouldRender, isAnimatingOut } = useAnimatedMount(isOpen, 140);
 
@@ -31,7 +47,7 @@ export default function WidgetGalleryDrawer({
 
   useEffect(() => {
     if (!isOpen) return;
-    const onKeyDown = (e) => {
+    const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         e.preventDefault();
         handleClose();
@@ -90,11 +106,11 @@ export default function WidgetGalleryDrawer({
           {configs.map((cfg) => {
             const isAdded = activeIds.has(cfg.id);
             const localizedTitle = cfg.isPlugin
-              ? cfg.title
-              : t(`widgets.badges.${cfg.id}`, cfg.title);
+              ? (cfg.title ?? "")
+              : t(`widgets.badges.${cfg.id}`, cfg.title ?? "");
             const localizedDesc = cfg.isPlugin
-              ? t("dashboard.v2.widgetDesc.plugin", cfg.description)
-              : t(`dashboard.v2.widgetDesc.${cfg.id}`, cfg.description);
+              ? t("dashboard.v2.widgetDesc.plugin", cfg.description ?? "")
+              : t(`dashboard.v2.widgetDesc.${cfg.id}`, cfg.description ?? "");
 
             return (
               <label

@@ -9,20 +9,26 @@ import { cn } from "../../lib/cn";
 
 const DUOTONE_TOKENS = new Set(DUOTONE_SURFACE_OPTIONS.map((opt) => opt.accentToken));
 
+export interface WidgetStylePopoverProps {
+  currentSurface?: string;
+  onSelect?: (surfaceId: string) => void;
+  onClose?: () => void;
+}
+
 export default function WidgetStylePopover({
   currentSurface = "dark",
   onSelect,
   onClose,
-}) {
+}: WidgetStylePopoverProps) {
   const { t } = useTranslation();
-  const ref = useRef(null);
+  const ref = useRef<HTMLDivElement | null>(null);
 
   const isDuotone = typeof currentSurface === "string" && currentSurface.startsWith("duo-");
   const activeBaseToken = isDuotone ? currentSurface.slice(4) : currentSurface;
 
   useEffect(() => {
-    const handleOutside = (e) => {
-      if (ref.current && !ref.current.contains(e.target)) {
+    const handleOutside = (e: PointerEvent) => {
+      if (ref.current && !ref.current.contains(e.target as Node | null)) {
         onClose?.();
       }
     };

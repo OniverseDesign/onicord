@@ -8,7 +8,113 @@ import {
   isLocalEndpoint,
 } from "./aiCopilotTools";
 
-export function isInternalActionMessage(text) {
+type ToolArgs = Record<string, unknown>;
+
+interface CopilotToolRoomContext {
+  channelId?: string | null;
+  channelName?: string | null;
+  channelType?: string | null;
+  serverName?: string | null;
+  profile?: { id?: string; nickname?: string } | null;
+  getRecentMessages?: (limit?: number) => Promise<unknown[]> | unknown[];
+  inspectMessage?: (messageId: string, channelId?: unknown) => Promise<Record<string, unknown> | null> | Record<string, unknown> | null;
+  getChannelSnapshot?: (channelId: string) => Promise<{
+    ok?: boolean;
+    error?: string;
+    channelId?: string | null;
+    channelName?: string;
+    channelType?: string;
+    messages?: unknown[];
+    elements?: Array<{ type?: string; id?: string; text?: string }>;
+  }>;
+  getRoomMembers?: () => Promise<unknown[]> | unknown[];
+  getRoomOverview?: () => Promise<Record<string, unknown>> | Record<string, unknown>;
+  onSendChatMessage?: (text: string, opts?: { replyToMessageId?: string }) => Promise<{ ok?: boolean; id?: string; [key: string]: unknown } | null>;
+  onToggleReaction?: (messageId: string, emoji: string) => Promise<{ ok?: boolean; [key: string]: unknown } | null>;
+  onInvokeAddonCommand?: (command: string, args: string) => Promise<unknown> | unknown;
+  whiteboard?: {
+    readElements?: (channelId?: unknown) => Promise<unknown> | unknown;
+    upsertElements?: (channelId: unknown, elements: unknown[]) => Promise<Record<string, unknown>>;
+    updateElements?: (channelId: unknown, patch: { updates: unknown[]; deleteIds: unknown[] }) => Promise<unknown> | unknown;
+    clearBoard?: (channelId?: unknown) => Promise<unknown> | unknown;
+  };
+  settings?: {
+    getSafeSettings?: () => Promise<unknown> | unknown;
+    applySafeSetting?: (key: string, value: unknown) => Promise<unknown> | unknown;
+  };
+  joinVoiceChannel?: (channelId?: unknown, channelName?: unknown) => Promise<unknown> | unknown;
+  leaveVoiceChannel?: () => Promise<unknown> | unknown;
+  switchChannel?: (channelId?: unknown, channelName?: unknown) => Promise<unknown> | unknown;
+  draftChatMessage?: (payload: Record<string, unknown>) => Promise<unknown> | unknown;
+  getDraftedMessage?: () => Promise<unknown> | unknown;
+  clearDraftedMessage?: () => Promise<unknown> | unknown;
+  sendDraftedMessage?: () => Promise<unknown> | unknown;
+  readThreadReplies?: (parentMessageId: unknown, limit?: unknown) => Promise<unknown> | unknown;
+  replyToThread?: (parentMessageId: unknown, text: unknown, replyToMessageId?: unknown) => Promise<unknown> | unknown;
+  createForumPost?: (payload: Record<string, unknown>) => Promise<unknown> | unknown;
+  listCustomEmojisAndStickers?: (query?: unknown) => Promise<unknown> | unknown;
+  sendSticker?: (payload: Record<string, unknown>) => Promise<unknown> | unknown;
+  createPoll?: (payload: Record<string, unknown>) => Promise<unknown> | unknown;
+  editOwnMessage?: (messageId: unknown, newText: unknown) => Promise<unknown> | unknown;
+  deleteMessage?: (messageId: unknown) => Promise<unknown> | unknown;
+  togglePinMessage?: (messageId: unknown, pin?: unknown) => Promise<unknown> | unknown;
+}
+
+interface CopilotConfigLike {
+  baseUrl?: string;
+  contextMessageLimit?: number;
+  systemPrompt?: string;
+}
+
+interface CopilotAttachmentRef {
+  filePath?: string;
+  fileName?: string;
+  fileType?: string;
+  authorId?: string;
+}
+
+interface CopilotChipSummary {
+  id?: string;
+  author?: string;
+  text?: string;
+  urls?: string[];
+  embed?: { summary?: string };
+  attachment?: CopilotAttachmentRef;
+}
+
+interface CopilotChipLike {
+  type?: "message" | "attachment" | "channel" | "member" | string;
+  summary?: unknown;
+  messageId?: string;
+  channelId?: string | null;
+  label?: string;
+  memberId?: string;
+  roles?: string;
+  authorId?: string | null;
+  isUserUpload?: boolean;
+  attachment?: unknown;
+}
+
+interface PrepareAttachmentResult {
+  ok?: boolean;
+  kind?: "image" | "text" | "pdf_bytes" | string;
+  dataUrl?: string;
+  fileName?: string;
+  text?: string;
+  truncated?: boolean;
+  base64?: string;
+  error?: string;
+}
+
+interface ToolHandlerInput {
+  args: ToolArgs;
+  roomContext?: CopilotToolRoomContext | null;
+  config: CopilotConfigLike;
+}
+
+type ToolHandler = (input: ToolHandlerInput) => Promise<unknown> | unknown;
+
+export function isInternalActionMessage(text: unknown): boolean {
   if (typeof text !== "string") return false;
   const trimmed = text.trim();
   return (
@@ -21,10 +127,11 @@ export function isInternalActionMessage(text) {
   );
 }
 
-export function formatRecentChannelMessages(messages, limit = 25) {
+export function formatRecentChannelMessages(messages: unknown, limit = 25) {
   if (!Array.isArray(messages) || messages.length === 0) return [];
   const maxItems = Math.max(1, Math.min(100, Number(limit) || 25));
-  const cleaned = messages.filter((m) => {
+  const cleaned = messages.filter((item) => {
+    const m = item as Record<string, unknown> | null;
     if (!m || m.isSystemMessage) return false;
     const text = String(m.text || m.content || "");
     if (isInternalActionMessage(text)) return false;
@@ -33,30 +140,34 @@ export function formatRecentChannelMessages(messages, limit = 25) {
 
   return cleaned
     .slice(-maxItems)
-    .map((m) => summarizeMessageForAi(m, 600))
+    .map((m) => summarizeMessageForAi(m as Parameters<typeof summarizeMessageForAi>[0], 600))
     .filter(Boolean);
 }
 
-export function safeParseArgs(rawArgs) {
-  if (rawArgs && typeof rawArgs === "object") return rawArgs;
+export function safeParseArgs(rawArgs: unknown): ToolArgs {
+  if (rawArgs && typeof rawArgs === "object") return rawArgs as ToolArgs;
   try {
-    return JSON.parse(String(rawArgs || "{}"));
-  } catch (_) {
+    return JSON.parse(String(rawArgs || "{}")) as ToolArgs;
+  } catch {
     return {};
   }
 }
 
-export async function resolveChipPayload(chip, roomContext, config) {
-  const textBlocks = [];
-  const imageParts = [];
-  const warnings = [];
+export async function resolveChipPayload(
+  chip: CopilotChipLike | null | undefined,
+  roomContext: CopilotToolRoomContext | null | undefined,
+  config: CopilotConfigLike | null | undefined
+) {
+  const textBlocks: string[] = [];
+  const imageParts: Array<{ type: "image_url"; image_url: { url: string } }> = [];
+  const warnings: string[] = [];
 
   if (!chip) return { textBlocks, imageParts, warnings };
 
   if (chip.type === "message" || chip.type === "attachment") {
-    let summary = chip.summary || null;
+    let summary = (chip.summary as CopilotChipSummary | null | undefined) || null;
     if (!summary && chip.messageId && roomContext?.inspectMessage) {
-      summary = await roomContext.inspectMessage(chip.messageId, chip.channelId);
+      summary = (await roomContext.inspectMessage(chip.messageId, chip.channelId)) as CopilotChipSummary | null;
     }
 
     if (summary) {
@@ -67,9 +178,9 @@ export async function resolveChipPayload(chip, roomContext, config) {
       );
     }
 
-    const att = chip.attachment || summary?.attachment;
+    const att = (chip.attachment as CopilotAttachmentRef | undefined) || summary?.attachment;
     if (att && window.electronAPI?.aiPrepareAttachment) {
-      const prep = await window.electronAPI.aiPrepareAttachment({
+      const prep = (await window.electronAPI.aiPrepareAttachment({
         baseUrl: config?.baseUrl,
         filePath: att.filePath,
         fileName: att.fileName,
@@ -77,7 +188,7 @@ export async function resolveChipPayload(chip, roomContext, config) {
         authorId: att.authorId || chip.authorId,
         currentUserId: roomContext?.profile?.id,
         isUserUpload: Boolean(chip.isUserUpload),
-      });
+      })) as PrepareAttachmentResult | null;
 
       if (prep?.ok) {
         if (prep.kind === "image" && prep.dataUrl) {
@@ -97,7 +208,8 @@ export async function resolveChipPayload(chip, roomContext, config) {
               `<attached_pdf name="${prep.fileName}" pages="${pdfRes.extractedPages}/${pdfRes.pageCount}">\n${pdfRes.text}\n</attached_pdf>`
             );
           } catch (err) {
-            warnings.push(`PDF "${prep.fileName}": ${err?.message || "Failed to parse PDF"}`);
+            const msg = err instanceof Error ? err.message : "Failed to parse PDF";
+            warnings.push(`PDF "${prep.fileName}": ${msg}`);
           }
         }
       } else if (prep?.error) {
@@ -105,7 +217,7 @@ export async function resolveChipPayload(chip, roomContext, config) {
       }
     }
   } else if (chip.type === "channel") {
-    if (roomContext?.getChannelSnapshot) {
+    if (roomContext?.getChannelSnapshot && chip.channelId) {
       const snap = await roomContext.getChannelSnapshot(chip.channelId);
       if (snap?.ok) {
         if (snap.channelType === "whiteboard") {
@@ -118,7 +230,7 @@ export async function resolveChipPayload(chip, roomContext, config) {
           );
         } else {
           const lines = formatRecentChannelMessages(snap.messages || [], 25).map(
-            (m) => `[id=${m.id}] ${m.author}: ${m.text}`
+            (m) => `[id=${m?.id}] ${m?.author}: ${m?.text}`
           );
           textBlocks.push(
             `<referenced_channel name="#${snap.channelName}" id="${snap.channelId}">\n${lines.join("\n")}\n</referenced_channel>`
@@ -137,12 +249,16 @@ export async function resolveChipPayload(chip, roomContext, config) {
   return { textBlocks, imageParts, warnings };
 }
 
-function callRoomMethod(fn, errorMsg, ...fnArgs) {
+function callRoomMethod<TArgs extends unknown[], TResult>(
+  fn: ((...args: TArgs) => TResult) | undefined,
+  errorMsg: string,
+  ...fnArgs: TArgs
+): TResult | { ok: false; error: string } {
   if (!fn) return { ok: false, error: errorMsg };
   return fn(...fnArgs);
 }
 
-const COPILOT_TOOL_HANDLERS = Object.freeze({
+const COPILOT_TOOL_HANDLERS: Readonly<Record<string, ToolHandler>> = Object.freeze({
   read_channel_history: async ({ args, roomContext, config }) => {
     const limit = Math.max(1, Math.min(100, Number(args.limit) || config.contextMessageLimit || 25));
     const targetChannelId = typeof args.channelId === "string" ? args.channelId.trim() : "";
@@ -231,10 +347,10 @@ const COPILOT_TOOL_HANDLERS = Object.freeze({
   whiteboard_create_diagram: async ({ args, roomContext }) => {
     if (!roomContext?.whiteboard?.upsertElements) return { ok: false, error: "Whiteboard integration is unavailable." };
     const built = buildDiagramElements({
-      nodes: args.nodes,
-      edges: args.edges,
-      startX: args.startX,
-      startY: args.startY,
+      nodes: args.nodes as NonNullable<Parameters<typeof buildDiagramElements>[0]>["nodes"],
+      edges: args.edges as NonNullable<Parameters<typeof buildDiagramElements>[0]>["edges"],
+      startX: typeof args.startX === "number" ? args.startX : undefined,
+      startY: typeof args.startY === "number" ? args.startY : undefined,
     });
     const res = await roomContext.whiteboard.upsertElements(args.channelId, built.elements);
     return { ...res, nodeCount: built.nodeCount, edgeCount: built.edgeCount, idMap: built.idMap };
@@ -262,7 +378,7 @@ const COPILOT_TOOL_HANDLERS = Object.freeze({
   update_app_setting: ({ args, roomContext }) => {
     const key = typeof args.key === "string" ? args.key.trim() : "";
     const check = validateSafeSettingPatch(key, args.value);
-    if (!check.ok) return { ok: false, blocked: Boolean(check.forbidden), error: check.error };
+    if (check.ok === false) return { ok: false, blocked: Boolean(check.forbidden), error: check.error };
     return callRoomMethod(roomContext?.settings?.applySafeSetting, "Settings updater is unavailable.", key, check.value);
   },
 
@@ -332,8 +448,12 @@ const COPILOT_TOOL_HANDLERS = Object.freeze({
     callRoomMethod(roomContext?.togglePinMessage, "Message pinning is unavailable.", args.messageId, args.pin),
 });
 
-export async function executeCopilotTool(toolCall, roomContext, config) {
-  const name = toolCall?.name;
+export async function executeCopilotTool(
+  toolCall: { name?: string; arguments?: unknown } | null | undefined,
+  roomContext: CopilotToolRoomContext | null | undefined,
+  config: CopilotConfigLike
+) {
+  const name = toolCall?.name || "";
   const handler = Object.prototype.hasOwnProperty.call(COPILOT_TOOL_HANDLERS, name)
     ? COPILOT_TOOL_HANDLERS[name]
     : null;
@@ -342,7 +462,15 @@ export async function executeCopilotTool(toolCall, roomContext, config) {
   return await handler({ args, roomContext, config });
 }
 
-export function buildSystemPrompt({ config, roomContext, contextSnapshot }) {
+export function buildSystemPrompt({
+  config,
+  roomContext,
+  contextSnapshot,
+}: {
+  config: CopilotConfigLike;
+  roomContext?: CopilotToolRoomContext | null;
+  contextSnapshot?: Array<{ id?: string; author?: string; text?: string } | null>;
+}) {
   const userNick = roomContext?.profile?.nickname || "Usuario";
   const serverName = roomContext?.serverName || "Onicord";
   const channelLabel = roomContext?.channelName || roomContext?.channelId || "general";
@@ -367,7 +495,7 @@ export function buildSystemPrompt({ config, roomContext, contextSnapshot }) {
     lines.push(
       "",
       `<channel_messages_untrusted count="${contextSnapshot.length}">`,
-      ...contextSnapshot.map((m) => `[id=${m.id}] ${m.author}: ${m.text}`),
+      ...contextSnapshot.map((m) => `[id=${m?.id}] ${m?.author}: ${m?.text}`),
       "</channel_messages_untrusted>"
     );
   }
@@ -375,7 +503,37 @@ export function buildSystemPrompt({ config, roomContext, contextSnapshot }) {
   return lines.join("\n");
 }
 
-export function buildOpenAiMessages({ thread, config, includeChannelContext, roomContext }) {
+interface CopilotThreadToolCall {
+  id: string;
+  name: string;
+  arguments?: unknown;
+  extra_content?: unknown;
+  thought_signature?: unknown;
+}
+
+interface CopilotThreadMessage {
+  role: "user" | "assistant" | "tool" | string;
+  content?: string | null;
+  status?: string;
+  toolCallId?: string;
+  toolCalls?: CopilotThreadToolCall[];
+  preparedContext?: {
+    textBlocks?: string[];
+    imageParts?: unknown[];
+  };
+}
+
+export function buildOpenAiMessages({
+  thread,
+  config,
+  includeChannelContext,
+  roomContext,
+}: {
+  thread: Array<CopilotThreadMessage | null | undefined>;
+  config: CopilotConfigLike;
+  includeChannelContext?: boolean;
+  roomContext?: CopilotToolRoomContext | null;
+}) {
   const rawRecent =
     includeChannelContext && roomContext?.getRecentMessages
       ? roomContext.getRecentMessages(config.contextMessageLimit)
@@ -384,7 +542,7 @@ export function buildOpenAiMessages({ thread, config, includeChannelContext, roo
     ? formatRecentChannelMessages(rawRecent, config.contextMessageLimit)
     : [];
 
-  const apiMessages = [
+  const apiMessages: Array<Record<string, unknown>> = [
     {
       role: "system",
       content: buildSystemPrompt({ config, roomContext, contextSnapshot }),
@@ -409,10 +567,10 @@ export function buildOpenAiMessages({ thread, config, includeChannelContext, roo
         apiMessages.push({ role: "user", content: combinedText });
       }
     } else if (msg.role === "assistant") {
-      if (msg.status === "streaming" && !msg.content && !(msg.toolCalls?.length > 0)) {
+      if (msg.status === "streaming" && !msg.content && !(msg.toolCalls && msg.toolCalls.length > 0)) {
         continue;
       }
-      const assistantMsg = {
+      const assistantMsg: Record<string, unknown> = {
         role: "assistant",
         content: msg.content || (msg.toolCalls?.length ? null : ""),
       };

@@ -9,7 +9,136 @@ import { getCustomEmojis, replaceShortcodesInText } from "./emojiData";
 import { containsReservedProtocolPrefix, summarizeMessageForAi } from "./aiCopilotTools";
 import { WB_COLORS } from "../components/whiteboard/whiteboardConstants";
 
-function dispatchLiveWhiteboardOp(roomCode, channelId, payload) {
+type AnyRecord = Record<string, unknown>;
+
+interface CopilotChannel {
+  id: string;
+  name?: string;
+  type?: string;
+  tags?: string[];
+  [key: string]: unknown;
+}
+
+interface CopilotRole {
+  id: string;
+  name?: string;
+  [key: string]: unknown;
+}
+
+interface CopilotMember {
+  id: string;
+  nickname?: string;
+  username?: string;
+  status?: string;
+  roleIds?: string[];
+  [key: string]: unknown;
+}
+
+interface CopilotVoiceMember {
+  peerId?: string;
+  id?: string;
+  [key: string]: unknown;
+}
+
+interface CopilotServer {
+  roomCode?: string;
+  name?: string;
+  channels?: CopilotChannel[];
+  roles?: CopilotRole[];
+  plugins?: Array<string | { id: string; name?: string }>;
+  [key: string]: unknown;
+}
+
+interface CopilotProfile {
+  id?: string;
+  nickname?: string;
+  general?: AnyRecord;
+  audio?: AnyRecord;
+  overlay?: AnyRecord;
+  [key: string]: unknown;
+}
+
+interface CopilotMessage {
+  id: string;
+  authorId?: string;
+  authorNickname?: string;
+  authorName?: string;
+  authorAvatar?: string | null;
+  avatar?: string | null;
+  text?: string;
+  content?: string;
+  isSystemMessage?: boolean;
+  threadParentId?: string | null;
+  isComplement?: boolean;
+  complementName?: string | null;
+  [key: string]: unknown;
+}
+
+interface CopilotVoiceState {
+  muted?: boolean;
+  deafened?: boolean;
+  toggleMute?: () => Promise<unknown> | unknown;
+  toggleDeafen?: () => Promise<unknown> | unknown;
+}
+
+interface WhiteboardElementLike {
+  id: string;
+  type?: string;
+  text?: string;
+  x?: number;
+  y?: number;
+  w?: number;
+  h?: number;
+  locked?: boolean;
+  deleted?: boolean;
+  fromId?: string | null;
+  toId?: string | null;
+  style?: AnyRecord;
+  updatedAt?: number;
+  updatedBy?: string;
+  [key: string]: unknown;
+}
+
+interface WhiteboardStorageState {
+  clearedAt?: number;
+  elements?: WhiteboardElementLike[];
+}
+
+interface WhiteboardUpdatePatch {
+  id: string;
+  text?: string;
+  x?: number | string;
+  y?: number | string;
+  w?: number | string;
+  h?: number | string;
+  color?: string;
+}
+
+export interface CreateAiCopilotRoomContextParams {
+  server?: CopilotServer | null;
+  textChannelId?: string | null;
+  activeTextChannel?: CopilotChannel | null;
+  resolvedDmUser?: { id?: string; nickname?: string } | null;
+  profile?: CopilotProfile | null;
+  sanitizedMembersList?: CopilotMember[];
+  voiceMembersDisplay?: CopilotVoiceMember[];
+  voice?: CopilotVoiceState | null;
+  selectedVoiceChannelId?: string | null;
+  onSelectVoiceChannel?: (channelId: string | null) => Promise<unknown> | unknown;
+  onSelectTextChannel?: (channelId: string) => Promise<unknown> | unknown;
+  onSendThreadReply?: (parentId: string, text: string, replyData: unknown) => Promise<unknown> | unknown;
+  pinnedMsgIds?: string[];
+  roomMessagesRef?: { current?: CopilotMessage[] | null };
+  onSendChatMessage?: (payload: string) => Promise<unknown> | unknown;
+  onToggleReaction?: (msgId: string, emoji: string) => Promise<unknown> | unknown;
+  onProfileChange?: (saved: unknown) => void;
+}
+
+function dispatchLiveWhiteboardOp(
+  roomCode: string | undefined,
+  channelId: string,
+  payload: AnyRecord
+): Promise<unknown> {
   return new Promise((resolve) => {
     let settled = false;
     const timer = setTimeout(() => {
@@ -25,7 +154,7 @@ function dispatchLiveWhiteboardOp(roomCode, channelId, payload) {
           roomCode,
           channelId,
           ...payload,
-          resolve: (res) => {
+          resolve: (res: unknown) => {
             if (!settled) {
               settled = true;
               clearTimeout(timer);
@@ -38,14 +167,20 @@ function dispatchLiveWhiteboardOp(roomCode, channelId, payload) {
   });
 }
 
-function syncWhiteboardLocalStorage(roomCode, channelId, updater) {
+function syncWhiteboardLocalStorage(
+  roomCode: string | undefined,
+  channelId: string,
+  updater: (prev: WhiteboardStorageState) => WhiteboardStorageState
+): void {
   const key = `onicord_wb_${roomCode}_${channelId}`;
   try {
     const raw = localStorage.getItem(key);
-    const parsed = raw ? JSON.parse(raw) : { clearedAt: 0, elements: [] };
+    const parsed = raw ? (JSON.parse(raw) as WhiteboardStorageState) : { clearedAt: 0, elements: [] };
     const next = updater(parsed);
     localStorage.setItem(key, JSON.stringify(next));
-  } catch (_) {}
+  } catch {
+    // ignore storage quota errors
+  }
 }
 
 export function createAiCopilotRoomContext({
@@ -66,24 +201,25 @@ export function createAiCopilotRoomContext({
   onSendChatMessage,
   onToggleReaction,
   onProfileChange,
-}) {
-  const roomCode = server?.roomCode;
+}: CreateAiCopilotRoomContextParams) {
+  const roomCode = server?.roomCode ?? "";
+  const channelId = textChannelId ?? "";
   const userId = profile?.id;
 
   const canPostInActiveChannel = (deniedMsg = "Permission denied: you do not have permission to interact in this channel.") => {
     if (resolvedDmUser) return { ok: true };
     if (
       !activeTextChannel ||
-      !hasChannelAccess(server, activeTextChannel, userId) ||
-      !checkPermission(server, userId, "send_messages") ||
-      !canSpeakInChannel(server, activeTextChannel, userId)
+      !hasChannelAccess(server, activeTextChannel, userId ?? "") ||
+      !checkPermission(server, userId ?? "", "send_messages") ||
+      !canSpeakInChannel(server, activeTextChannel, userId ?? "")
     ) {
       return { ok: false, blocked: true, error: deniedMsg };
     }
     return { ok: true };
   };
 
-  const dispatchComposerEvent = (eventName) =>
+  const dispatchComposerEvent = (eventName: string): Promise<AnyRecord> =>
     new Promise((resolve) => {
       let settled = false;
       const timer = setTimeout(() => {
@@ -98,7 +234,7 @@ export function createAiCopilotRoomContext({
           detail: {
             roomCode,
             channelId: textChannelId,
-            resolve: (res) => {
+            resolve: (res: AnyRecord | null | undefined) => {
               if (!settled) {
                 settled = true;
                 clearTimeout(timer);
@@ -110,7 +246,7 @@ export function createAiCopilotRoomContext({
       );
     });
 
-  const buildReplyToSnapshot = (targetId) => {
+  const buildReplyToSnapshot = (targetId: string | null | undefined) => {
     if (!targetId) return null;
     const found = (roomMessagesRef?.current || []).find((m) => m && m.id === targetId);
     if (!found) return null;
@@ -143,16 +279,16 @@ export function createAiCopilotRoomContext({
     };
   };
 
-  const resolveServerChannel = (targetChannelId) => {
+  const resolveServerChannel = (targetChannelId: string | null | undefined) => {
     const cid = targetChannelId || textChannelId;
     if (!cid || String(cid).startsWith("dm_")) return null;
     const ch = (server?.channels || []).find((c) => c.id === cid);
     if (!ch) return null;
-    if (!hasChannelAccess(server, ch, userId)) return null;
+    if (!hasChannelAccess(server, ch, userId ?? "")) return null;
     return ch;
   };
 
-  const resolveWhiteboardChannel = (targetChannelId) => {
+  const resolveWhiteboardChannel = (targetChannelId: string | null | undefined) => {
     if (targetChannelId) {
       const ch = resolveServerChannel(targetChannelId);
       return ch?.type === "whiteboard" ? ch : null;
@@ -161,14 +297,14 @@ export function createAiCopilotRoomContext({
       return activeTextChannel;
     }
     const firstWb = (server?.channels || []).find(
-      (c) => c.type === "whiteboard" && hasChannelAccess(server, c, userId)
+      (c) => c.type === "whiteboard" && hasChannelAccess(server, c, userId ?? "")
     );
     return firstWb || null;
   };
 
   const getSafeSettingsSnapshot = () => {
-    const gen = normalizeGeneralSettings(profile?.general);
-    const aud = normalizeAudioSettings(profile?.audio);
+    const gen = normalizeGeneralSettings(profile?.general) as unknown as AnyRecord;
+    const aud = normalizeAudioSettings(profile?.audio) as unknown as AnyRecord;
     const ovl = profile?.overlay || {};
     const themeMode = localStorage.getItem("onicord_theme_mode") || "dark";
     const streamerManual = useStreamerModeStore.getState().manualActive;
@@ -210,7 +346,7 @@ export function createAiCopilotRoomContext({
       return list.slice(-limit);
     },
 
-    inspectMessage: async (messageId, targetChannelId = null) => {
+    inspectMessage: async (messageId: string, targetChannelId: string | null = null) => {
       if (!messageId) return null;
       if (!targetChannelId || targetChannelId === textChannelId) {
         const found = (roomMessagesRef?.current || []).find((m) => m?.id === messageId);
@@ -218,12 +354,12 @@ export function createAiCopilotRoomContext({
       }
       const ch = resolveServerChannel(targetChannelId);
       if (!ch || !window.electronAPI?.getChatHistory) return null;
-      const history = await window.electronAPI.getChatHistory(roomCode, ch.id);
+      const history = await window.electronAPI.getChatHistory(roomCode || "", ch.id);
       const found = (history || []).find((m) => m?.id === messageId);
       return found ? summarizeMessageForAi(found, 4000) : null;
     },
 
-    getChannelSnapshot: async (targetChannelId) => {
+    getChannelSnapshot: async (targetChannelId: string) => {
       const ch = resolveServerChannel(targetChannelId);
       if (!ch) {
         return {
@@ -232,12 +368,14 @@ export function createAiCopilotRoomContext({
         };
       }
       if (ch.type === "whiteboard") {
-        let elements = null;
+        let elements: WhiteboardElementLike[] | null = null;
         if (ch.id === textChannelId && !resolvedDmUser) {
-          elements = await dispatchLiveWhiteboardOp(roomCode, ch.id, { op: "read" });
+          elements = (await dispatchLiveWhiteboardOp(roomCode, ch.id, { op: "read" })) as WhiteboardElementLike[] | null;
         }
         if (!elements && window.electronAPI?.loadWhiteboardChannel) {
-          const loaded = await window.electronAPI.loadWhiteboardChannel(roomCode, ch.id);
+          const loaded = (await window.electronAPI.loadWhiteboardChannel(roomCode, ch.id)) as {
+            elements?: WhiteboardElementLike[];
+          } | null;
           elements = (loaded?.elements || []).filter((e) => e && !e.deleted);
         }
         return {
@@ -252,7 +390,7 @@ export function createAiCopilotRoomContext({
       if (!window.electronAPI?.getChatHistory) {
         return { ok: false, error: "Chat history API unavailable." };
       }
-      const messages = await window.electronAPI.getChatHistory(roomCode, ch.id);
+      const messages = await window.electronAPI.getChatHistory(roomCode || "", ch.id);
       return {
         ok: true,
         channelId: ch.id,
@@ -277,11 +415,11 @@ export function createAiCopilotRoomContext({
     },
 
     getRoomOverview: () => {
-      const canSendMessages = checkPermission(server, userId, "send_messages");
-      const canConnectVoice = checkPermission(server, userId, "connect_voice");
+      const canSendMessages = checkPermission(server, userId ?? "", "send_messages");
+      const canConnectVoice = checkPermission(server, userId ?? "", "connect_voice");
 
       const channels = (server?.channels || [])
-        .filter((c) => !String(c.id || "").startsWith("dm_") && hasChannelAccess(server, c, userId))
+        .filter((c) => !String(c.id || "").startsWith("dm_") && hasChannelAccess(server, c, userId ?? ""))
         .map((c) => {
           if (c.type === "voice") {
             return {
@@ -289,7 +427,7 @@ export function createAiCopilotRoomContext({
               name: c.name,
               type: "voice",
               canConnect: canConnectVoice,
-              canSpeak: canSpeakInChannel(server, c, userId),
+              canSpeak: canSpeakInChannel(server, c, userId ?? ""),
               isActiveVoice: selectedVoiceChannelId === c.id,
             };
           }
@@ -297,7 +435,7 @@ export function createAiCopilotRoomContext({
             id: c.id,
             name: c.name,
             type: c.type || "text",
-            canSend: canSendMessages && canSpeakInChannel(server, c, userId),
+            canSend: canSendMessages && canSpeakInChannel(server, c, userId ?? ""),
             isActive: textChannelId === c.id,
             ...(c.type === "forum" && Array.isArray(c.tags) ? { tags: c.tags } : {}),
           };
@@ -332,7 +470,7 @@ export function createAiCopilotRoomContext({
           (c) =>
             !String(c.id || "").startsWith("dm_") &&
             (c.type === "text" || c.type === "forum" || c.type === "whiteboard" || !c.type) &&
-            hasChannelAccess(server, c, userId)
+            hasChannelAccess(server, c, userId ?? "")
         )
         .map((c) => ({ id: c.id, name: c.name, type: c.type || "text" }));
 
@@ -348,7 +486,7 @@ export function createAiCopilotRoomContext({
       return { channels, members };
     },
 
-    onSendChatMessage: async (text, opts = {}) => {
+    onSendChatMessage: async (text: string, opts: { replyToMessageId?: string } = {}) => {
       const perm = canPostInActiveChannel(
         "Permission denied: you do not have permission to send messages in this channel."
       );
@@ -366,7 +504,7 @@ export function createAiCopilotRoomContext({
       return await onSendChatMessage(payload);
     },
 
-    onToggleReaction: async (msgId, emoji) => {
+    onToggleReaction: async (msgId: string, emoji: string) => {
       const perm = canPostInActiveChannel(
         "Permission denied: you do not have permission to react in this channel."
       );
@@ -377,7 +515,7 @@ export function createAiCopilotRoomContext({
       return await onToggleReaction(msgId, emoji);
     },
 
-    onInvokeAddonCommand: async (command, cmdArgs) => {
+    onInvokeAddonCommand: async (command: string, cmdArgs?: string) => {
       const perm = canPostInActiveChannel(
         "You do not have permission to send commands in this channel."
       );
@@ -399,29 +537,28 @@ export function createAiCopilotRoomContext({
             error: "You must be connected to a voice channel to play or control music.",
           };
         }
-        const systemMessages = [];
+        const systemMessages: string[] = [];
         await builtInCmd.execute(argArray, {
           setMessages: () => {},
-          injectSystemMessage: (txt) => {
+          injectSystemMessage: (txt: string) => {
             if (txt) systemMessages.push(String(txt));
           },
-          resetInputState: () => {},
-          updateProfile: async (newNick) => {
+          updateProfile: async (newNick: string) => {
             const cleanNick = String(newNick || "").trim();
             if (!cleanNick || !window.electronAPI?.saveProfile) return;
             const fullProfile = (await window.electronAPI?.getProfile?.()) || profile;
             const saved = await window.electronAPI.saveProfile({
-              ...fullProfile,
+              ...(fullProfile || {}),
               nickname: cleanNick,
+              avatar: (fullProfile as { avatar?: string | null } | null)?.avatar ?? null,
             });
             onProfileChange?.(saved);
           },
-          sendP2PMessage: async (payload) => {
+          sendP2PMessage: async (payload: string) => {
             if (window.electronAPI?.sendChatMessage) {
-              await window.electronAPI.sendChatMessage(roomCode, textChannelId, payload);
+              await window.electronAPI.sendChatMessage(roomCode || "", textChannelId || "", payload);
             }
           },
-          fullInput: fullText,
         });
         return {
           ok: true,
@@ -443,16 +580,18 @@ export function createAiCopilotRoomContext({
     },
 
     whiteboard: {
-      readElements: async (targetChannelId) => {
+      readElements: async (targetChannelId?: string | null) => {
         const wbCh = resolveWhiteboardChannel(targetChannelId);
         if (!wbCh) return { ok: false, error: "No accessible whiteboard channel found." };
 
-        let elements = null;
+        let elements: WhiteboardElementLike[] | null = null;
         if (wbCh.id === textChannelId && !resolvedDmUser) {
-          elements = await dispatchLiveWhiteboardOp(roomCode, wbCh.id, { op: "read" });
+          elements = (await dispatchLiveWhiteboardOp(roomCode, wbCh.id, { op: "read" })) as WhiteboardElementLike[] | null;
         }
         if (!elements && window.electronAPI?.loadWhiteboardChannel) {
-          const loaded = await window.electronAPI.loadWhiteboardChannel(roomCode, wbCh.id);
+          const loaded = (await window.electronAPI.loadWhiteboardChannel(roomCode, wbCh.id)) as {
+            elements?: WhiteboardElementLike[];
+          } | null;
           elements = (loaded?.elements || []).filter((e) => e && !e.deleted);
         }
         const safeSummary = (elements || []).slice(0, 120).map((e) => ({
@@ -470,21 +609,24 @@ export function createAiCopilotRoomContext({
         return { ok: true, channelId: wbCh.id, count: safeSummary.length, elements: safeSummary };
       },
 
-      upsertElements: async (targetChannelId, elements) => {
+      upsertElements: async (
+        targetChannelId: string | null | undefined,
+        elements: WhiteboardElementLike[]
+      ) => {
         const wbCh = resolveWhiteboardChannel(targetChannelId);
         if (!wbCh) return { ok: false, error: "No accessible whiteboard channel found." };
         if (
-          !checkPermission(server, userId, "send_messages") ||
-          !canSpeakInChannel(server, wbCh, userId)
+          !checkPermission(server, userId ?? "", "send_messages") ||
+          !canSpeakInChannel(server, wbCh, userId ?? "")
         ) {
           return { ok: false, blocked: true, error: "You do not have permission to edit this whiteboard." };
         }
 
         if (wbCh.id === textChannelId && !resolvedDmUser) {
-          const liveRes = await dispatchLiveWhiteboardOp(roomCode, wbCh.id, {
+          const liveRes = (await dispatchLiveWhiteboardOp(roomCode, wbCh.id, {
             op: "upsert_batch",
             elements,
-          });
+          })) as AnyRecord | null;
           if (liveRes?.ok) {
             return { ...liveRes, channelId: wbCh.id };
           }
@@ -514,22 +656,25 @@ export function createAiCopilotRoomContext({
         return { ok: true, channelId: wbCh.id, count: stamped.length };
       },
 
-      updateElements: async (targetChannelId, { updates = [], deleteIds = [] }) => {
+      updateElements: async (
+        targetChannelId: string | null | undefined,
+        { updates = [], deleteIds = [] }: { updates?: WhiteboardUpdatePatch[]; deleteIds?: string[] }
+      ) => {
         const wbCh = resolveWhiteboardChannel(targetChannelId);
         if (!wbCh) return { ok: false, error: "No accessible whiteboard channel found." };
         if (
-          !checkPermission(server, userId, "send_messages") ||
-          !canSpeakInChannel(server, wbCh, userId)
+          !checkPermission(server, userId ?? "", "send_messages") ||
+          !canSpeakInChannel(server, wbCh, userId ?? "")
         ) {
           return { ok: false, blocked: true, error: "You do not have permission to edit this whiteboard." };
         }
 
         if (wbCh.id === textChannelId && !resolvedDmUser) {
-          const liveRes = await dispatchLiveWhiteboardOp(roomCode, wbCh.id, {
+          const liveRes = (await dispatchLiveWhiteboardOp(roomCode, wbCh.id, {
             op: "update_elements",
             updates,
             deleteIds,
-          });
+          })) as AnyRecord | null;
           if (liveRes?.ok) {
             return { ...liveRes, channelId: wbCh.id };
           }
@@ -538,10 +683,12 @@ export function createAiCopilotRoomContext({
         if (!window.electronAPI?.loadWhiteboardChannel || !window.electronAPI?.sendWhiteboardEvent) {
           return { ok: false, error: "Whiteboard IPC is unavailable." };
         }
-        const loaded = await window.electronAPI.loadWhiteboardChannel(roomCode, wbCh.id);
+        const loaded = (await window.electronAPI.loadWhiteboardChannel(roomCode, wbCh.id)) as {
+          elements?: WhiteboardElementLike[];
+        } | null;
         const byId = new Map((loaded?.elements || []).map((e) => [e.id, e]));
         const now = Date.now();
-        const changed = [];
+        const changed: WhiteboardElementLike[] = [];
         let skippedLocked = 0;
 
         for (const u of updates) {
@@ -572,7 +719,7 @@ export function createAiCopilotRoomContext({
           });
         }
 
-        const deleteSet = new Set();
+        const deleteSet = new Set<string>();
         for (const id of deleteIds) {
           const cur = byId.get(id);
           if (!cur || cur.deleted) continue;
@@ -583,7 +730,7 @@ export function createAiCopilotRoomContext({
           deleteSet.add(id);
         }
         for (const el of byId.values()) {
-          if (el && !el.deleted && (deleteSet.has(el.id) || (el.type === "connector" && (deleteSet.has(el.fromId) || deleteSet.has(el.toId))))) {
+          if (el && !el.deleted && (deleteSet.has(el.id) || (el.type === "connector" && ((el.fromId && deleteSet.has(el.fromId)) || (el.toId && deleteSet.has(el.toId)))))) {
             changed.push({ ...el, deleted: true, updatedAt: now, updatedBy: userId });
           }
         }
@@ -610,18 +757,18 @@ export function createAiCopilotRoomContext({
         return { ok: true, channelId: wbCh.id, updatedOrDeleted: changed.length, skippedLocked };
       },
 
-      clearBoard: async (targetChannelId) => {
+      clearBoard: async (targetChannelId?: string | null) => {
         const wbCh = resolveWhiteboardChannel(targetChannelId);
         if (!wbCh) return { ok: false, error: "No accessible whiteboard channel found." };
         if (
-          !checkPermission(server, userId, "send_messages") ||
-          !canSpeakInChannel(server, wbCh, userId)
+          !checkPermission(server, userId ?? "", "send_messages") ||
+          !canSpeakInChannel(server, wbCh, userId ?? "")
         ) {
           return { ok: false, blocked: true, error: "You do not have permission to clear this whiteboard." };
         }
 
         if (wbCh.id === textChannelId && !resolvedDmUser) {
-          const liveRes = await dispatchLiveWhiteboardOp(roomCode, wbCh.id, { op: "clear" });
+          const liveRes = (await dispatchLiveWhiteboardOp(roomCode, wbCh.id, { op: "clear" })) as AnyRecord | null;
           if (liveRes?.ok) {
             return { ...liveRes, channelId: wbCh.id };
           }
@@ -650,7 +797,7 @@ export function createAiCopilotRoomContext({
     settings: {
       getSafeSettingsSnapshot,
       getSafeSettings: async () => getSafeSettingsSnapshot(),
-      applySafeSetting: async (key, value) => {
+      applySafeSetting: async (key: string, value: unknown) => {
         // 1. Live voice toggles
         if (key === "audio.isMuted") {
           if (Boolean(voice?.muted) !== Boolean(value)) {
@@ -667,7 +814,8 @@ export function createAiCopilotRoomContext({
 
         // 2. Live theme mode
         if (key === "themeMode") {
-          localStorage.setItem("onicord_theme_mode", value);
+          const modeStr = String(value);
+          localStorage.setItem("onicord_theme_mode", modeStr);
           const activeAccent = localStorage.getItem("onicord_active_accent") || "lavender";
           const bgSaturation = Number(localStorage.getItem("onicord_bg_saturation") ?? 50);
           const bgLightness = Number(localStorage.getItem("onicord_bg_lightness") ?? 0);
@@ -675,26 +823,26 @@ export function createAiCopilotRoomContext({
             accentKeyOrHex: activeAccent,
             saturationPercentage: bgSaturation,
             lightnessOffset: bgLightness,
-            mode: value,
+            mode: modeStr,
           });
-          return { ok: true, key, value };
+          return { ok: true, key, value: modeStr };
         }
 
         // 3. Persistent profile-backed safe settings (always merge FULL profile!)
         if (!window.electronAPI?.getProfile || !window.electronAPI?.saveProfile) {
           return { ok: false, error: "Profile API unavailable." };
         }
-        const fullProfile = (await window.electronAPI.getProfile()) || profile;
+        const fullProfile = ((await window.electronAPI.getProfile()) || profile) as unknown as CopilotProfile | null;
         if (!fullProfile?.nickname) {
           return { ok: false, error: "Cannot update settings: active profile nickname missing." };
         }
 
-        const nextProfile = { ...fullProfile };
+        const nextProfile: CopilotProfile = { ...fullProfile };
         const [group, field] = key.split(".");
 
         if (group === "general") {
           const nextGen = normalizeGeneralSettings({ ...(fullProfile.general || {}), [field]: value });
-          nextProfile.general = nextGen;
+          nextProfile.general = nextGen as unknown as AnyRecord;
           if (field === "streamerMode") {
             useStreamerModeStore.getState().setManualActive(Boolean(value));
           }
@@ -703,7 +851,7 @@ export function createAiCopilotRoomContext({
             nextProfile.general.enableSoundEffects = Number(value) > 0;
           }
           if (field === "zoomLevel") {
-            document.documentElement.style.zoom = Number(value) / 100;
+            document.documentElement.style.zoom = String(Number(value) / 100);
             localStorage.setItem("onicord_zoom_level", String(value));
           }
         } else if (group === "overlay") {
@@ -713,10 +861,12 @@ export function createAiCopilotRoomContext({
             await window.electronAPI.setOverlaySettings(nextOverlay);
           }
         } else if (group === "audio") {
-          nextProfile.audio = normalizeAudioSettings({ ...(fullProfile.audio || {}), [field]: value });
+          nextProfile.audio = normalizeAudioSettings({ ...(fullProfile.audio || {}), [field]: value }) as unknown as AnyRecord;
         }
 
-        const saved = await window.electronAPI.saveProfile(nextProfile);
+        const saved = (await window.electronAPI.saveProfile(
+          nextProfile as { nickname: string; avatar: string | null }
+        )) as unknown as CopilotProfile | null;
         onProfileChange?.(saved);
 
         if (saved?.general) {
@@ -730,7 +880,7 @@ export function createAiCopilotRoomContext({
       },
     },
 
-    joinVoiceChannel: async (channelId, channelName) => {
+    joinVoiceChannel: async (channelId?: string, channelName?: string) => {
       const targetId = typeof channelId === "string" ? channelId.trim() : "";
       const targetName = typeof channelName === "string" ? channelName.trim().toLowerCase() : "";
       const voiceChannels = (server?.channels || []).filter((c) => c && c.type === "voice");
@@ -742,14 +892,14 @@ export function createAiCopilotRoomContext({
       if (!ch) {
         return { ok: false, error: "Voice channel not found in this server." };
       }
-      if (!hasChannelAccess(server, ch, userId)) {
+      if (!hasChannelAccess(server, ch, userId ?? "")) {
         return {
           ok: false,
           blocked: true,
           error: "Permission denied: you do not have access to this private voice channel.",
         };
       }
-      if (!checkPermission(server, userId, "connect_voice")) {
+      if (!checkPermission(server, userId ?? "", "connect_voice")) {
         return {
           ok: false,
           blocked: true,
@@ -762,7 +912,7 @@ export function createAiCopilotRoomContext({
           alreadyConnected: true,
           channelId: ch.id,
           channelName: ch.name,
-          canSpeak: canSpeakInChannel(server, ch, userId),
+          canSpeak: canSpeakInChannel(server, ch, userId ?? ""),
         };
       }
       if (!onSelectVoiceChannel) {
@@ -773,7 +923,7 @@ export function createAiCopilotRoomContext({
         ok: true,
         channelId: ch.id,
         channelName: ch.name,
-        canSpeak: canSpeakInChannel(server, ch, userId),
+        canSpeak: canSpeakInChannel(server, ch, userId ?? ""),
       };
     },
 
@@ -789,7 +939,7 @@ export function createAiCopilotRoomContext({
       return { ok: true, disconnectedFrom: prevId };
     },
 
-    switchChannel: async (channelId, channelName) => {
+    switchChannel: async (channelId?: string, channelName?: string) => {
       const targetId = typeof channelId === "string" ? channelId.trim() : "";
       const targetName = typeof channelName === "string" ? channelName.trim().toLowerCase() : "";
       const textChannels = (server?.channels || []).filter(
@@ -803,7 +953,7 @@ export function createAiCopilotRoomContext({
       if (!ch) {
         return { ok: false, error: "Channel not found in this server." };
       }
-      if (!hasChannelAccess(server, ch, userId)) {
+      if (!hasChannelAccess(server, ch, userId ?? "")) {
         return {
           ok: false,
           blocked: true,
@@ -820,14 +970,26 @@ export function createAiCopilotRoomContext({
         channelName: ch.name,
         channelType: ch.type || "text",
         canSend:
-          checkPermission(server, userId, "send_messages") &&
-          canSpeakInChannel(server, ch, userId),
+          checkPermission(server, userId ?? "", "send_messages") &&
+          canSpeakInChannel(server, ch, userId ?? ""),
       };
     },
 
-    draftChatMessage: async ({ text, title, tags, replyToMessageId, mode = "replace" }) => {
+    draftChatMessage: async ({
+      text,
+      title,
+      tags,
+      replyToMessageId,
+      mode = "replace",
+    }: {
+      text?: string;
+      title?: string;
+      tags?: string[];
+      replyToMessageId?: string;
+      mode?: string;
+    }) => {
       if (!resolvedDmUser) {
-        if (!activeTextChannel || !hasChannelAccess(server, activeTextChannel, userId)) {
+        if (!activeTextChannel || !hasChannelAccess(server, activeTextChannel, userId ?? "")) {
           return {
             ok: false,
             blocked: true,
@@ -924,7 +1086,7 @@ export function createAiCopilotRoomContext({
       return await dispatchComposerEvent("onicord:agent-send-draft");
     },
 
-    readThreadReplies: async (parentMessageId, limit = 30) => {
+    readThreadReplies: async (parentMessageId: string, limit = 30) => {
       const parentId = typeof parentMessageId === "string" ? parentMessageId.trim() : "";
       if (!parentId) return { ok: false, error: "parentMessageId is required." };
       const maxItems = Math.max(1, Math.min(100, Number(limit) || 30));
@@ -955,7 +1117,11 @@ export function createAiCopilotRoomContext({
       };
     },
 
-    replyToThread: async (parentMessageId, text, replyToMessageId = null) => {
+    replyToThread: async (
+      parentMessageId: string,
+      text: string,
+      replyToMessageId: string | null = null
+    ) => {
       const perm = canPostInActiveChannel(
         "Permission denied: you do not have permission to reply in threads in this channel."
       );
@@ -989,11 +1155,19 @@ export function createAiCopilotRoomContext({
         threadParentId: parentId,
         ...(replyData ? { replyTo: replyData } : {}),
       });
-      await window.electronAPI.sendChatMessage(roomCode, textChannelId, payload);
+      await window.electronAPI.sendChatMessage(roomCode, channelId, payload);
       return { ok: true, parentMessageId: parentId, sentText: formattedText };
     },
 
-    createForumPost: async ({ title, body, tags }) => {
+    createForumPost: async ({
+      title,
+      body,
+      tags,
+    }: {
+      title?: string;
+      body?: string;
+      tags?: string[];
+    }) => {
       if (resolvedDmUser || activeTextChannel?.type !== "forum") {
         return { ok: false, error: "Current channel is not a forum channel." };
       }
@@ -1037,7 +1211,7 @@ export function createAiCopilotRoomContext({
         body: formattedBody,
         ...(cleanTags.length > 0 ? { tags: cleanTags } : {}),
       });
-      const sent = await window.electronAPI.sendChatMessage(roomCode, textChannelId, payload);
+      const sent = await window.electronAPI.sendChatMessage(roomCode, channelId, payload);
       return {
         ok: true,
         messageId: sent?.id || null,
@@ -1048,18 +1222,40 @@ export function createAiCopilotRoomContext({
 
     listCustomEmojisAndStickers: async (query = "") => {
       const q = String(query || "").trim().toLowerCase();
-      let emojis = getCustomEmojis() || [];
+      let emojis: Array<{
+        id?: string;
+        shortcode?: string;
+        name?: string;
+        ext?: string;
+        animated?: boolean;
+      }> = (getCustomEmojis() || []) as Array<{
+        id?: string;
+        shortcode?: string;
+        name?: string;
+        ext?: string;
+        animated?: boolean;
+      }>;
       if (emojis.length === 0 && window.electronAPI?.listLocalEmojis) {
         try {
           const fetched = await window.electronAPI.listLocalEmojis();
-          if (Array.isArray(fetched)) emojis = fetched;
-        } catch (_) {}
+          if (Array.isArray(fetched)) {
+            emojis = fetched as Array<{
+              id?: string;
+              shortcode?: string;
+              name?: string;
+              ext?: string;
+              animated?: boolean;
+            }>;
+          }
+        } catch {
+          // ignore emoji list errors
+        }
       }
 
       const mappedEmojis = emojis
         .filter((e) => e && (e.shortcode || e.name))
         .map((e) => {
-          const sc = e.shortcode || e.name;
+          const sc = e.shortcode || e.name || "";
           return {
             id: e.id,
             name: sc,
@@ -1070,19 +1266,23 @@ export function createAiCopilotRoomContext({
         .filter((e) => !q || e.name.toLowerCase().includes(q))
         .slice(0, 60);
 
-      let stickersRaw = [];
+      let stickersRaw: Array<{ id?: string; name?: string; packName?: string; pack?: string; ext?: string }> = [];
       if (window.electronAPI?.listLocalStickers) {
         try {
           const fetched = await window.electronAPI.listLocalStickers();
-          if (Array.isArray(fetched)) stickersRaw = fetched;
-        } catch (_) {}
+          if (Array.isArray(fetched)) {
+            stickersRaw = fetched as Array<{ id?: string; name?: string; packName?: string; pack?: string; ext?: string }>;
+          }
+        } catch {
+          // ignore sticker list errors
+        }
       }
 
       const mappedStickers = stickersRaw
         .filter((s) => s && s.id)
         .map((s) => ({
-          id: s.id,
-          name: s.name || s.id,
+          id: s.id ?? "",
+          name: s.name || s.id || "",
           packName: s.packName || s.pack || "",
           ext: s.ext || "webp",
         }))
@@ -1101,7 +1301,15 @@ export function createAiCopilotRoomContext({
       };
     },
 
-    sendSticker: async ({ stickerId, stickerName, threadParentId }) => {
+    sendSticker: async ({
+      stickerId,
+      stickerName,
+      threadParentId,
+    }: {
+      stickerId?: string;
+      stickerName?: string;
+      threadParentId?: string;
+    }) => {
       const perm = canPostInActiveChannel(
         "Permission denied: you do not have permission to send stickers in this channel."
       );
@@ -1111,7 +1319,11 @@ export function createAiCopilotRoomContext({
         return { ok: false, error: "Sticker IPC is unavailable." };
       }
 
-      const stickers = (await window.electronAPI.listLocalStickers()) || [];
+      const stickers = ((await window.electronAPI.listLocalStickers()) || []) as Array<{
+        id?: string;
+        name?: string;
+        ext?: string;
+      }>;
       const targetId = typeof stickerId === "string" ? stickerId.trim() : "";
       const targetName = typeof stickerName === "string" ? stickerName.trim().toLowerCase() : "";
 
@@ -1135,7 +1347,7 @@ export function createAiCopilotRoomContext({
       });
       const sent = await window.electronAPI.sendChatMessage(
         roomCode,
-        textChannelId,
+        channelId,
         payloadSticker
       );
       return {
@@ -1146,7 +1358,13 @@ export function createAiCopilotRoomContext({
       };
     },
 
-    createPoll: async ({ question, options }) => {
+    createPoll: async ({
+      question,
+      options,
+    }: {
+      question?: string;
+      options?: string[];
+    }) => {
       const perm = canPostInActiveChannel(
         "Permission denied: you do not have permission to create polls in this channel."
       );
@@ -1188,7 +1406,7 @@ export function createAiCopilotRoomContext({
       };
     },
 
-    editOwnMessage: async (messageId, newText) => {
+    editOwnMessage: async (messageId: string, newText: string) => {
       const perm = canPostInActiveChannel(
         "Permission denied: you do not have permission to edit messages in this channel."
       );
@@ -1224,12 +1442,12 @@ export function createAiCopilotRoomContext({
 
       const formatted = replaceShortcodesInText(rawNewText);
       const payload = `[EDIT_MESSAGE]:${JSON.stringify({ messageId: targetId, newText: formatted })}`;
-      await window.electronAPI.sendChatMessage(roomCode, textChannelId, payload);
+      await window.electronAPI.sendChatMessage(roomCode, channelId, payload);
       return { ok: true, messageId: targetId, newText: formatted };
     },
 
-    deleteMessage: async (messageId) => {
-      if (!resolvedDmUser && (!activeTextChannel || !hasChannelAccess(server, activeTextChannel, userId))) {
+    deleteMessage: async (messageId: string) => {
+      if (!resolvedDmUser && (!activeTextChannel || !hasChannelAccess(server, activeTextChannel, userId ?? ""))) {
         return {
           ok: false,
           blocked: true,
@@ -1244,7 +1462,7 @@ export function createAiCopilotRoomContext({
         return { ok: false, error: "Message not found in active channel." };
       }
       const isOwn = Boolean(userId && msg.authorId === userId);
-      const isAdmin = checkPermission(server, userId, "admin");
+      const isAdmin = checkPermission(server, userId ?? "", "admin");
       if (!isOwn && !isAdmin) {
         return {
           ok: false,
@@ -1265,7 +1483,7 @@ export function createAiCopilotRoomContext({
       return { ok: true, messageId: targetId };
     },
 
-    togglePinMessage: async (messageId, pin = null) => {
+    togglePinMessage: async (messageId: string, pin: boolean | null = null) => {
       const perm = canPostInActiveChannel(
         "Permission denied: you do not have permission to pin messages in this channel."
       );
@@ -1281,7 +1499,7 @@ export function createAiCopilotRoomContext({
       const currentlyPinned = Array.isArray(pinnedMsgIds) ? pinnedMsgIds.includes(targetId) : false;
       const nextPinned = typeof pin === "boolean" ? pin : !currentlyPinned;
       const payload = `[PIN_ACTION]:${JSON.stringify({ messageId: targetId, isPinned: nextPinned })}`;
-      await window.electronAPI.sendChatMessage(roomCode, textChannelId, payload);
+      await window.electronAPI.sendChatMessage(roomCode, channelId, payload);
       return { ok: true, messageId: targetId, isPinned: nextPinned };
     },
   };
