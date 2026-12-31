@@ -1,4 +1,4 @@
-import React, { useRef } from "react";
+import React, { useRef, type ChangeEvent, type Dispatch, type SetStateAction } from "react";
 import { useTranslation } from "react-i18next";
 import { ModalInput } from "../ui/ModalShell";
 import SmartAnimatedImage from "../ui/SmartAnimatedImage";
@@ -8,6 +8,53 @@ import Select from "../ui/Select";
 import FlameBadge from "../ui/FlameBadge";
 import { evaluateServerFlame } from "../../lib/flameService";
 import { isDefaultWelcomeTemplate } from "../../lib/welcomeUtils";
+
+interface ChannelItem {
+  id: string;
+  name?: string;
+  type?: string;
+  parentId?: string | null;
+  [key: string]: unknown;
+}
+
+interface WelcomeSettings {
+  enabled?: boolean;
+  channelId?: string | null;
+  template?: string;
+}
+
+interface AfkSettings {
+  channelId?: string | null;
+  timeout?: number;
+}
+
+interface ServerLike {
+  savedMembers?: Record<string, unknown>;
+  afkSettings?: AfkSettings | null;
+  [key: string]: unknown;
+}
+
+interface ServerOverviewTabProps {
+  name: string;
+  setName: (next: string) => void;
+  icon: string | null;
+  setIcon: (next: string | null) => void;
+  banner: string | null;
+  setBanner: (next: string | null) => void;
+  setError: (err: string | null) => void;
+  disableFlameSystem?: boolean;
+  setDisableFlameSystem?: (next: boolean) => void;
+  groupByRoles?: boolean;
+  setGroupByRoles?: (next: boolean) => void;
+  allowExecutableFiles?: boolean;
+  setAllowExecutableFiles?: (next: boolean) => void;
+  readOnly?: boolean;
+  channels?: ChannelItem[];
+  server?: ServerLike | null;
+  welcomeSettings?: WelcomeSettings;
+  setWelcomeSettings?: Dispatch<SetStateAction<WelcomeSettings>>;
+  afkSettings?: AfkSettings | null;
+}
 
 export default function ServerOverviewTab({
   name,
@@ -29,17 +76,17 @@ export default function ServerOverviewTab({
   welcomeSettings = { enabled: false, channelId: null, template: "" },
   setWelcomeSettings,
   afkSettings = null,
-}) {
+}: ServerOverviewTabProps) {
   const { t } = useTranslation();
-  const bannerInputRef = useRef(null);
+  const bannerInputRef = useRef<HTMLInputElement | null>(null);
 
   const rawMembers = server?.savedMembers
     ? Object.values(server.savedMembers)
     : [];
-  const serverFlame = evaluateServerFlame(server || {}, rawMembers);
+  const serverFlame = evaluateServerFlame((server || {}) as never, rawMembers as never[]);
   const realStreak = serverFlame?.serverStreak || 0;
 
-  const handleBanner = (e) => {
+  const handleBanner = (e: ChangeEvent<HTMLInputElement>) => {
     if (readOnly) return;
     const file = e.target.files?.[0];
     if (!file) return;
@@ -73,7 +120,7 @@ export default function ServerOverviewTab({
     }
     const reader = new FileReader();
     reader.onload = () => {
-      setBanner(reader.result);
+      setBanner(typeof reader.result === "string" ? reader.result : null);
       setError(null);
     };
     reader.onerror = () => {
@@ -92,7 +139,7 @@ export default function ServerOverviewTab({
   const initial = name.trim()?.[0]?.toUpperCase() || "?";
 
   // Dynamic grouping of categories and channels
-  const isCategoryNode = (c) =>
+  const isCategoryNode = (c: ChannelItem) =>
     c.type === "category" || String(c.id).startsWith("cat-");
   const categories = (channels || []).filter(isCategoryNode);
   const orphanChannels = (channels || []).filter(
@@ -102,7 +149,7 @@ export default function ServerOverviewTab({
   const effectiveAfkChannelId =
     afkSettings?.channelId ?? server?.afkSettings?.channelId;
 
-  const getChannelIconName = (ch) => {
+  const getChannelIconName = (ch: ChannelItem): string => {
     if (ch.id === effectiveAfkChannelId) return "bedtime";
     if (ch.type === "forum") return "forum";
     if (ch.type === "whiteboard") return "draw";
@@ -310,7 +357,7 @@ export default function ServerOverviewTab({
                       onChange={(e) =>
                         setWelcomeSettings?.((prev) => ({
                           ...(prev || {}),
-                          channelId: e.target.value || null,
+                          channelId: String(e.target.value) || null,
                         }))
                       }
                       className="w-full"
@@ -447,7 +494,7 @@ export default function ServerOverviewTab({
                   <div className="px-5 -mt-7 relative z-10">
                     <AvatarPicker
                       src={icon}
-                      onChange={setIcon}
+                      onChange={(val) => setIcon(typeof val === "string" ? val : null)}
                       onError={setError}
                       initial={initial}
                       size="md"
@@ -507,7 +554,7 @@ export default function ServerOverviewTab({
                       {/* Server Icon ROUNDED IN CIRCLE with interactive overlay */}
                       <AvatarPicker
                         src={icon}
-                        onChange={setIcon}
+                        onChange={(val) => setIcon(typeof val === "string" ? val : null)}
                         onError={setError}
                         initial={initial}
                         size="sm"

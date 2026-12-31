@@ -1,4 +1,9 @@
-import React, { useRef, useState } from "react";
+import React, {
+  useRef,
+  useState,
+  type Dispatch,
+  type SetStateAction,
+} from "react";
 import { useTranslation } from "react-i18next";
 import {
   MousePointer2,
@@ -31,6 +36,45 @@ import {
 import { renderShapeIcon, renderConnectorIcon } from "./whiteboardGeometry";
 import { cn } from "../../lib/cn";
 
+interface WbColorOption {
+  id: string;
+  fill: string;
+  stroke: string;
+  label: string;
+}
+
+export interface WhiteboardToolbarProps {
+  canEdit?: boolean;
+  activeTool: string;
+  setActiveTool: (tool: string) => void;
+  penColor: string;
+  setPenColor: (color: string) => void;
+  penWidth: number;
+  setPenWidth: (width: number) => void;
+  isHighlighter: boolean;
+  setIsHighlighter: Dispatch<SetStateAction<boolean>>;
+  activeColor: WbColorOption;
+  setActiveColor: (color: WbColorOption) => void;
+  activeShapeKind: string;
+  setActiveShapeKind: (kind: string) => void;
+  activeConnectorKind: string;
+  setActiveConnectorKind: (kind: string) => void;
+  setActiveStamp: (emoji: string) => void;
+  setActiveSticker: (stk: { id: string; name?: unknown; ext?: string }) => void;
+  openMenu: string | null;
+  setOpenMenu: Dispatch<SetStateAction<string | null>>;
+  getShortcutLabel: (action: string, fallback: string) => string;
+  undoDisabled?: boolean;
+  redoDisabled?: boolean;
+  onUndo: () => void;
+  onRedo: () => void;
+  zoom: number;
+  setZoom: Dispatch<SetStateAction<number>>;
+  setPan: Dispatch<SetStateAction<{ x: number; y: number }>>;
+  onExportBoard: () => void;
+  onClearBoard: () => void;
+}
+
 export default function WhiteboardToolbar({
   canEdit,
   activeTool,
@@ -61,12 +105,12 @@ export default function WhiteboardToolbar({
   setPan,
   onExportBoard,
   onClearBoard,
-}) {
+}: WhiteboardToolbarProps) {
   const { t } = useTranslation();
-  const [emojisTargetRect, setEmojisTargetRect] = useState(null);
-  const [stickersTargetRect, setStickersTargetRect] = useState(null);
-  const emojiBtnRef = useRef(null);
-  const stickerBtnRef = useRef(null);
+  const [emojisTargetRect, setEmojisTargetRect] = useState<DOMRect | null>(null);
+  const [stickersTargetRect, setStickersTargetRect] = useState<DOMRect | null>(null);
+  const emojiBtnRef = useRef<HTMLDivElement | null>(null);
+  const stickerBtnRef = useRef<HTMLDivElement | null>(null);
 
   return (
     <>

@@ -1,4 +1,4 @@
-import React, { memo, useMemo, useCallback, useState } from "react";
+import React, { memo, useMemo, useCallback, useState, type MouseEvent } from "react";
 import { useTranslation } from "react-i18next";
 import MaterialIcon from "../../icons/MaterialIcon";
 import MessageAvatar from "./MessageAvatar";
@@ -10,7 +10,73 @@ import Tooltip from "../../ui/Tooltip";
 import { parseCustomEmojiToken, getEmojiShortcode } from "../../../lib/emojiData";
 import InlineCustomEmoji from "./InlineCustomEmoji";
 import { resolveAuthorDisplay, buildPeerLookup } from "../../../lib/profileUtils";
-import { formatTime, formatFriendlyDate, EphemeralCountdownBadge } from "./MessageHeader";
+import { formatFriendlyDate, EphemeralCountdownBadge } from "./MessageHeader";
+
+interface FileAttachmentData {
+  id?: string;
+  name?: string;
+  [key: string]: unknown;
+}
+
+interface ForumMessageLike {
+  id?: string;
+  authorId?: string;
+  title?: string | null;
+  text?: string;
+  rawText?: string;
+  timestamp?: number;
+  threadParentId?: string;
+  tags?: string[];
+  reactions?: Record<string, string[]>;
+  isComplement?: boolean;
+  isEphemeral?: boolean;
+  expiresAt?: number;
+  [key: string]: unknown;
+}
+
+interface ProfileLike {
+  id?: string;
+  [key: string]: unknown;
+}
+
+interface ServerLike {
+  roles?: unknown[];
+  [key: string]: unknown;
+}
+
+export interface ForumPostCardProps {
+  msg: ForumMessageLike | null | undefined;
+  allMessages?: ForumMessageLike[];
+  threadRepliesCount?: number;
+  peersLookup?: Record<string, unknown> | Map<string, unknown>;
+  profile?: ProfileLike | null;
+  peers?: unknown[];
+  server?: ServerLike | null;
+  nameColor?: string | null;
+  fileProgress?: Record<string, unknown>;
+  onDownloadFile?: (...args: unknown[]) => void;
+  onCancelDownload?: (...args: unknown[]) => void;
+  onOpenDeleteModal?: (
+    e: MouseEvent<HTMLButtonElement>,
+    msg: ForumMessageLike,
+    nickname: string,
+    avatar: string | null | undefined,
+  ) => void;
+  onContextMenu?: (
+    e: MouseEvent<HTMLElement>,
+    msg: ForumMessageLike,
+    nickname: string,
+    avatar: string | null | undefined,
+    isMyMessage: boolean,
+  ) => void;
+  onOpenPreview?: (...args: unknown[]) => void;
+  onToggleReaction?: (msgId: string | undefined, emoji: string) => void;
+  onForwardClick?: (msg: ForumMessageLike) => void;
+  onOpenThread?: (msg: ForumMessageLike) => void;
+  onSelectTag?: (tag: string) => void;
+  searchQuery?: string;
+  isInThread?: boolean;
+}
 
 const ForumPostCard = memo(
   ({
@@ -34,27 +100,27 @@ const ForumPostCard = memo(
     onSelectTag = () => {},
     searchQuery = "",
     isInThread = false,
-  }) => {
+  }: ForumPostCardProps) => {
     const { t, i18n } = useTranslation();
-    const [pickerTargetRect, setPickerTargetRect] = useState(null);
+    const [pickerTargetRect, setPickerTargetRect] = useState<DOMRect | null>(null);
 
     if (!msg) return null;
 
     const peersLookup = useMemo(
-      () => passedPeersLookup || buildPeerLookup(peers),
+      () => passedPeersLookup || buildPeerLookup(peers as never[]),
       [passedPeersLookup, peers]
     );
     const { nickname, avatar } = resolveAuthorDisplay(
       msg.authorId,
-      profile,
-      peersLookup,
-      msg,
-      server,
+      profile as never,
+      peersLookup as never,
+      msg as never,
+      server as never,
     );
 
     // Calculate thread replies count (fast lookup if precomputed)
     const checkIsThreadReply = useCallback(
-      (m) => {
+      (m: ForumMessageLike | null | undefined) => {
         if (!m) return false;
         if (m.threadParentId === msg.id) return true;
         if (typeof m.text === "string" && m.text.includes('"threadParentId"')) {
@@ -85,8 +151,8 @@ const ForumPostCard = memo(
     }, [passedThreadRepliesCount, allMessages, checkIsThreadReply]);
 
     // Parse title, body snippet, and attachments from msg
-    const { displayTitle, bodySnippet, fileData, allAttachments } = useMemo(() => {
-      let rawText = msg.text || "";
+    const { displayTitle, bodySnippet, allAttachments } = useMemo(() => {
+      const rawText = msg.text || "";
       let explicitTitle = msg.title || null;
       let rawBody = rawText;
 
@@ -101,13 +167,13 @@ const ForumPostCard = memo(
 
       // Extract file attachments
       let cleanTextSnippet = rawBody;
-      const attachments = [];
+      const attachments: FileAttachmentData[] = [];
       if (typeof rawBody === "string" && rawBody.includes("[FILE_ATTACHMENT]:")) {
         const parts = rawBody.split("[FILE_ATTACHMENT]:");
         cleanTextSnippet = parts[0] ? parts[0].trim() : "";
         for (let i = 1; i < parts.length; i++) {
           try {
-            const parsedF = JSON.parse(parts[i]);
+            const parsedF = JSON.parse(parts[i]) as FileAttachmentData | null;
             if (parsedF) attachments.push(parsedF);
           } catch {}
         }
@@ -134,7 +200,6 @@ const ForumPostCard = memo(
       return {
         displayTitle: title,
         bodySnippet: snippet,
-        fileData: attachments[0] || null,
         allAttachments: attachments,
       };
     }, [msg.title, msg.text]);
@@ -149,10 +214,10 @@ const ForumPostCard = memo(
 
     // Extract hashtags from post
     const postTags = useMemo(() => {
-      const set = new Set();
+      const set = new Set<string>();
       if (Array.isArray(msg.tags)) {
-        msg.tags.forEach((t) => {
-          const clean = String(t).replace(/^#/, "").trim();
+        msg.tags.forEach((tagVal) => {
+          const clean = String(tagVal).replace(/^#/, "").trim();
           if (clean) set.add(clean);
         });
       }
@@ -169,10 +234,11 @@ const ForumPostCard = memo(
       Boolean(profile?.id && (msg.authorId === profile.id || msg.authorId === "self")) ||
       msg.authorId === "self";
 
+    const reactionsMap = msg.reactions || {};
     const hasReactions = Boolean(
       msg.reactions &&
-      Object.keys(msg.reactions).some(
-        (emoji) => Array.isArray(msg.reactions[emoji]) && msg.reactions[emoji].length > 0
+      Object.keys(reactionsMap).some(
+        (emoji) => Array.isArray(reactionsMap[emoji]) && reactionsMap[emoji].length > 0
       )
     );
 
@@ -212,10 +278,10 @@ const ForumPostCard = memo(
               )}
 
               <span className="text-xs text-onicord-muted opacity-60 font-medium ml-1">
-                {formatFriendlyDate(msg.timestamp, t, i18n?.language || "es")}
+                {formatFriendlyDate(msg.timestamp ?? Date.now(), t, i18n?.language || "es")}
               </span>
               {msg.isEphemeral && (msg.expiresAt || msg.timestamp) && (
-                <EphemeralCountdownBadge expiresAt={msg.expiresAt || msg.timestamp + 60000} />
+                <EphemeralCountdownBadge expiresAt={msg.expiresAt || (msg.timestamp ?? 0) + 60000} />
               )}
             </div>
           </div>
@@ -259,9 +325,9 @@ const ForumPostCard = memo(
               textContent={bodySnippet}
               text={bodySnippet}
               profile={profile}
-              peers={peers}
+              peers={peers as never}
               searchQuery={searchQuery}
-              roles={server?.roles}
+              roles={server?.roles as never}
             />
           </div>
         )}
@@ -270,11 +336,11 @@ const ForumPostCard = memo(
         {imageAttachments.length > 0 && (
           <div className="mb-3 max-w-2xl">
             <MessageMediaGallery
-              images={imageAttachments}
-              msg={msg}
+              images={imageAttachments as never}
+              msg={msg as never}
               isMyMessage={isMyMessage}
-              profile={profile}
-              fileProgress={fileProgress}
+              profile={profile as never}
+              fileProgress={fileProgress as never}
               onDownloadFile={onDownloadFile}
               onOpenPreview={onOpenPreview}
             />
@@ -287,12 +353,12 @@ const ForumPostCard = memo(
             {otherAttachments.map((att, idx) => (
               <MessageMediaAttachment
                 key={att.id || idx}
-                fileData={att}
+                fileData={att as never}
                 msg={msg}
                 isMyMessage={isMyMessage}
                 profile={profile}
                 server={server}
-                fileProgress={fileProgress}
+                fileProgress={fileProgress as never}
                 onDownloadFile={onDownloadFile}
                 onCancelDownload={onCancelDownload}
                 onOpenPreview={onOpenPreview}
@@ -327,7 +393,7 @@ const ForumPostCard = memo(
             className="flex flex-wrap items-center gap-1.5 my-2.5"
             onClick={(e) => e.stopPropagation()}
           >
-            {Object.entries(msg.reactions).map(([emoji, users]) => {
+            {Object.entries(reactionsMap).map(([emoji, users]) => {
               if (!users || !Array.isArray(users) || users.length === 0) return null;
               const myId = profile?.id || "self";
               const hasMyReaction =
@@ -344,7 +410,7 @@ const ForumPostCard = memo(
               const userNames = users.map((uid) => {
                 if (uid === myId || uid === "self" || uid === profile?.id)
                   return t("common.you");
-                const display = resolveAuthorDisplay(uid, profile, peers, {}, server);
+                const display = resolveAuthorDisplay(uid, profile as never, peers as never, {} as never, server as never);
                 return display.nickname || t("common.user");
               });
               return (

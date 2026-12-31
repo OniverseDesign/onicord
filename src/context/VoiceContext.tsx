@@ -1,4 +1,13 @@
-import React, { createContext, useContext, useState, useCallback, useMemo, useEffect, useRef } from "react";
+import React, {
+  createContext,
+  useContext,
+  useState,
+  useCallback,
+  useMemo,
+  useEffect,
+  useRef,
+  type ReactNode,
+} from "react";
 import { useTranslation } from "react-i18next";
 import { useVoiceConnection } from "../hooks/useVoiceConnection";
 import { useVoiceAfkTracker } from "../hooks/useVoiceAfkTracker";
@@ -13,13 +22,95 @@ import {
   handleFollowParticipantLeft,
 } from "../lib/voice/followSessionLogic";
 
-const VoiceContext = createContext(null);
-const VoiceChannelContext = createContext(null);
+interface ChannelItem {
+  id: string;
+  [key: string]: unknown;
+}
 
-export function VoiceProvider({ profile, children }) {
-  const [currentVoiceServer, setCurrentVoiceServer] = useState(null);
-  const [currentVoiceChannelId, setCurrentVoiceChannelId] = useState(null);
-  const hadMultipleInFollowRef = useRef(false);
+interface ServerLike {
+  id?: string;
+  roomCode?: string;
+  iceServers?: unknown[];
+  afkSettings?: { channelId?: string | null };
+  channels?: ChannelItem[];
+  [key: string]: unknown;
+}
+
+interface ProfileLike {
+  id?: string;
+  nickname?: string;
+  avatar?: string | null;
+  [key: string]: unknown;
+}
+
+interface FollowEventPayload {
+  type?: string;
+  roomCode?: string;
+  sessionId?: string;
+  ephemeralChannelId?: string;
+  originChannelId?: string | null;
+  fromPeerId?: string;
+  fromNickname?: string;
+  [key: string]: unknown;
+}
+
+interface ForceMovePayload {
+  roomCode?: string;
+  channelId?: string;
+  movedBy?: string;
+  channelName?: string;
+}
+
+interface VoiceMemberLike {
+  peerId?: string;
+  id?: string;
+  channelId?: string;
+  nickname?: string;
+  avatar?: string | null;
+  isSelf?: boolean;
+  isSpeaking?: boolean;
+  muted?: boolean;
+  isMuted?: boolean;
+  deafened?: boolean;
+  isDeafened?: boolean;
+  [key: string]: unknown;
+}
+
+interface VoiceChannelInfoValue {
+  currentVoiceServer: ServerLike | null;
+  currentVoiceChannelId: string | null;
+  currentVoiceServerId: string | null;
+  currentVoiceRoomCode: string | null;
+  joinVoiceChannel: (server: ServerLike, channelId: string) => void;
+  leaveVoiceChannel: () => void;
+  sendFollowInvite: (targetPeerId: string, targetNickname?: string) => void;
+  exitFollowChannel: () => void;
+  inVoice: boolean;
+  deafened: boolean;
+  members: VoiceMemberLike[];
+}
+
+type VoiceConnectionResult = ReturnType<typeof useVoiceConnection>;
+
+interface VoiceContextValue
+  extends Omit<VoiceConnectionResult, "toggleMute" | "members" | "inVoice" | "deafened">,
+    VoiceChannelInfoValue {
+  toggleMute: () => void;
+  canSpeak: boolean;
+}
+
+interface VoiceProviderProps {
+  profile?: ProfileLike | null;
+  children: ReactNode;
+}
+
+const VoiceContext = createContext<VoiceContextValue | null>(null);
+const VoiceChannelContext = createContext<VoiceChannelInfoValue | null>(null);
+
+export function VoiceProvider({ profile, children }: VoiceProviderProps) {
+  const [currentVoiceServer, setCurrentVoiceServer] = useState<ServerLike | null>(null);
+  const [currentVoiceChannelId, setCurrentVoiceChannelId] = useState<string | null>(null);
+  const hadMultipleInFollowRef = useRef<boolean>(false);
 
   const handleBackendVoiceLeave = useCallback(() => {
     useVoiceStore.getState().clearFollowSession();
@@ -32,7 +123,7 @@ export function VoiceProvider({ profile, children }) {
   const voice = useVoiceConnection(
     currentVoiceChannelId,
     profile,
-    currentVoiceServer?.iceServers,
+    currentVoiceServer?.iceServers as RTCIceServer[] | undefined,
     currentVoiceServer?.roomCode || currentVoiceServer?.id || "",
     handleBackendVoiceLeave
   );
@@ -56,7 +147,7 @@ export function VoiceProvider({ profile, children }) {
   const canSpeak = useMemo(() => {
     if (!currentVoiceServer || !currentVoiceChannelId) return true;
     const ch = currentVoiceServer.channels?.find((c) => c.id === currentVoiceChannelId);
-    return canSpeakInChannel(currentVoiceServer, ch, profile?.id);
+    return canSpeakInChannel(currentVoiceServer, ch, profile?.id ?? "");
   }, [currentVoiceServer, currentVoiceChannelId, profile?.id]);
 
   const safeToggleMute = useCallback(() => {
@@ -105,7 +196,7 @@ export function VoiceProvider({ profile, children }) {
     toggleDeafenRef.current = voice.toggleDeafen;
   }, [safeToggleMute, voice.toggleDeafen]);
 
-  const joinVoiceChannel = useCallback((server, channelId) => {
+  const joinVoiceChannel = useCallback((server: ServerLike, channelId: string) => {
     if (!server || !channelId) return;
     if (profile?.id && !checkPermission(server, profile.id, "connect_voice")) {
       console.warn("[VoiceContext] Permiso connect_voice denegado para el usuario en este servidor.");
@@ -125,7 +216,7 @@ export function VoiceProvider({ profile, children }) {
   }, []);
 
   const sendFollowInvite = useCallback(
-    (targetPeerId, targetNickname = "Usuario") => {
+    (targetPeerId: string, targetNickname = "Usuario") => {
       if (!targetPeerId || !currentVoiceServer || !currentVoiceChannelId) return;
       const roomCode = currentVoiceServer.roomCode || currentVoiceServer.id;
       const localPeerId = voice.localPeerId || profile?.id;
@@ -155,7 +246,7 @@ export function VoiceProvider({ profile, children }) {
           ...createFollowSession({
             sessionId,
             originChannelId: currentVoiceChannelId,
-            inviterPeerId: localPeerId,
+            inviterPeerId: localPeerId ?? "",
             targetPeerIds: [targetPeerId],
             now,
           }),
@@ -225,7 +316,7 @@ export function VoiceProvider({ profile, children }) {
   }, [voice.localPeerId, profile?.id, currentVoiceServer, joinVoiceChannel, leaveVoiceChannel]);
 
   const acceptIncomingFollow = useCallback(
-    (req) => {
+    (req: FollowEventPayload) => {
       if (!req || !req.ephemeralChannelId || !req.fromPeerId) return;
       const targetServer = currentVoiceServer;
       const roomCode = req.roomCode || targetServer?.roomCode || targetServer?.id;
@@ -236,14 +327,14 @@ export function VoiceProvider({ profile, children }) {
       );
 
       const activeSession = {
-        sessionId: req.sessionId,
+        sessionId: req.sessionId || "",
         ephemeralChannelId: req.ephemeralChannelId,
-        originChannelId: originId,
+        originChannelId: originId ?? "",
         inviterPeerId: req.fromPeerId,
         status: "active",
-        participants: participantIds,
-        pendingInvitees: [],
-        rejectedInvitees: [],
+        participants: participantIds as string[],
+        pendingInvitees: [] as string[],
+        rejectedInvitees: [] as string[],
         expiresAt: null,
       };
 
@@ -272,7 +363,7 @@ export function VoiceProvider({ profile, children }) {
   );
 
   const rejectIncomingFollow = useCallback(
-    (req) => {
+    (req: FollowEventPayload) => {
       if (req?.fromPeerId) {
         window.electronAPI?.sendVoiceFollowEvent?.("voice-follow-reject", {
           roomCode: req.roomCode || currentVoiceServer?.roomCode || currentVoiceServer?.id,
@@ -295,7 +386,8 @@ export function VoiceProvider({ profile, children }) {
   // Follow Me P2P signaling listener
   useEffect(() => {
     if (!window.electronAPI?.onVoiceFollowEvent) return;
-    const unsub = window.electronAPI.onVoiceFollowEvent((evt) => {
+    const unsub = window.electronAPI.onVoiceFollowEvent((rawEvt: unknown) => {
+      const evt = rawEvt as FollowEventPayload | null | undefined;
       if (!evt?.type) return;
       const session = useVoiceStore.getState().followSession;
       const localPeerId = voice.localPeerId || profile?.id;
@@ -338,10 +430,11 @@ export function VoiceProvider({ profile, children }) {
       if (evt.type === "voice-follow-accept") {
         if (!session || session.sessionId !== evt.sessionId) return;
         const { session: nextSession, shouldMoveInviter } = handleFollowAccept(
-          session,
-          evt.fromPeerId
+          session as unknown as Parameters<typeof handleFollowAccept>[0],
+          evt.fromPeerId ?? ""
         );
-        useVoiceStore.getState().setFollowSession(nextSession);
+        if (!nextSession) return;
+        useVoiceStore.getState().setFollowSession(nextSession as unknown as Parameters<ReturnType<typeof useVoiceStore.getState>["setFollowSession"]>[0]);
         const otherPeers = (nextSession.participants || []).filter((id) => id && id !== localPeerId);
         window.electronAPI?.setVoiceFollowSession?.({
           sessionId: nextSession.sessionId,
@@ -359,12 +452,15 @@ export function VoiceProvider({ profile, children }) {
 
       if (evt.type === "voice-follow-reject") {
         if (!session || session.sessionId !== evt.sessionId) return;
-        const nextSession = handleFollowReject(session, evt.fromPeerId);
-        if (nextSession.status === "ended") {
+        const nextSession = handleFollowReject(
+          session as unknown as Parameters<typeof handleFollowReject>[0],
+          evt.fromPeerId ?? ""
+        );
+        if (!nextSession || nextSession.status === "ended") {
           useVoiceStore.getState().clearFollowSession();
           window.electronAPI?.setVoiceFollowSession?.(null);
         } else {
-          useVoiceStore.getState().setFollowSession(nextSession);
+          useVoiceStore.getState().setFollowSession(nextSession as unknown as Parameters<ReturnType<typeof useVoiceStore.getState>["setFollowSession"]>[0]);
         }
         notificationManager.showToast(
           t("voice.followRejectedTitle", "Invitación rechazada"),
@@ -377,7 +473,10 @@ export function VoiceProvider({ profile, children }) {
       if (evt.type === "voice-follow-leave") {
         if (!session || session.sessionId !== evt.sessionId) return;
         const { session: nextSession, shouldAutoReturnRemaining } =
-          handleFollowParticipantLeft(session, evt.fromPeerId);
+          handleFollowParticipantLeft(
+            session as unknown as Parameters<typeof handleFollowParticipantLeft>[0],
+            evt.fromPeerId ?? ""
+          );
         if (shouldAutoReturnRemaining) {
           const originId = session.originChannelId;
           useVoiceStore.getState().clearFollowSession();
@@ -398,8 +497,8 @@ export function VoiceProvider({ profile, children }) {
             t("voice.followEndedDesc", "Volviste automáticamente a tu canal de voz anterior."),
             "info"
           );
-        } else {
-          useVoiceStore.getState().setFollowSession(nextSession);
+        } else if (nextSession) {
+          useVoiceStore.getState().setFollowSession(nextSession as unknown as Parameters<ReturnType<typeof useVoiceStore.getState>["setFollowSession"]>[0]);
           const otherPeers = (nextSession.participants || []).filter((id) => id && id !== localPeerId);
           window.electronAPI?.setVoiceFollowSession?.({
             sessionId: nextSession.sessionId,
@@ -472,7 +571,8 @@ export function VoiceProvider({ profile, children }) {
     window.addEventListener("onicord:keybind:disconnect_voice", handleDisconnectVoice);
 
     // Keep active voice server metadata in sync when server updates occur (e.g. AFK settings, channels)
-    const unsubServerUpdated = window.electronAPI?.on?.("server:updated", (updated) => {
+    const unsubServerUpdated = window.electronAPI?.on?.("server:updated", (rawUpdated: unknown) => {
+      const updated = rawUpdated as ServerLike | null | undefined;
       if (!updated) return;
       setCurrentVoiceServer((prev) => {
         if (!prev) return null;
@@ -496,10 +596,10 @@ export function VoiceProvider({ profile, children }) {
 
   // AFK Inactivity tracker
   useVoiceAfkTracker({
-    server: currentVoiceServer,
+    server: currentVoiceServer as Parameters<typeof useVoiceAfkTracker>[0]["server"],
     channelId: currentVoiceChannelId,
     voice,
-    onMoveToAfk: (targetAfkId) => {
+    onMoveToAfk: (targetAfkId: string) => {
       if (currentVoiceServer) {
         joinVoiceChannel(currentVoiceServer, targetAfkId);
       }
@@ -509,9 +609,14 @@ export function VoiceProvider({ profile, children }) {
   // Remote Move Listener (Drag & Drop admin moderation)
   useEffect(() => {
     if (!window.electronAPI?.onVoiceForceMove) return;
-    const unsub = window.electronAPI.onVoiceForceMove((data) => {
+    const unsub = window.electronAPI.onVoiceForceMove((rawData: unknown) => {
+      const data = rawData as ForceMovePayload | undefined;
       const { roomCode, channelId, movedBy, channelName } = data || {};
-      if (currentVoiceServer && (!roomCode || roomCode === (currentVoiceServer.roomCode || currentVoiceServer.id))) {
+      if (
+        channelId &&
+        currentVoiceServer &&
+        (!roomCode || roomCode === (currentVoiceServer.roomCode || currentVoiceServer.id))
+      ) {
         joinVoiceChannel(currentVoiceServer, channelId);
         soundEngine.playNav("select");
         notificationManager.showToast(
@@ -547,7 +652,7 @@ export function VoiceProvider({ profile, children }) {
   }, [currentVoiceChannelId, voice.inVoice, voice.members, profile?.nickname, profile?.avatar]);
 
   // Decoupled voice channel connection context (stable across speaking & volume events)
-  const channelInfoValue = useMemo(
+  const channelInfoValue = useMemo<VoiceChannelInfoValue>(
     () => ({
       currentVoiceServer,
       currentVoiceChannelId,
@@ -559,12 +664,12 @@ export function VoiceProvider({ profile, children }) {
       exitFollowChannel,
       inVoice: Boolean(voice.inVoice),
       deafened: Boolean(voice.deafened),
-      members: voice.members || [],
+      members: (voice.members || []) as VoiceMemberLike[],
     }),
     [currentVoiceServer, currentVoiceChannelId, joinVoiceChannel, leaveVoiceChannel, sendFollowInvite, exitFollowChannel, voice.inVoice, voice.deafened, voice.members]
   );
 
-  const value = useMemo(
+  const value = useMemo<VoiceContextValue>(
     () => ({
       ...voice,
       ...channelInfoValue,
@@ -581,12 +686,12 @@ export function VoiceProvider({ profile, children }) {
   );
 }
 
-export function useGlobalVoice() {
+export function useGlobalVoice(): Partial<VoiceContextValue> {
   const context = useContext(VoiceContext);
   return context || {};
 }
 
-export function useVoiceChannelInfo() {
+export function useVoiceChannelInfo(): Partial<VoiceChannelInfoValue> {
   const context = useContext(VoiceChannelContext);
   return context || {};
 }

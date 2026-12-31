@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useState, type Dispatch, type SetStateAction } from "react";
 import { useTranslation } from "react-i18next";
 import MaterialIcon from "../icons/MaterialIcon";
 import DiscoverServerCard from "../discover/DiscoverServerCard";
@@ -6,13 +6,54 @@ import { ModalInput } from "../ui/ModalShell";
 import { soundEngine } from "../../lib/soundEngine";
 import { notificationManager } from "../../lib/notificationManager";
 
+interface KnockApplicant {
+  id?: string;
+  nickname?: string;
+  username?: string;
+  avatar?: string | null;
+  [key: string]: unknown;
+}
+
+interface KnockRequest {
+  applicant?: KnockApplicant;
+  message?: string;
+  timestamp?: number;
+  [key: string]: unknown;
+}
+
+interface DiscoverConfig {
+  enabled?: boolean;
+  accessMode?: string;
+  description?: string;
+  tags?: string[];
+  pendingRequests?: KnockRequest[];
+  [key: string]: unknown;
+}
+
+interface ServerLike {
+  roomCode?: string;
+  name?: string;
+  icon?: string | null;
+  banner?: string | null;
+  savedMembers?: Record<string, unknown>;
+  [key: string]: unknown;
+}
+
+interface ServerDiscoverTabProps {
+  server: ServerLike;
+  profile?: unknown;
+  peers?: unknown[];
+  discoverConfig?: DiscoverConfig;
+  setDiscoverConfig?: Dispatch<SetStateAction<DiscoverConfig>>;
+}
+
 export default function ServerDiscoverTab({
   server,
-  profile,
-  peers = [],
+  profile: _profile,
+  peers: _peers = [],
   discoverConfig = {},
   setDiscoverConfig,
-}) {
+}: ServerDiscoverTabProps) {
   const { t } = useTranslation();
 
   const enabled = Boolean(discoverConfig.enabled);
@@ -23,9 +64,9 @@ export default function ServerDiscoverTab({
     ? discoverConfig.pendingRequests
     : [];
 
-  const [currentTagInput, setCurrentTagInput] = useState("");
+  const [currentTagInput, setCurrentTagInput] = useState<string>("");
 
-  const updateConfig = (patch) => {
+  const updateConfig = (patch: Partial<DiscoverConfig>) => {
     soundEngine.playNav("toggle-on");
     setDiscoverConfig?.((prev) => ({
       ...prev,
@@ -33,11 +74,11 @@ export default function ServerDiscoverTab({
     }));
   };
 
-  const addTag = (raw) => {
+  const addTag = (raw: string) => {
     if (!raw) return;
     const parts = raw
       .split(",")
-      .map((t) => t.trim().replace(/^#/, "").toLowerCase())
+      .map((part) => part.trim().replace(/^#/, "").toLowerCase())
       .filter(Boolean);
     if (parts.length === 0) return;
     const combined = [...tags];
@@ -50,7 +91,7 @@ export default function ServerDiscoverTab({
     setCurrentTagInput("");
   };
 
-  const removeTag = (indexToRemove) => {
+  const removeTag = (indexToRemove: number) => {
     const next = tags.filter((_, idx) => idx !== indexToRemove);
     updateConfig({ tags: next });
   };
@@ -59,8 +100,8 @@ export default function ServerDiscoverTab({
   const previewServer = {
     roomCode: server?.roomCode || "00000000",
     name: server?.name || "Mi Servidor",
-    icon: server?.icon || null,
-    banner: server?.banner || null,
+    icon: server?.icon || undefined,
+    banner: server?.banner || undefined,
     description: description.trim() || t("discover.previewDesc", "Descripción de ejemplo de tu servidor en Discover."),
     tags: tags.length > 0 ? tags : ["p2p", "comunidad"],
     memberCount: server?.savedMembers ? Object.keys(server.savedMembers).length : 1,
@@ -68,14 +109,14 @@ export default function ServerDiscoverTab({
   };
 
   // Approve a pending knock request
-  const handleApprove = async (request) => {
+  const handleApprove = async (request: KnockRequest) => {
     soundEngine.playNav("select");
     const nextRequests = pendingRequests.filter((r) => r.applicant?.id !== request.applicant?.id);
     updateConfig({ pendingRequests: nextRequests });
 
     try {
       const api = window.electronAPI;
-      if (api?.approveKnockRequest) {
+      if (api?.approveKnockRequest && server.roomCode) {
         await api.approveKnockRequest(server.roomCode, request.applicant);
       } else if (api?.sendWidgetP2PData) {
         await api.sendWidgetP2PData({
@@ -101,14 +142,14 @@ export default function ServerDiscoverTab({
   };
 
   // Reject a pending knock request
-  const handleReject = async (request) => {
+  const handleReject = async (request: KnockRequest) => {
     soundEngine.playNav("toggle-off");
     const nextRequests = pendingRequests.filter((r) => r.applicant?.id !== request.applicant?.id);
     updateConfig({ pendingRequests: nextRequests });
 
     try {
       const api = window.electronAPI;
-      if (api?.rejectKnockRequest) {
+      if (api?.rejectKnockRequest && server.roomCode) {
         await api.rejectKnockRequest(server.roomCode, request.applicant);
       } else if (api?.sendWidgetP2PData) {
         await api.sendWidgetP2PData({

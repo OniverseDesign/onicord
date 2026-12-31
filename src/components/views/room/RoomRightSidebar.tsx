@@ -1,15 +1,64 @@
-import React, { useState } from "react";
+import React, { useState, type MouseEvent } from "react";
 import { useTranslation } from "react-i18next";
 import RichPresenceCard from "../../ui/RichPresenceCard";
 import MembersSidebar from "../../navigation/MembersSidebar";
 import PluginIsland from "../../plugins/PluginIsland";
-import ContextMenu from "../../ui/ContextMenu";
+import ContextMenu, { type ContextMenuActionItem } from "../../ui/ContextMenu";
 import Tooltip from "../../ui/Tooltip";
 import MaterialIcon from "../../icons/MaterialIcon";
 import { useGamingSessionStore } from "../../../stores/useGamingSessionStore";
 import { copyTextToClipboard } from "../../../lib/clipboard";
 import { notificationManager } from "../../../lib/notificationManager";
 import { soundEngine } from "../../../lib/soundEngine";
+
+interface DisplayGameInfo {
+  name?: string;
+  cover?: string | null;
+  smallCover?: string | null;
+  startTime?: number | null;
+  type?: string;
+  state?: string | null;
+  details?: string | null;
+  source?: string | null;
+  isCatalog?: boolean;
+  party?: { size?: [number, number]; [key: string]: unknown } | null;
+  multiplayer?: {
+    defaultPorts?: number[];
+    maxLocalPlayers?: number;
+    [key: string]: unknown;
+  } | null;
+  [key: string]: unknown;
+}
+
+interface RightSidebarServer {
+  id?: string;
+  roomCode?: string;
+  disableFlameSystem?: boolean;
+  ownerId?: string | null;
+  [key: string]: unknown;
+}
+
+interface RightSidebarVoiceMember {
+  isSelf?: boolean;
+  channelId?: string | null;
+  [key: string]: unknown;
+}
+
+export interface RoomRightSidebarProps {
+  rightWidth: number;
+  hasActiveGame?: boolean;
+  displayGame?: DisplayGameInfo | null;
+  sanitizedMembersList?: unknown[];
+  voiceMembersDisplay?: RightSidebarVoiceMember[];
+  voice?: unknown;
+  handleMemberContextMenu?: (e: MouseEvent<HTMLElement>, member: unknown) => void;
+  handleUserClick?: (e: MouseEvent<HTMLElement>, member: unknown) => void;
+  profile?: Record<string, unknown> | null;
+  server: RightSidebarServer;
+  onOpenAppSettings?: (tab?: string, extra?: Record<string, unknown>) => void;
+  getChannelUnreadCount?: (roomCode: string | undefined, channelId: string) => number;
+  handleMessageUser?: (member: unknown) => void;
+}
 
 export default function RoomRightSidebar({
   rightWidth,
@@ -25,9 +74,9 @@ export default function RoomRightSidebar({
   onOpenAppSettings,
   getChannelUnreadCount,
   handleMessageUser,
-}) {
+}: RoomRightSidebarProps) {
   const { t } = useTranslation();
-  const [activityMenu, setActivityMenu] = useState(null);
+  const [activityMenu, setActivityMenu] = useState<{ x: number; y: number } | null>(null);
   const [isInstallingDriver, setIsInstallingDriver] = useState(false);
 
   const lanStatus = useGamingSessionStore((s) => s.lanStatus);
@@ -44,7 +93,10 @@ export default function RoomRightSidebar({
     if (isInstallingDriver || !window.electronAPI?.remotePlayInstallDriver) return;
     setIsInstallingDriver(true);
     try {
-      const res = await window.electronAPI.remotePlayInstallDriver();
+      const res = (await window.electronAPI.remotePlayInstallDriver()) as {
+        installed?: boolean;
+        error?: string;
+      } | null;
       if (res?.installed) {
         notificationManager.showToast(
           t("remotePlay.driverInstallSuccess", "ViGEmBus instalado correctamente"),
@@ -58,10 +110,10 @@ export default function RoomRightSidebar({
           "danger"
         );
       }
-    } catch (err) {
+    } catch (err: unknown) {
       notificationManager.showToast(
         t("remotePlay.driverInstallError", "No se pudo instalar ViGEmBus"),
-        err?.message || "",
+        err instanceof Error ? err.message : "",
         "danger"
       );
     } finally {
@@ -73,7 +125,7 @@ export default function RoomRightSidebar({
   const selfVoiceChannelId = selfVoice?.channelId || null;
   const inVoice = Boolean(selfVoiceChannelId);
 
-  const handleActivityContextMenu = (e) => {
+  const handleActivityContextMenu = (e: MouseEvent<HTMLElement>) => {
     if (!displayGame?.name) return;
     e.preventDefault();
     e.stopPropagation();
@@ -112,7 +164,7 @@ export default function RoomRightSidebar({
             startTime={displayGame.startTime}
             type={displayGame.type || "game"}
             state={displayGame.state}
-            party={displayGame.party}
+            party={displayGame.party as unknown as Parameters<typeof RichPresenceCard>[0]["party"]}
             onContextMenu={handleActivityContextMenu}
             details={
               remotePlayStatus.active
@@ -227,7 +279,7 @@ export default function RoomRightSidebar({
                 </button>
               </Tooltip>
 
-              {remotePlayStatus.driver?.requiresInstall && (
+              {(remotePlayStatus.driver as { requiresInstall?: boolean } | null | undefined)?.requiresInstall && (
                 <Tooltip
                   content={t("remotePlay.installDriverAutoTooltip", "Instalar ViGEmBus automáticamente")}
                   side="top"
@@ -305,28 +357,25 @@ export default function RoomRightSidebar({
       )}
 
       <MembersSidebar
-        members={sanitizedMembersList}
-        voiceMembers={voiceMembersDisplay}
-        onMemberContextMenu={handleMemberContextMenu}
-        onUserClick={handleUserClick}
+        members={sanitizedMembersList as Parameters<typeof MembersSidebar>[0]["members"]}
+        voiceMembers={voiceMembersDisplay as Parameters<typeof MembersSidebar>[0]["voiceMembers"]}
+        onMemberContextMenu={handleMemberContextMenu as Parameters<typeof MembersSidebar>[0]["onMemberContextMenu"]}
+        onUserClick={handleUserClick as Parameters<typeof MembersSidebar>[0]["onUserClick"]}
         profile={profile}
         roomCode={server.roomCode}
         serverId={server.roomCode || server.id}
-        onEditProfile={() => {
-          onOpenAppSettings?.("profile", { serverId: server.roomCode || server.id });
-        }}
         getChannelUnreadCount={getChannelUnreadCount}
-        onMessageUser={handleMessageUser}
+        onMessageUser={handleMessageUser as Parameters<typeof MembersSidebar>[0]["onMessageUser"]}
         disableFlameSystem={server?.disableFlameSystem}
         ownerId={server?.ownerId}
-        server={server}
+        server={server as Parameters<typeof MembersSidebar>[0]["server"]}
       />
 
       <PluginIsland
         roomCode={server?.roomCode}
         profile={profile}
         server={server}
-        voice={voice}
+        voice={voice as Record<string, unknown> | null | undefined}
       />
 
       {activityMenu && displayGame?.name && (
@@ -341,7 +390,7 @@ export default function RoomRightSidebar({
                 ? t("lan.disconnect", "Desconectar LAN")
                 : t("lan.startVirtual", "Iniciar LAN Virtual"),
               icon: <MaterialIcon name={lanStatus.active ? "link_off" : "lan"} size={16} />,
-              danger: lanStatus.active,
+              variant: lanStatus.active ? "danger" : "default",
               onClick: () => {
                 if (lanStatus.active) {
                   leaveLanSession("manual");
@@ -403,7 +452,7 @@ export default function RoomRightSidebar({
                   {
                     label: t("remotePlay.endSession", "Finalizar Remote Play"),
                     icon: <MaterialIcon name="call_end" size={16} />,
-                    danger: true,
+                    variant: "danger",
                     onClick: () => leaveRemotePlaySession("manual"),
                   },
                 ]

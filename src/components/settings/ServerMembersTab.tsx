@@ -6,7 +6,67 @@ import MaterialIcon from "../icons/MaterialIcon";
 import ConfirmDialogModal from "../modals/ConfirmDialogModal";
 import Tooltip from "../ui/Tooltip";
 
-function hexToRgba(hex, alpha = 0.25) {
+interface RolePermissionSet {
+  admin?: boolean;
+  [key: string]: unknown;
+}
+
+interface RoleItem {
+  id: string;
+  name?: string;
+  color?: string;
+  permissions?: RolePermissionSet;
+  [key: string]: unknown;
+}
+
+interface MemberItem {
+  id: string;
+  nickname?: string;
+  avatar?: string | null;
+  joinedAt?: number;
+  [key: string]: unknown;
+}
+
+interface SavedMemberMeta {
+  nickname?: string;
+  avatar?: string | null;
+  [key: string]: unknown;
+}
+
+interface ServerLike {
+  id?: string;
+  ownerId?: string;
+  savedMembers?: Record<string, SavedMemberMeta>;
+  [key: string]: unknown;
+}
+
+interface ProfileLike {
+  id?: string;
+  [key: string]: unknown;
+}
+
+interface ModerationConfirmState {
+  type: "kick" | "ban";
+  userId: string;
+  nickname: string;
+}
+
+interface ServerMembersTabProps {
+  server: ServerLike;
+  roles?: RoleItem[];
+  todosLosMiembros?: MemberItem[];
+  userRoles?: Record<string, string[]>;
+  handleAssignRole: (userId: string, roleId: string) => void;
+  handleRemoveUserRole: (userId: string, roleId: string) => void;
+  profile?: ProfileLike | null;
+  bannedUsers?: string[];
+  setBannedUsers: (next: string[]) => void;
+  kickedUsers?: Record<string, number>;
+  setKickedUsers: (next: Record<string, number>) => void;
+  onUpdateServer?: (updated: ServerLike) => void;
+}
+
+function hexToRgba(hex: string | undefined, alpha = 0.25): string {
   if (!hex) return `rgb(var(--onicord-tint-rgb) / ${alpha})`;
   if (hex.startsWith("rgba") || hex.startsWith("rgb")) return hex;
   let c = hex.replace("#", "");
@@ -31,19 +91,19 @@ export default function ServerMembersTab({
   kickedUsers = {},
   setKickedUsers,
   onUpdateServer,
-}) {
+}: ServerMembersTabProps) {
   const { t } = useTranslation();
-  const [activeMemberMenuId, setActiveMemberMenuId] = useState(null);
-  const [filtroText, setFiltroText] = useState("");
-  const [moderationConfirm, setModerationConfirm] = useState(null);
-  const [sessionKickedAt, setSessionKickedAt] = useState({});
-  const [bannedMetaCache, setBannedMetaCache] = useState({});
-  const menuRef = useRef(null);
+  const [activeMemberMenuId, setActiveMemberMenuId] = useState<string | null>(null);
+  const [filtroText, setFiltroText] = useState<string>("");
+  const [moderationConfirm, setModerationConfirm] = useState<ModerationConfirmState | null>(null);
+  const [sessionKickedAt, setSessionKickedAt] = useState<Record<string, number>>({});
+  const [bannedMetaCache, setBannedMetaCache] = useState<Record<string, SavedMemberMeta>>({});
+  const menuRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     if (activeMemberMenuId === null) return;
-    const handleClickOutside = (e) => {
-      if (menuRef.current && !menuRef.current.contains(e.target)) {
+    const handleClickOutside = (e: MouseEvent) => {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
         setActiveMemberMenuId(null);
       }
     };
@@ -58,9 +118,9 @@ export default function ServerMembersTab({
 
   const ownerId = server?.ownerId;
   const isLocalOwner = ownerId === profile?.id;
-  const isLocalAdmin = checkPermission(server, profile?.id, "admin");
+  const isLocalAdmin = checkPermission(server, profile?.id ?? "", "admin");
 
-  const canModerate = (targetId) => {
+  const canModerate = (targetId: string | undefined): boolean => {
     if (!targetId || targetId === profile?.id) return false;
     if (targetId === ownerId) return false;
     const targetIsAdmin = checkPermission(server, targetId, "admin");
@@ -70,7 +130,7 @@ export default function ServerMembersTab({
     return isLocalAdmin;
   };
 
-  const canEditRoles = (targetId) => {
+  const canEditRoles = (targetId: string | undefined): boolean => {
     if (!targetId) return false;
     if (isLocalOwner) return true;
     if (targetId === ownerId) return false;
@@ -81,12 +141,12 @@ export default function ServerMembersTab({
     return isLocalAdmin;
   };
 
-  const canAssignRole = (role) => {
+  const canAssignRole = (role: RoleItem): boolean => {
     if (isLocalOwner) return true;
     return !role.permissions?.admin;
   };
 
-  const handleKick = (userId, nickname) => {
+  const handleKick = (userId: string, nickname?: string) => {
     if (!canModerate(userId)) return;
     setModerationConfirm({
       type: "kick",
@@ -95,7 +155,7 @@ export default function ServerMembersTab({
     });
   };
 
-  const handleBan = (userId, nickname) => {
+  const handleBan = (userId: string, nickname?: string) => {
     if (!canModerate(userId)) return;
     setModerationConfirm({
       type: "ban",
@@ -104,15 +164,15 @@ export default function ServerMembersTab({
     });
   };
 
-  const handleUnban = async (userId) => {
+  const handleUnban = async (userId: string) => {
     const nextBanned = (bannedUsers || []).filter((id) => id !== userId);
     setBannedUsers(nextBanned);
     if (server?.id && window.electronAPI?.updateServerSettings) {
       try {
         const updated = await window.electronAPI.updateServerSettings(server.id, {
           bannedUsers: nextBanned,
-        });
-        if (updated) onUpdateServer?.(updated);
+        } as never);
+        if (updated) onUpdateServer?.(updated as unknown as ServerLike);
       } catch (err) {
         console.error("[ServerMembersTab] Error unbanning member:", err);
       }
@@ -438,8 +498,8 @@ export default function ServerMembersTab({
                 try {
                   const updated = await window.electronAPI.updateServerSettings(server.id, {
                     kickedUsers: nextKicked,
-                  });
-                  if (updated) onUpdateServer?.(updated);
+                  } as never);
+                  if (updated) onUpdateServer?.(updated as unknown as ServerLike);
                 } catch (err) {
                   console.error("[ServerMembersTab] Error kicking member:", err);
                 }
@@ -459,8 +519,8 @@ export default function ServerMembersTab({
                 try {
                   const updated = await window.electronAPI.updateServerSettings(server.id, {
                     bannedUsers: nextBanned,
-                  });
-                  if (updated) onUpdateServer?.(updated);
+                  } as never);
+                  if (updated) onUpdateServer?.(updated as unknown as ServerLike);
                 } catch (err) {
                   console.error("[ServerMembersTab] Error banning member:", err);
                 }
