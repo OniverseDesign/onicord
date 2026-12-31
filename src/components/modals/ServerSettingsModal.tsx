@@ -163,7 +163,7 @@ export default function ServerSettingsModal({
   const { t } = useTranslation();
 
   const serverWithCopy = useMemo<ServerLike | null>(() => {
-    if (!server || !serverWithCopy) return null;
+    if (!server) return null;
     const copy: ServerLike = { ...server };
     if (!copy.ownerId && copy.isOwner && profile?.id) {
       copy.ownerId = profile.id;
