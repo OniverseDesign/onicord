@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from "react";
+import React, { useState, useMemo, type MouseEvent } from "react";
 import { useTranslation } from "react-i18next";
 import MaterialIcon from "../../icons/MaterialIcon";
 import Heading from "../../ui/Heading";
@@ -8,6 +8,41 @@ import { checkPermission } from "../../../lib/permissionsHelper";
 import { notificationManager } from "../../../lib/notificationManager";
 import { copyTextToClipboard } from "../../../lib/clipboard";
 
+export interface ActivityInviteData {
+  title?: string;
+  subtitle?: string;
+  details?: string;
+  providerName?: string;
+  icon?: string;
+  coverUrl?: string | null;
+  roomCode?: string;
+  voiceChannelId?: string;
+  voiceChannelName?: string;
+  actionType?: string;
+  actionPayload?: Record<string, unknown>;
+  [key: string]: unknown;
+}
+
+interface ProfileLike {
+  id?: string;
+  nickname?: string;
+  username?: string;
+  [key: string]: unknown;
+}
+
+interface ServerLike {
+  id?: string;
+  roomCode?: string;
+  [key: string]: unknown;
+}
+
+export interface ActivityInviteCardProps {
+  data: ActivityInviteData | null | undefined;
+  pluginId?: string;
+  profile?: ProfileLike | null;
+  server?: ServerLike | null;
+}
+
 /**
  * Componente unificado de tarjeta de invitación interactiva para actividades (Arcade, Cinema, Watch Party, etc.).
  * Cumple con el diseño horizontal de dos columnas, escala tipográfica estandarizada y conexión obligatoria a voz.
@@ -15,13 +50,13 @@ import { copyTextToClipboard } from "../../../lib/clipboard";
  */
 export default function ActivityInviteCard({
   data,
-  pluginId,
+  pluginId: _pluginId,
   profile,
   server,
-}) {
+}: ActivityInviteCardProps) {
   const { t } = useTranslation();
-  const [copied, setCopied] = useState(false);
-  const [imgError, setImgError] = useState(false);
+  const [copied, setCopied] = useState<boolean>(false);
+  const [imgError, setImgError] = useState<boolean>(false);
 
   const { currentVoiceChannelId, inVoice, joinVoiceChannel } = useVoiceChannelInfo();
 
@@ -45,7 +80,7 @@ export default function ActivityInviteCard({
     voiceChannelId && inVoice && currentVoiceChannelId === voiceChannelId
   );
 
-  const handleCopyCode = async (e) => {
+  const handleCopyCode = async (e: MouseEvent<HTMLButtonElement>) => {
     e.stopPropagation();
     if (!roomCode) return;
     const ok = await copyTextToClipboard(roomCode);
@@ -59,7 +94,7 @@ export default function ActivityInviteCard({
     // 1. Verificación y conexión obligatoria al canal de voz
     if (voiceChannelId) {
       if (!isInTargetVoice) {
-        if (server && profile?.id && !checkPermission(server, profile.id, "connect_voice")) {
+        if (server && profile?.id && !checkPermission(server as never, profile.id, "connect_voice")) {
           notificationManager.showToast(
             t("activityInvite.accessDenied", "Acceso denegado"),
             t("activityInvite.noVoicePermission", "No tienes permisos para unirte al canal de voz requerido por esta actividad."),

@@ -1,9 +1,29 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, type MouseEvent } from "react";
 import { useTranslation } from "react-i18next";
 import MaterialIcon from "../../icons/MaterialIcon";
 import { useVoiceChannelInfo } from "../../../context/VoiceContext";
 
-export function extractYouTubeId(urlStr) {
+export interface InstagramEmbedInfo {
+  type: "p" | "reel";
+  id: string;
+}
+
+export interface OpenGraphData {
+  success?: boolean;
+  title?: string;
+  description?: string;
+  siteName?: string;
+  image?: string;
+  video?: string;
+  audio?: string;
+  url?: string;
+  embedUrl?: string;
+  mediaType?: string;
+  aspectRatio?: string;
+  [key: string]: unknown;
+}
+
+export function extractYouTubeId(urlStr: string | null | undefined): string | null {
   if (!urlStr || typeof urlStr !== "string") return null;
   try {
     const u = new URL(urlStr);
@@ -13,30 +33,30 @@ export function extractYouTubeId(urlStr) {
       return u.pathname.slice(1).split("/")[0].split("?")[0];
     }
     if (u.pathname.includes("/shorts/")) {
-      return u.pathname.split("/shorts/")[1]?.split("/")[0]?.split("?")[0];
+      return u.pathname.split("/shorts/")[1]?.split("/")[0]?.split("?")[0] ?? null;
     }
     if (u.pathname.includes("/embed/")) {
-      return u.pathname.split("/embed/")[1]?.split("/")[0]?.split("?")[0];
+      return u.pathname.split("/embed/")[1]?.split("/")[0]?.split("?")[0] ?? null;
     }
     return u.searchParams.get("v");
-  } catch (e) {
+  } catch {
     return null;
   }
 }
 
-export function extractTikTokId(urlStr) {
+export function extractTikTokId(urlStr: string | null | undefined): string | null {
   if (!urlStr || typeof urlStr !== "string") return null;
   try {
     const u = new URL(urlStr);
     if (!u.hostname.includes("tiktok.com")) return null;
     const match = u.pathname.match(/\/video\/(\d+)/);
     return match ? match[1] : null;
-  } catch (e) {
+  } catch {
     return null;
   }
 }
 
-export function extractInstagramId(urlStr) {
+export function extractInstagramId(urlStr: string | null | undefined): InstagramEmbedInfo | null {
   if (!urlStr || typeof urlStr !== "string") return null;
   try {
     const u = new URL(urlStr);
@@ -47,22 +67,26 @@ export function extractInstagramId(urlStr) {
       return { type, id: match[2] };
     }
     return null;
-  } catch (e) {
+  } catch {
     return null;
   }
 }
 
-export const clientOgCache = new Map();
+export const clientOgCache = new Map<string, OpenGraphData>();
 
-export default function MessageEmbedCard({ url }) {
+export interface MessageEmbedCardProps {
+  url: string;
+}
+
+export default function MessageEmbedCard({ url }: MessageEmbedCardProps) {
   const { t } = useTranslation();
   const { inVoice } = useVoiceChannelInfo();
-  const cachedData = url ? clientOgCache.get(url) : null;
-  const [ogData, setOgData] = useState(() => cachedData || null);
-  const [loading, setLoading] = useState(() => !cachedData);
-  const [isPlaying, setIsPlaying] = useState(false);
-  const [imgError, setImgError] = useState(false);
-  const [ogEnabled, setOgEnabled] = useState(() => {
+  const cachedData = url ? clientOgCache.get(url) ?? null : null;
+  const [ogData, setOgData] = useState<OpenGraphData | null>(() => cachedData || null);
+  const [loading, setLoading] = useState<boolean>(() => !cachedData);
+  const [isPlaying, setIsPlaying] = useState<boolean>(false);
+  const [imgError, setImgError] = useState<boolean>(false);
+  const [ogEnabled, setOgEnabled] = useState<boolean>(() => {
     try {
       const raw = localStorage.getItem("onicord_general_settings");
       if (raw) {
@@ -78,9 +102,10 @@ export default function MessageEmbedCard({ url }) {
   const igInfo = extractInstagramId(url);
 
   useEffect(() => {
-    const handleUpdate = (e) => {
-      if (e.detail?.enableOpenGraph !== undefined) {
-        setOgEnabled(Boolean(e.detail.enableOpenGraph));
+    const handleUpdate = (e: Event) => {
+      const detail = (e as CustomEvent<{ enableOpenGraph?: boolean }>).detail;
+      if (detail?.enableOpenGraph !== undefined) {
+        setOgEnabled(Boolean(detail.enableOpenGraph));
       }
     };
     window.addEventListener("onicord:general-settings-updated", handleUpdate);
@@ -97,7 +122,7 @@ export default function MessageEmbedCard({ url }) {
     }
 
     if (clientOgCache.has(url)) {
-      const cached = clientOgCache.get(url);
+      const cached = clientOgCache.get(url) ?? null;
       setOgData(cached);
       setLoading(false);
       return;
@@ -107,7 +132,8 @@ export default function MessageEmbedCard({ url }) {
     if (window.electronAPI?.fetchOpenGraph) {
       window.electronAPI
         .fetchOpenGraph(url)
-        .then((data) => {
+        .then((rawData) => {
+          const data = rawData as OpenGraphData | null | undefined;
           if (data && isMounted) {
             if (data.success !== false) {
               clientOgCache.set(url, data);
@@ -139,7 +165,7 @@ export default function MessageEmbedCard({ url }) {
     );
   if (!ogData) return null;
 
-  const handleOpenExternal = (e) => {
+  const handleOpenExternal = (e?: MouseEvent<HTMLElement>) => {
     if (e) {
       e.preventDefault();
       e.stopPropagation();
@@ -244,7 +270,7 @@ export default function MessageEmbedCard({ url }) {
               referrerPolicy="no-referrer"
               className="w-full max-h-[420px] object-contain group-hover/card:scale-[1.02] transition-transform duration-relaxed rounded-xl"
               onError={(e) => {
-                e.target.style.display = "none";
+                (e.currentTarget as HTMLImageElement).style.display = "none";
               }}
             />
           </div>
@@ -378,7 +404,7 @@ export default function MessageEmbedCard({ url }) {
             } overflow-hidden rounded-xl mt-1 border border-onicord-border flex items-center justify-center`}
           >
             {supportsInlinePlayer ? (
-              isPlaying ? (
+              isPlaying && playableEmbedUrl ? (
                 <iframe
                   src={playableEmbedUrl}
                   className="w-full h-full border-0 rounded-xl"

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import React, { useState, useEffect, useLayoutEffect, useMemo, useRef, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type MutableRefObject, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import SmartAnimatedImage from "../ui/SmartAnimatedImage";
 import FlameBadge from "../ui/FlameBadge";
@@ -12,7 +12,66 @@ import { hasChannelAccess, checkPermission } from "../../lib/permissionsHelper";
 import { getEffectiveProfile } from "../../lib/profileUtils";
 import { useGamingSessionStore } from "../../stores/useGamingSessionStore";
 
-export function VoiceChannelTimer({ startTime }) {
+interface ChannelNode {
+  id: string;
+  name?: string;
+  type?: string;
+  parentId?: string | null;
+  isFollowEphemeral?: boolean;
+  [key: string]: unknown;
+}
+
+interface VoiceMemberDisplay {
+  id?: string;
+  peerId?: string;
+  channelId?: string;
+  nickname?: string;
+  avatar?: string | null;
+  muted?: boolean;
+  deafened?: boolean;
+  isSelf?: boolean;
+  isSpeaking?: boolean;
+  isStreaming?: boolean;
+  activity?: unknown;
+  connectionType?: string;
+  [key: string]: unknown;
+}
+
+interface ServerLike {
+  id?: string;
+  roomCode?: string;
+  name?: string;
+  icon?: string | null;
+  banner?: string | null;
+  ownerId?: string;
+  creatorID?: string;
+  creatorId?: string;
+  disableFlameSystem?: boolean;
+  afkSettings?: { channelId?: string | null };
+  channels?: ChannelNode[];
+  [key: string]: unknown;
+}
+
+interface ProfileLike {
+  id?: string;
+  nickname?: string;
+  customStatus?: string;
+  showRichPresence?: boolean;
+  [key: string]: unknown;
+}
+
+interface AvatarFlight {
+  key: string;
+  member: VoiceMemberDisplay;
+  fromX: number;
+  fromY: number;
+  toX: number;
+  toY: number;
+  delay: number;
+  active: boolean;
+}
+
+export function VoiceChannelTimer({ startTime }: { startTime?: number | null }) {
   const [, setTick] = useState(0);
 
   useEffect(() => {
@@ -44,6 +103,20 @@ export function VoiceChannelTimer({ startTime }) {
   );
 }
 
+interface ChannelButtonProps {
+  active?: boolean;
+  onClick?: () => void;
+  icon?: ReactNode;
+  label?: ReactNode;
+  unreadCount?: number;
+  rightContent?: ReactNode;
+  onContextMenu?: (e: ReactMouseEvent<HTMLButtonElement>) => void;
+  isMuted?: boolean;
+  disabled?: boolean;
+  title?: string | null;
+  className?: string;
+}
+
 export function ChannelButton({
   active,
   onClick,
@@ -56,7 +129,7 @@ export function ChannelButton({
   disabled = false,
   title = null,
   className = "",
-}) {
+}: ChannelButtonProps) {
   const hasUnread = unreadCount > 0 && !isMuted;
 
   const buttonEl = (
@@ -122,6 +195,18 @@ const CATEGORY_FLIGHT_DURATION_MS = 280;
 const CATEGORY_FLIGHT_STAGGER_MS = 24;
 const CATEGORY_EASING = "cubic-bezier(0.22, 1, 0.36, 1)";
 
+interface CollapsibleCategorySectionProps {
+  cat: ChannelNode;
+  displayName?: string;
+  isCollapsed?: boolean;
+  toggleCategory: (catId: string) => void;
+  catChannels: ChannelNode[];
+  collapsedVoiceUsers: VoiceMemberDisplay[];
+  activeVoiceChannelNames: (string | undefined)[];
+  renderChannelNode: (ch: ChannelNode, hiddenVoiceAvatarKeys?: Set<string> | null) => ReactNode;
+  emptyLabel: string;
+}
+
 function CollapsibleCategorySection({
   cat,
   displayName,
@@ -132,13 +217,16 @@ function CollapsibleCategorySection({
   activeVoiceChannelNames,
   renderChannelNode,
   emptyLabel,
-}) {
-  const containerRef = useRef(null);
-  const prevCollapsedRef = useRef(Boolean(isCollapsed));
-  const pendingSourceRef = useRef(null);
+}: CollapsibleCategorySectionProps) {
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const prevCollapsedRef = useRef<boolean>(Boolean(isCollapsed));
+  const pendingSourceRef = useRef<{
+    rects: Record<string, { x: number; y: number }>;
+    direction: "collapse" | "expand";
+  } | null>(null);
   const rafRef = useRef({ outer: 0, inner: 0 });
   const timeoutRef = useRef(0);
-  const [flyingAvatars, setFlyingAvatars] = useState([]);
+  const [flyingAvatars, setFlyingAvatars] = useState<AvatarFlight[]>([]);
 
   const visibleCollapsedUsers = collapsedVoiceUsers.slice(0, MAX_COLLAPSED_AVATARS);
   const extraCollapsedUsersCount = Math.max(
@@ -153,7 +241,7 @@ function CollapsibleCategorySection({
     [flyingAvatars],
   );
 
-  const getUserKey = (m) => String(m.id || m.peerId || "");
+  const getUserKey = (m: VoiceMemberDisplay) => String(m.id || m.peerId || "");
 
   const handleToggle = () => {
     const prefersReducedMotion =
@@ -162,8 +250,8 @@ function CollapsibleCategorySection({
 
     if (!prefersReducedMotion && visibleCollapsedUsers.length > 0 && containerRef.current) {
       const containerRect = containerRef.current.getBoundingClientRect();
-      const rects = {};
-      const direction = isCollapsed ? "expand" : "collapse";
+      const rects: Record<string, { x: number; y: number }> = {};
+      const direction: "collapse" | "expand" = isCollapsed ? "expand" : "collapse";
 
       visibleCollapsedUsers.forEach((m) => {
         const key = getUserKey(m);
@@ -173,7 +261,7 @@ function CollapsibleCategorySection({
           direction === "collapse"
             ? `[data-voice-user-key="${escaped}"] [data-voice-avatar-slot="true"]`
             : `[data-collapsed-avatar-key="${escaped}"]`;
-        const el = containerRef.current.querySelector(selector);
+        const el = containerRef.current?.querySelector(selector);
         if (!el) return;
         const rect = el.getBoundingClientRect();
         if (rect.width === 0 && rect.height === 0) return;
@@ -210,7 +298,7 @@ function CollapsibleCategorySection({
 
     const containerRect = containerRef.current.getBoundingClientRect();
 
-    const flights = [];
+    const flights: AvatarFlight[] = [];
     visibleUsersRef.current.forEach((m, idx) => {
       const key = getUserKey(m);
       const src = pending.rects[key];
@@ -220,7 +308,7 @@ function CollapsibleCategorySection({
         pending.direction === "collapse"
           ? `[data-collapsed-avatar-key="${escaped}"]`
           : `[data-voice-user-key="${escaped}"] [data-voice-avatar-slot="true"]`;
-      const el = containerRef.current.querySelector(selector);
+      const el = containerRef.current?.querySelector(selector);
       if (!el) return;
       const rect = el.getBoundingClientRect();
       const toX = rect.left - containerRect.left;
@@ -415,6 +503,82 @@ function CollapsibleCategorySection({
   );
 }
 
+interface MusicStateLike {
+  currentTrack?: { title?: string; [key: string]: unknown } | null;
+  hasJoinedMusic?: boolean | "ignored";
+  activeMusicByChannel?: Record<string, { currentTrack?: { title?: string } | null }>;
+  joinMusic?: () => void;
+  requestAutoJoinChannel?: (channelId: string) => void;
+  [key: string]: unknown;
+}
+
+interface GlobalVoiceLike {
+  currentVoiceChannelId?: string | null;
+  currentVoiceServerId?: string | null;
+  currentVoiceServer?: ServerLike | null;
+  joinVoiceChannel?: (server: ServerLike, channelId: string) => void;
+  exitFollowChannel?: () => void;
+  [key: string]: unknown;
+}
+
+interface ChannelsSidebarProps {
+  server: ServerLike;
+  profile?: ProfileLike | null;
+  effectiveProfile?: ProfileLike | null;
+  servers?: ServerLike[];
+  leftWidth: number;
+  textChannelId?: string | null;
+  selectTextChannel: (channelId: string) => void;
+  selectedVoiceChannelId?: string | null;
+  selectVoiceChannel: (channelId: string) => void;
+  collapsedCategories: Record<string, boolean>;
+  toggleCategory: (catId: string) => void;
+  voiceMembersDisplay?: VoiceMemberDisplay[];
+  voiceStartTimesRef?: MutableRefObject<Record<string, number>>;
+  serverFlame?: { serverStreak?: number; isAtRisk?: boolean } | null;
+  getChannelUnreadCount?: (roomCode: string | undefined, channelId: string) => number;
+  handleChannelContextMenu: (e: ReactMouseEvent<HTMLElement>, ch: ChannelNode) => void;
+  handleMemberContextMenu?: (e: ReactMouseEvent<HTMLElement>, member: VoiceMemberDisplay) => void;
+  setShowSettings: (show: boolean) => void;
+  activeStreamUserIdRef: MutableRefObject<string | null>;
+  setActiveStreamUserId: (peerId: string | null) => void;
+  setRemoteStream: (stream: MediaStream | null) => void;
+  setIsStreamFloating: (floating: boolean) => void;
+  setIsMultiStreamMode?: (multi: boolean) => void;
+  onOpenMultiStream?: (channelId: string) => void;
+  voice: Record<string, unknown> & {
+    inVoice?: boolean;
+    muted?: boolean;
+    deafened?: boolean;
+    toggleMute?: () => void;
+    toggleDeafen?: () => void;
+    getRemoteStream?: (peerId: string) => MediaStream | null | undefined;
+    setIsStreaming?: (streaming: boolean) => void;
+    setLocalVideoStream?: (stream: MediaStream | null, options?: unknown) => void;
+    networkTopology?: string;
+    sfuHostId?: string | null;
+    localPeerId?: string | null;
+    members?: unknown[];
+    managerRef?: { current: unknown } | null;
+    micHardwareError?: boolean;
+    micErrorMessage?: string | null;
+    voiceConnectionState?: string;
+    reclaimMicrophoneAccess?: (() => void) | null;
+    forceVoiceReconnect?: (() => void) | null;
+  };
+  musicState?: MusicStateLike | null;
+  activeGame?: unknown;
+  globalVoice: GlobalVoiceLike;
+  resolvedVoiceChannelName?: string;
+  handleDisconnectVoice?: () => void;
+  onOpenAppSettings?: () => void;
+  localStream?: MediaStream | null;
+  setLocalStream: (stream: MediaStream | null) => void;
+  onStartLocalStream?: (stream: MediaStream | null, streamOptions?: Record<string, unknown>, compositor?: unknown) => Promise<void> | void;
+  onProfileChange?: (profile: unknown) => void;
+  handleStopScreenShare: () => void;
+}
+
 export default function ChannelsSidebar({
   server,
   profile,
@@ -447,15 +611,15 @@ export default function ChannelsSidebar({
   resolvedVoiceChannelName,
   handleDisconnectVoice,
   onOpenAppSettings,
-  localStream,
+  localStream: _localStream,
   setLocalStream,
   onStartLocalStream,
   onProfileChange,
-  handleStopScreenShare,
-}) {
+  handleStopScreenShare: _handleStopScreenShare,
+}: ChannelsSidebarProps) {
   const { t } = useTranslation();
   const activeGamingSessions = useGamingSessionStore((s) => s.activeChannelSessions);
-  const lastJoinedVoiceChannelRef = useRef(null);
+  const lastJoinedVoiceChannelRef = useRef<string | null>(null);
   useEffect(() => {
     const chId = globalVoice?.currentVoiceChannelId || null;
     useGamingSessionStore.getState().setCurrentVoiceChannelId(chId);
@@ -464,8 +628,8 @@ export default function ChannelsSidebar({
     }
     lastJoinedVoiceChannelRef.current = chId;
   }, [globalVoice?.currentVoiceChannelId]);
-  const [, setMuteToggleTick] = useState(0);
-  const [dragTargetChannelId, setDragTargetChannelId] = useState(null);
+  const [, setMuteToggleTick] = useState<number>(0);
+  const [dragTargetChannelId, setDragTargetChannelId] = useState<string | null>(null);
 
   const isServerOwner = Boolean(
     profile?.id &&
@@ -475,8 +639,8 @@ export default function ChannelsSidebar({
   );
   const canMoveMembers =
     isServerOwner ||
-    checkPermission(server, profile?.id, "admin") ||
-    checkPermission(server, profile?.id, "move_members");
+    checkPermission(server, profile?.id ?? "", "admin") ||
+    checkPermission(server, profile?.id ?? "", "move_members");
 
   const effectiveProfile = useMemo(() => {
     if (propEffectiveProfile) return propEffectiveProfile;
@@ -490,7 +654,7 @@ export default function ChannelsSidebar({
     return () => window.removeEventListener("onicord:channel-mute-changed", handleMuteChange);
   }, []);
 
-  const isCategoryNode = (c) =>
+  const isCategoryNode = (c: ChannelNode) =>
     c.type === "category" || String(c.id).startsWith("cat-");
 
   const categories = server.channels?.filter(isCategoryNode) || [];
@@ -499,10 +663,10 @@ export default function ChannelsSidebar({
       (c) =>
         !isCategoryNode(c) &&
         !c.parentId &&
-        hasChannelAccess(server, c, profile?.id),
+        hasChannelAccess(server, c, profile?.id ?? ""),
     ) ?? [];
 
-  const getLocalizedChannelName = (chNode) => {
+  const getLocalizedChannelName = (chNode: ChannelNode) => {
     if (chNode.id === "cat-text" && chNode.name === "Text Channels") {
       return t("serverSettings.channels.textChannels", "Text Channels");
     }
@@ -518,7 +682,7 @@ export default function ChannelsSidebar({
     return chNode.name;
   };
 
-  const renderChannelNode = (ch, hiddenVoiceAvatarKeys = null) => {
+  const renderChannelNode = (ch: ChannelNode, hiddenVoiceAvatarKeys: Set<string> | null = null) => {
     const isChMuted = localStorage.getItem(`channel_notif_mode_${ch.id}`) === "nothing";
 
     if (ch.type === "text" || ch.type === "forum" || ch.type === "whiteboard") {
@@ -557,11 +721,11 @@ export default function ChannelsSidebar({
       const hasActiveRemotePlayInChannel = Boolean(gamingChannelState?.remotePlay?.active);
       const hasActiveGamingInChannel = hasActiveLanInChannel || hasActiveRemotePlayInChannel;
       const voiceStartTime = voiceStartTimesRef?.current?.[ch.id];
-      const canConnectVoice = checkPermission(server, profile?.id, "connect_voice");
+      const canConnectVoice = checkPermission(server, profile?.id ?? "", "connect_voice");
       const isAfkChannel = server?.afkSettings?.channelId === ch.id;
       const isFollowEphemeral = Boolean(ch.isFollowEphemeral);
 
-      const handleMusicBadgeActivate = (e) => {
+      const handleMusicBadgeActivate = (e: ReactMouseEvent<HTMLElement> | ReactKeyboardEvent<HTMLElement>) => {
         e.stopPropagation();
         e.preventDefault();
         if (isConnectedToThisChannel) {
@@ -575,7 +739,7 @@ export default function ChannelsSidebar({
         globalVoice.joinVoiceChannel?.(server, ch.id);
       };
 
-      const handleGamingBadgeActivate = (e) => {
+      const handleGamingBadgeActivate = (e: ReactMouseEvent<HTMLElement> | ReactKeyboardEvent<HTMLElement>) => {
         e.stopPropagation();
         e.preventDefault();
         const store = useGamingSessionStore.getState();
@@ -607,7 +771,7 @@ export default function ChannelsSidebar({
             }
           }}
           onDragLeave={(e) => {
-            if (!e.currentTarget.contains(e.relatedTarget)) {
+            if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
               setDragTargetChannelId((curr) => (curr === ch.id ? null : curr));
             }
           }}
@@ -805,7 +969,7 @@ export default function ChannelsSidebar({
                   isSelf={m.isSelf}
                   isSpeaking={m.isSpeaking}
                   isStreaming={m.isStreaming}
-                  activity={m.activity}
+                  activity={m.activity as Parameters<typeof VoiceUserItem>[0]["activity"]}
                   connectionType={m.connectionType}
                   draggable={canMoveMembers}
                   hideAvatar={Boolean(
@@ -816,11 +980,11 @@ export default function ChannelsSidebar({
                   onContextMenu={(e) => handleMemberContextMenu?.(e, m)}
                   onJoinStream={async (targetPeerId) => {
                     setIsMultiStreamMode?.(false);
-                    activeStreamUserIdRef.current = targetPeerId;
-                    setActiveStreamUserId(targetPeerId);
+                    activeStreamUserIdRef.current = targetPeerId ?? null;
+                    setActiveStreamUserId(targetPeerId ?? null);
                     setRemoteStream(null);
                     setIsStreamFloating(false);
-                    const stream = voice.getRemoteStream?.(targetPeerId);
+                    const stream = targetPeerId ? voice.getRemoteStream?.(targetPeerId) : null;
                     if (stream) setRemoteStream(stream);
                   }}
                 />
@@ -832,8 +996,6 @@ export default function ChannelsSidebar({
     }
     return null;
   };
-
-  const hasBanner = Boolean(server?.banner);
 
   return (
     <div
@@ -847,17 +1009,16 @@ export default function ChannelsSidebar({
     >
       <aside className="w-full flex-1 flex flex-col bg-onicord-base rounded-onicord-outer-p4 border border-onicord-island overflow-hidden">
         {(() => {
-          const isAdmin = checkPermission(server, profile?.id, "admin");
-          const hasBanner = Boolean(server?.banner);
+          const hasBannerInner = Boolean(server?.banner);
 
           /* Shared server header content */
-          const inner = hasBanner ? (
+          const inner = hasBannerInner ? (
             <>
               {/* Server banner */}
               <div className="px-2.5 pt-2.5 pb-0">
                 <div className="w-full h-[100px] rounded-xl overflow-hidden relative">
                   <SmartAnimatedImage
-                    src={server.banner}
+                    src={server.banner || undefined}
                     alt=""
                     className="absolute inset-0 w-full h-full object-cover"
                   />
@@ -959,7 +1120,7 @@ export default function ChannelsSidebar({
                 type="button"
                 onClick={() => setShowSettings(true)}
                 className={
-                  hasBanner
+                  hasBannerInner
                     ? "cursor-pointer w-full text-left"
                     : "onicord-server-header-btn cursor-pointer transition-colors"
                 }
@@ -977,7 +1138,7 @@ export default function ChannelsSidebar({
               typeof globalVoice.currentVoiceChannelId === "string" &&
               globalVoice.currentVoiceChannelId.startsWith("follow:") &&
               globalVoice.currentVoiceServerId === server.id;
-            const followChannelNode = isActiveFollowHere
+            const followChannelNode: ChannelNode | null = isActiveFollowHere && globalVoice.currentVoiceChannelId
               ? {
                   id: globalVoice.currentVoiceChannelId,
                   name: t("voice.followChannelName", "Esquina privada"),
@@ -990,16 +1151,16 @@ export default function ChannelsSidebar({
               <>
                 {categories.map((cat) => {
                   const isCollapsed = collapsedCategories[cat.id];
-                  const catChannels = server.channels.filter(
+                  const catChannels = (server.channels || []).filter(
                     (c) =>
                       String(c.parentId) === String(cat.id) &&
-                      hasChannelAccess(server, c, profile?.id),
+                      hasChannelAccess(server, c, profile?.id ?? ""),
                   );
                   const catVoiceChannels = catChannels.filter((c) => c.type === "voice");
                   const catVoiceChannelIds = new Set(catVoiceChannels.map((c) => c.id));
                   const collapsedVoiceUsersRaw =
                     catVoiceChannelIds.size > 0
-                      ? voiceMembersDisplay.filter((m) => catVoiceChannelIds.has(m.channelId))
+                      ? voiceMembersDisplay.filter((m) => Boolean(m.channelId && catVoiceChannelIds.has(m.channelId)))
                       : [];
                   const seenVoiceUserKeys = new Set();
                   const collapsedVoiceUsers = collapsedVoiceUsersRaw.filter((m) => {
@@ -1032,7 +1193,7 @@ export default function ChannelsSidebar({
                 })}
                 {(orphanChannels.length > 0 || followChannelNode) && (
                   <div className="mt-2">
-                    {orphanChannels.map(renderChannelNode)}
+                    {orphanChannels.map((ch) => renderChannelNode(ch))}
                     {followChannelNode && renderChannelNode(followChannelNode)}
                   </div>
                 )}
@@ -1047,8 +1208,8 @@ export default function ChannelsSidebar({
       <UserPanel
         profile={profile}
         effectiveProfile={effectiveProfile}
-        activeGame={profile?.showRichPresence !== false ? activeGame : null}
-        canShareVideo={checkPermission(server, profile?.id, "share_video")}
+        activeGame={profile?.showRichPresence !== false ? (activeGame as Parameters<typeof UserPanel>[0]["activeGame"]) : null}
+        canShareVideo={checkPermission(server, profile?.id ?? "", "share_video")}
         inVoice={Boolean(voice.inVoice && globalVoice.currentVoiceServerId)}
         muted={voice.muted}
         deafened={voice.deafened}
@@ -1064,13 +1225,12 @@ export default function ChannelsSidebar({
         onDisconnect={handleDisconnectVoice}
         onOpenAppSettings={onOpenAppSettings}
         onOpenServerSettings={() => setShowSettings(true)}
-        localStream={localStream}
         customStatus={effectiveProfile?.customStatus ?? profile?.customStatus}
         networkTopology={voice.networkTopology}
         sfuHostId={voice.sfuHostId}
         localPeerId={voice.localPeerId}
         voiceMembers={voice.members}
-        managerRef={voice.managerRef}
+        managerRef={voice.managerRef as Parameters<typeof UserPanel>[0]["managerRef"]}
         micHardwareError={voice.micHardwareError}
         micErrorMessage={voice.micErrorMessage}
         voiceConnectionState={voice.voiceConnectionState}
@@ -1091,12 +1251,6 @@ export default function ChannelsSidebar({
           setIsStreamFloating(!allowExpand);
           voice.setIsStreaming?.(true);
           voice.setLocalVideoStream?.(stream, streamOptions);
-        }}
-        onStopStream={async () => {
-          voice.setLocalVideoStream?.(null);
-          await window.electronAPI?.setStreaming?.(false);
-          handleStopScreenShare();
-          voice.setIsStreaming?.(false);
         }}
       />
     </div>

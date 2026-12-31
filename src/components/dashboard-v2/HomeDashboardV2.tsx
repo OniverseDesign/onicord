@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
 import { useTranslation } from "react-i18next";
 import SmartAnimatedImage from "../ui/SmartAnimatedImage";
 import Heading from "../ui/Heading";
@@ -36,6 +36,59 @@ import { useBentoFlip } from "../../lib/bento-v2/useBentoFlip";
 import { soundEngine } from "../../lib/soundEngine";
 import { cn } from "../../lib/cn";
 
+type BentoLayoutMap = ReturnType<typeof cloneLayout>;
+type BentoConfigs = ReturnType<typeof buildCombinedV2Configs>;
+type PluginWidgetList = NonNullable<Parameters<typeof buildCombinedV2Configs>[0]>;
+
+interface ActiveOpState {
+  type: "drag" | "resize";
+  key: string;
+  direction: string;
+}
+
+interface PendingDragState {
+  timer: ReturnType<typeof setTimeout>;
+  x: number;
+  y: number;
+}
+
+interface WidgetBgData {
+  value?: string;
+  type?: string;
+  unblurred?: boolean;
+  [key: string]: unknown;
+}
+
+interface PeerItem {
+  online?: boolean;
+  ping?: number | null;
+  [key: string]: unknown;
+}
+
+interface ServerItem {
+  id?: string;
+  roomCode?: string;
+  name?: string;
+  [key: string]: unknown;
+}
+
+interface ProfileLike {
+  id?: string;
+  nickname?: string;
+  avatar?: string | null;
+  [key: string]: unknown;
+}
+
+interface HomeDashboardV2Props {
+  isActive?: boolean;
+  profile?: ProfileLike | null;
+  servers?: ServerItem[];
+  peers?: PeerItem[];
+  currentConnectedServerId?: string | null;
+  musicState?: unknown;
+  activeGame?: unknown;
+}
+
 const MAX_UNDO = 30;
 const DRAG_HOLD_MS = 180;
 const DRAG_CANCEL_DIST_PX = 6;
@@ -48,41 +101,44 @@ export default function HomeDashboardV2({
   currentConnectedServerId,
   musicState,
   activeGame = null,
-}) {
+}: HomeDashboardV2Props) {
   const { t } = useTranslation();
-  const [pluginWidgets, setPluginWidgets] = useState([]);
-  const [recentFiles, setRecentFiles] = useState([]);
-  const [widgetsBackgrounds, setWidgetsBackgrounds] = useState({});
+  const [pluginWidgets, setPluginWidgets] = useState<PluginWidgetList>([]);
+  const [recentFiles, setRecentFiles] = useState<unknown[]>([]);
+  const [widgetsBackgrounds, setWidgetsBackgrounds] = useState<Record<string, WidgetBgData>>({});
 
-  const configs = useMemo(() => buildCombinedV2Configs(pluginWidgets), [pluginWidgets]);
+  const configs: BentoConfigs = useMemo(
+    () => buildCombinedV2Configs(pluginWidgets),
+    [pluginWidgets]
+  );
   const constraintsMap = useMemo(() => buildConstraintsMap(configs), [configs]);
 
   const [v2State, setV2State] = useState(() => loadV2State(buildCombinedV2Configs([])));
-  const { layout, styles, hiddenIds } = v2State;
+  const { layout, styles, hiddenIds: _hiddenIds } = v2State;
 
-  const [isCustomizing, setIsCustomizing] = useState(false);
-  const [showGallery, setShowGallery] = useState(false);
+  const [isCustomizing, setIsCustomizing] = useState<boolean>(false);
+  const [showGallery, setShowGallery] = useState<boolean>(false);
 
   // Undo / Redo history for layout changes
-  const [undoStack, setUndoStack] = useState([]);
-  const [redoStack, setRedoStack] = useState([]);
+  const [undoStack, setUndoStack] = useState<BentoLayoutMap[]>([]);
+  const [redoStack, setRedoStack] = useState<BentoLayoutMap[]>([]);
 
   // Viewport sizing for square grid cells + vertical scroll
-  const scrollRef = useRef(null);
-  const gridRef = useRef(null);
-  const [cellSize, setCellSize] = useState(90);
-  const [viewportRows, setViewportRows] = useState(MIN_VISIBLE_ROWS);
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+  const gridRef = useRef<HTMLDivElement | null>(null);
+  const [cellSize, setCellSize] = useState<number>(90);
+  const [viewportRows, setViewportRows] = useState<number>(MIN_VISIBLE_ROWS);
 
   // Active drag / resize state
-  const [activeOp, setActiveOp] = useState(null);
-  const layoutRef = useRef(layout);
+  const [activeOp, setActiveOp] = useState<ActiveOpState | null>(null);
+  const layoutRef = useRef<BentoLayoutMap>(layout);
   layoutRef.current = layout;
-  const activeCardElRef = useRef(null);
-  const initialLayoutRef = useRef(null);
+  const activeCardElRef = useRef<HTMLElement | null>(null);
+  const initialLayoutRef = useRef<BentoLayoutMap | null>(null);
   const initialCardRectRef = useRef({ left: 0, top: 0, width: 0, height: 0 });
   const liveRectRef = useRef({ left: 0, top: 0, width: 0, height: 0 });
   const pointerStartRef = useRef({ x: 0, y: 0 });
-  const pendingDragRef = useRef(null);
+  const pendingDragRef = useRef<PendingDragState | null>(null);
 
   const { captureRects } = useBentoFlip(gridRef, layout, activeOp?.key || null);
 
@@ -92,13 +148,13 @@ export default function HomeDashboardV2({
       window.electronAPI
         .getDashboardWidgets()
         .then((list) => {
-          if (Array.isArray(list)) setPluginWidgets(list);
+          if (Array.isArray(list)) setPluginWidgets(list as PluginWidgetList);
         })
         .catch(() => {});
     }
     if (window.electronAPI?.onDashboardWidgetsUpdated) {
       return window.electronAPI.onDashboardWidgetsUpdated((list) => {
-        if (Array.isArray(list)) setPluginWidgets(list);
+        if (Array.isArray(list)) setPluginWidgets(list as PluginWidgetList);
       });
     }
   }, []);
@@ -150,7 +206,7 @@ export default function HomeDashboardV2({
     if (window.electronAPI?.getRecentFiles) {
       window.electronAPI
         .getRecentFiles()
-        .then((files) => setRecentFiles(files || []))
+        .then((files) => setRecentFiles(Array.isArray(files) ? files : []))
         .catch(() => {});
     }
   }, []);
@@ -171,13 +227,13 @@ export default function HomeDashboardV2({
 
   const ping = useMemo(() => {
     const valid = (peers || [])
-      .filter((p) => p.online !== false && p.ping !== undefined && p.ping !== null && p.ping > 0)
-      .map((p) => p.ping);
+      .filter((p) => p.online !== false && typeof p.ping === "number" && p.ping > 0)
+      .map((p) => p.ping as number);
     if (valid.length === 0) return 0;
     return Math.round(Math.min(...valid));
   }, [peers]);
 
-  const handleUpdateWidgetBg = useCallback((widgetId, bgData) => {
+  const handleUpdateWidgetBg = useCallback((widgetId: string, bgData: WidgetBgData | null | undefined) => {
     setWidgetsBackgrounds((prev) => {
       const safePrev = prev || {};
       if (
@@ -187,11 +243,11 @@ export default function HomeDashboardV2({
       ) {
         return safePrev;
       }
-      return { ...safePrev, [widgetId]: bgData };
+      return { ...safePrev, [widgetId]: bgData || {} };
     });
   }, []);
 
-  const pushUndoSnapshot = useCallback((snapshot) => {
+  const pushUndoSnapshot = useCallback((snapshot: BentoLayoutMap) => {
     setUndoStack((prev) => [...prev.slice(-(MAX_UNDO - 1)), cloneLayout(snapshot)]);
     setRedoStack([]);
   }, []);
@@ -229,7 +285,7 @@ export default function HomeDashboardV2({
   // Keyboard shortcuts: Ctrl+Z / Ctrl+Y / Escape
   useEffect(() => {
     if (!isActive) return;
-    const onKeyDown = (e) => {
+    const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape" && activeOp && initialLayoutRef.current) {
         e.preventDefault();
         captureRects();
@@ -262,10 +318,10 @@ export default function HomeDashboardV2({
   useEffect(() => {
     if (!activeOp) return;
 
-    let rafId = null;
+    let rafId: number | null = null;
     let finished = false;
 
-    const onPointerMove = (e) => {
+    const onPointerMove = (e: PointerEvent) => {
       const clientX = e.clientX;
       const clientY = e.clientY;
       if (rafId) return;
@@ -351,12 +407,12 @@ export default function HomeDashboardV2({
             nextGeo.h = orig.h + cellDeltaY;
           }
           if (dir.includes("w")) {
-            const clampedX = Math.max(1, Math.min(orig.x + orig.w - c.minW, orig.x + cellDeltaX));
+            const clampedX = Math.max(1, Math.min(orig.x + orig.w - (c.minW ?? 1), orig.x + cellDeltaX));
             nextGeo.x = clampedX;
             nextGeo.w = orig.w + (orig.x - clampedX);
           }
           if (dir.includes("n")) {
-            const clampedY = Math.max(1, Math.min(orig.y + orig.h - c.minH, orig.y + cellDeltaY));
+            const clampedY = Math.max(1, Math.min(orig.y + orig.h - (c.minH ?? 1), orig.y + cellDeltaY));
             nextGeo.y = clampedY;
             nextGeo.h = orig.h + (orig.y - clampedY);
           }
@@ -426,7 +482,7 @@ export default function HomeDashboardV2({
 
   // Cancel pending long-press if pointer moves > 6px before hold triggers
   useEffect(() => {
-    const onMoveCancelCheck = (e) => {
+    const onMoveCancelCheck = (e: PointerEvent) => {
       const pending = pendingDragRef.current;
       if (!pending) return;
       const dist = Math.hypot(e.clientX - pending.x, e.clientY - pending.y);
@@ -454,7 +510,7 @@ export default function HomeDashboardV2({
   }, []);
 
   const beginOperation = useCallback(
-    (type, key, clientX, clientY, cardEl, direction = "") => {
+    (type: "drag" | "resize", key: string, clientX: number, clientY: number, cardEl: HTMLElement | null, direction = "") => {
       if (!gridRef.current || !cardEl) return;
       const cardRect = cardEl.getBoundingClientRect();
       const gridRect = gridRef.current.getBoundingClientRect();
@@ -476,17 +532,18 @@ export default function HomeDashboardV2({
     []
   );
 
-  const handleWidgetPointerDown = (e, key) => {
+  const handleWidgetPointerDown = (e: ReactPointerEvent<HTMLDivElement>, key: string) => {
     if (e.button !== 0) return;
+    const target = e.target as HTMLElement;
     if (
-      e.target.closest("[data-no-drag='true']") ||
-      e.target.closest(".bento-v2-resize-handle") ||
-      e.target.closest("button") ||
-      e.target.closest("a") ||
-      e.target.closest("input") ||
-      e.target.closest("select") ||
-      e.target.closest("textarea") ||
-      e.target.closest("canvas")
+      target.closest("[data-no-drag='true']") ||
+      target.closest(".bento-v2-resize-handle") ||
+      target.closest("button") ||
+      target.closest("a") ||
+      target.closest("input") ||
+      target.closest("select") ||
+      target.closest("textarea") ||
+      target.closest("canvas")
     ) {
       return;
     }
@@ -509,16 +566,16 @@ export default function HomeDashboardV2({
     pendingDragRef.current = { timer, x: cx, y: cy };
   };
 
-  const handleResizePointerDown = (e, key, direction) => {
+  const handleResizePointerDown = (e: ReactPointerEvent<HTMLDivElement>, key: string, direction: string) => {
     if (e.button !== 0) return;
     e.stopPropagation();
     e.preventDefault();
-    const cardEl = e.currentTarget.closest("[data-bento-key]");
+    const cardEl = e.currentTarget.closest("[data-bento-key]") as HTMLElement | null;
     beginOperation("resize", key, e.clientX, e.clientY, cardEl, direction);
   };
 
   const handleHideWidget = useCallback(
-    (widgetId) => {
+    (widgetId: string) => {
       captureRects();
       setV2State((curr) => {
         pushUndoSnapshot(curr.layout);
@@ -535,7 +592,7 @@ export default function HomeDashboardV2({
   );
 
   const handleToggleWidget = useCallback(
-    (widgetId) => {
+    (widgetId: string) => {
       captureRects();
       setV2State((curr) => {
         pushUndoSnapshot(curr.layout);
@@ -562,7 +619,7 @@ export default function HomeDashboardV2({
     [captureRects, pushUndoSnapshot, configs, constraintsMap]
   );
 
-  const handleChangeSurface = useCallback((widgetId, surfaceId) => {
+  const handleChangeSurface = useCallback((widgetId: string, surfaceId: string) => {
     setV2State((curr) => {
       const nextStyles = { ...curr.styles, [widgetId]: surfaceId };
       saveV2Styles(nextStyles);
@@ -729,7 +786,7 @@ export default function HomeDashboardV2({
             const customBg = widgetsBackgrounds?.[cfg.id] || null;
             const WidgetComp = cfg.component;
 
-            let wrapperStyle = {
+            let wrapperStyle: CSSProperties = {
               gridArea: `${geo.y} / ${geo.x} / span ${geo.h} / span ${geo.w}`,
             };
 
@@ -782,12 +839,12 @@ export default function HomeDashboardV2({
                         name: connectedServer?.name,
                         memberCount: activeConnectionsCount + 1,
                       }}
-                      setCustomBackground={(bg) => handleUpdateWidgetBg(cfg.id, bg)}
+                      setCustomBackground={(bg: WidgetBgData | null | undefined) => handleUpdateWidgetBg(cfg.id, bg)}
                     />
                   ) : (
                     <WidgetComp
                       {...bridgedProps}
-                      setCustomBackground={(bg) => handleUpdateWidgetBg(cfg.id, bg)}
+                      setCustomBackground={(bg: WidgetBgData | null | undefined) => handleUpdateWidgetBg(cfg.id, bg)}
                     />
                   )}
                 </IslaV2>

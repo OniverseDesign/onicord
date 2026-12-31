@@ -1,6 +1,38 @@
-import React from "react";
+import React, { type Dispatch, type SetStateAction } from "react";
 import { useTranslation } from "react-i18next";
 import StreamDisplay, { MultiStreamDisplay } from "./StreamDisplay";
+
+interface VoiceMemberDisplayItem {
+  peerId?: string;
+  nickname?: string;
+  [key: string]: unknown;
+}
+
+interface RoomStreamStageProps {
+  localStream: MediaStream | null;
+  remoteStream: MediaStream | null;
+  activeStreamUserId?: string | null;
+  isStreamFloating: boolean;
+  isStreamFullscreen: boolean;
+  setIsStreamFloating: Dispatch<SetStateAction<boolean>>;
+  setIsStreamFullscreen: Dispatch<SetStateAction<boolean>>;
+  voiceMembersDisplay?: VoiceMemberDisplayItem[];
+  onStopScreenShare?: () => void;
+  onResetRemoteStream?: () => void;
+  isMultiStreamMode?: boolean;
+  multiStreamEntries?: unknown[];
+  activeMultiAudioPeerId?: string | null;
+  onSelectMultiAudioPeer?: (peerId: string) => void;
+  onCloseMultiStream?: () => void;
+  localStreamMode?: string;
+  isLocalWebcamActive?: boolean;
+  isWebcamBusy?: boolean;
+  webcamPosition?: string;
+  webcamMirror?: boolean;
+  onToggleLocalWebcam?: (() => void) | null;
+  onChangeWebcamPosition?: ((pos: string) => void) | null;
+  onToggleWebcamMirror?: (() => void) | null;
+}
 
 export default function RoomStreamStage({
   localStream,
@@ -26,7 +58,7 @@ export default function RoomStreamStage({
   onToggleLocalWebcam = null,
   onChangeWebcamPosition = null,
   onToggleWebcamMirror = null,
-}) {
+}: RoomStreamStageProps) {
   const { t } = useTranslation();
 
   const isMini = isStreamFloating && !isStreamFullscreen;
@@ -65,9 +97,9 @@ export default function RoomStreamStage({
 
     return (
       <MultiStreamDisplay
-        streams={multiStreamEntries}
+        streams={multiStreamEntries as Parameters<typeof MultiStreamDisplay>[0]["streams"]}
         activeAudioId={activeMultiAudioPeerId}
-        onSelectAudio={onSelectMultiAudioPeer}
+        onSelectAudio={onSelectMultiAudioPeer as Parameters<typeof MultiStreamDisplay>[0]["onSelectAudio"]}
         onStopWatching={handleStopWatchingMulti}
         isMini={isMini}
         isFullscreen={isFullscreen}
@@ -109,14 +141,14 @@ export default function RoomStreamStage({
       isFullscreen={isFullscreen}
       onToggleFullscreen={handleToggleFullscreen}
       onToggleSize={handleToggleSize}
-      localStreamMode={localStreamMode}
+      localStreamMode={localStreamMode as Parameters<typeof StreamDisplay>[0]["localStreamMode"]}
       isLocalWebcamActive={isLocalWebcamActive}
       isWebcamBusy={isWebcamBusy}
-      webcamPosition={webcamPosition}
+      webcamPosition={webcamPosition as Parameters<typeof StreamDisplay>[0]["webcamPosition"]}
       webcamMirror={webcamMirror}
-      onToggleLocalWebcam={isLocal ? onToggleLocalWebcam : null}
-      onChangeWebcamPosition={isLocal ? onChangeWebcamPosition : null}
-      onToggleWebcamMirror={isLocal ? onToggleWebcamMirror : null}
+      onToggleLocalWebcam={isLocal ? onToggleLocalWebcam ?? undefined : undefined}
+      onChangeWebcamPosition={isLocal ? (onChangeWebcamPosition as Parameters<typeof StreamDisplay>[0]["onChangeWebcamPosition"]) : undefined}
+      onToggleWebcamMirror={isLocal ? onToggleWebcamMirror ?? undefined : undefined}
     />
   );
 }
