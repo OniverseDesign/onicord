@@ -1,4 +1,80 @@
-export function normalizeSearchText(s) {
+export interface FileAttachmentMeta {
+  id: string;
+  name?: string;
+  [key: string]: unknown;
+}
+
+export interface ChatMessageLike {
+  id?: string;
+  text?: string;
+  rawText?: string;
+  authorId?: string;
+  authorNickname?: string;
+  authorName?: string;
+  channelId?: string;
+  timestamp?: number;
+  replyTo?: unknown;
+  threadParentId?: string | null;
+  title?: string | null;
+  tags?: string[] | null;
+  isEphemeral?: boolean;
+  suppressEmbeds?: boolean;
+  expiresAt?: number | null;
+  isNudge?: boolean;
+  edited?: boolean;
+  filePath?: string;
+  fileName?: string;
+  fileType?: string;
+  linkUrl?: string | null;
+  reactions?: Record<string, string[]>;
+  _normalized?: boolean;
+  [key: string]: unknown;
+}
+
+export interface ClientMessageMeta {
+  cleanText: string;
+  fileName: string;
+  isFile: boolean;
+  isImage: boolean;
+  hasLink: boolean;
+}
+
+export interface ClientSearchFilters {
+  from: string | null;
+  in: string | null;
+  hasFile: boolean;
+  hasImage: boolean;
+  hasLink: boolean;
+}
+
+export interface ParsedClientSearchQuery {
+  filters: ClientSearchFilters;
+  phrases: string[];
+  terms: string[];
+}
+
+export interface ProcessedChatHistory {
+  messages: ChatMessageLike[];
+  pinnedIds: string[];
+}
+
+interface PluginActionEntry {
+  pluginId?: string;
+  action: string;
+  data: {
+    optionId?: string;
+    voter?: { id: string; [key: string]: unknown };
+    [key: string]: unknown;
+  };
+}
+
+interface PollOption {
+  id?: string;
+  voters?: Array<{ id: string; [key: string]: unknown }>;
+  [key: string]: unknown;
+}
+
+export function normalizeSearchText(s?: string | null): string {
   return (s || "")
     .toLowerCase()
     .normalize("NFD")
@@ -7,7 +83,7 @@ export function normalizeSearchText(s) {
     .trim();
 }
 
-export function extractAttachmentsFromText(rawText) {
+export function extractAttachmentsFromText(rawText?: string | null): FileAttachmentMeta[] {
   if (typeof rawText !== "string" || !rawText.includes("[FILE_ATTACHMENT]:")) {
     return [];
   }
@@ -20,18 +96,18 @@ export function extractAttachmentsFromText(rawText) {
       }
     } catch {}
   }
-  const attachments = [];
+  const attachments: FileAttachmentMeta[] = [];
   const parts = targetText.split("[FILE_ATTACHMENT]:");
   for (let i = 1; i < parts.length; i++) {
     try {
       const parsed = JSON.parse(parts[i]);
-      if (parsed && parsed.id) attachments.push(parsed);
+      if (parsed && parsed.id) attachments.push(parsed as FileAttachmentMeta);
     } catch {}
   }
   return attachments;
 }
 
-export function normalizeChatMessage(msg) {
+export function normalizeChatMessage(msg: ChatMessageLike): ChatMessageLike {
   if (!msg || typeof msg !== "object") return msg;
   if (msg._normalized) return msg;
 
@@ -104,7 +180,7 @@ export function normalizeChatMessage(msg) {
   };
 }
 
-export function extractClientMessageMeta(msg) {
+export function extractClientMessageMeta(msg: ChatMessageLike): ClientMessageMeta {
   const norm = normalizeChatMessage(msg);
   const text = norm.text || "";
 
@@ -140,30 +216,30 @@ export function extractClientMessageMeta(msg) {
   return { cleanText, fileName, isFile, isImage, hasLink };
 }
 
-export function parseClientSearchQuery(rawQuery) {
+export function parseClientSearchQuery(rawQuery?: string | null): ParsedClientSearchQuery | null {
   if (!rawQuery || !rawQuery.trim()) return null;
 
   let query = rawQuery.trim();
-  const filters = { from: null, in: null, hasFile: false, hasImage: false, hasLink: false };
-  const phrases = [];
+  const filters: ClientSearchFilters = { from: null, in: null, hasFile: false, hasImage: false, hasLink: false };
+  const phrases: string[] = [];
 
-  query = query.replace(/"([^"]+)"/g, (_, p) => {
+  query = query.replace(/"([^"]+)"/g, (_, p: string) => {
     const t = p.trim();
     if (t) phrases.push(normalizeSearchText(t));
     return " ";
   });
 
-  query = query.replace(/(?:^|\s)from:(\S+)/gi, (_, val) => {
+  query = query.replace(/(?:^|\s)from:(\S+)/gi, (_, val: string) => {
     filters.from = normalizeSearchText(val);
     return " ";
   });
 
-  query = query.replace(/(?:^|\s)in:(\S+)/gi, (_, val) => {
+  query = query.replace(/(?:^|\s)in:(\S+)/gi, (_, val: string) => {
     filters.in = String(val).toLowerCase().replace(/^#/, "").trim();
     return " ";
   });
 
-  query = query.replace(/(?:^|\s)has:(\S+)/gi, (match, val) => {
+  query = query.replace(/(?:^|\s)has:(\S+)/gi, (match, val: string) => {
     const lower = val.toLowerCase();
     if (lower === "file" || lower === "attachment" || lower === "archivo" || lower === "adjunto" || lower.startsWith("fil")) {
       filters.hasFile = true;
@@ -184,7 +260,10 @@ export function parseClientSearchQuery(rawQuery) {
   return { filters, phrases, terms };
 }
 
-export function matchParsedSearchQuery(msg, parsedQuery) {
+export function matchParsedSearchQuery(
+  msg: ChatMessageLike | null | undefined,
+  parsedQuery: ParsedClientSearchQuery | null | undefined
+): boolean {
   if (!parsedQuery) return true;
   if (!msg) return false;
 
@@ -212,19 +291,23 @@ export function matchParsedSearchQuery(msg, parsedQuery) {
   return true;
 }
 
-export function processHistoryWithReactions(rawHistory) {
+export function processHistoryWithReactions(rawHistory?: ChatMessageLike[] | null): ProcessedChatHistory {
   if (!Array.isArray(rawHistory)) return { messages: [], pinnedIds: [] };
 
-  const reactionsMap = {};
-  const pluginActionsMap = {};
-  const cleanMessages = [];
-  const byId = new Map();
-  const pinnedSet = new Set();
+  const reactionsMap: Record<string, Record<string, Set<string>>> = {};
+  const pluginActionsMap: Record<string, PluginActionEntry[]> = {};
+  const cleanMessages: ChatMessageLike[] = [];
+  const byId = new Map<string, ChatMessageLike>();
+  const pinnedSet = new Set<string>();
 
   for (const msg of rawHistory) {
     if (msg.text && msg.text.startsWith("[REACTION_ACTION]:")) {
       try {
-        const { messageId, emoji, userId } = JSON.parse(msg.text.slice("[REACTION_ACTION]:".length));
+        const { messageId, emoji, userId } = JSON.parse(msg.text.slice("[REACTION_ACTION]:".length)) as {
+          messageId: string;
+          emoji: string;
+          userId: string;
+        };
         if (!reactionsMap[messageId]) reactionsMap[messageId] = {};
         if (!reactionsMap[messageId][emoji]) reactionsMap[messageId][emoji] = new Set();
         const userSet = reactionsMap[messageId][emoji];
@@ -239,7 +322,12 @@ export function processHistoryWithReactions(rawHistory) {
       }
     } else if (msg.text && msg.text.startsWith("[PLUGIN_ACTION]:")) {
       try {
-        const { pluginId, action, targetId, data } = JSON.parse(msg.text.slice("[PLUGIN_ACTION]:".length));
+        const { pluginId, action, targetId, data } = JSON.parse(msg.text.slice("[PLUGIN_ACTION]:".length)) as {
+          pluginId?: string;
+          action?: string;
+          targetId?: string;
+          data?: PluginActionEntry["data"];
+        };
         if (targetId && action && data) {
           if (!pluginActionsMap[targetId]) pluginActionsMap[targetId] = [];
           pluginActionsMap[targetId].push({ pluginId, action, data });
@@ -249,7 +337,10 @@ export function processHistoryWithReactions(rawHistory) {
       }
     } else if (msg.text && msg.text.startsWith("[PIN_ACTION]:")) {
       try {
-        const { messageId, isPinned } = JSON.parse(msg.text.slice("[PIN_ACTION]:".length));
+        const { messageId, isPinned } = JSON.parse(msg.text.slice("[PIN_ACTION]:".length)) as {
+          messageId: string;
+          isPinned: boolean;
+        };
         if (isPinned) pinnedSet.add(messageId);
         else pinnedSet.delete(messageId);
       } catch (e) {
@@ -257,7 +348,10 @@ export function processHistoryWithReactions(rawHistory) {
       }
     } else if (msg.text && msg.text.startsWith("[EDIT_MESSAGE]:")) {
       try {
-        const { messageId, newText } = JSON.parse(msg.text.slice("[EDIT_MESSAGE]:".length));
+        const { messageId, newText } = JSON.parse(msg.text.slice("[EDIT_MESSAGE]:".length)) as {
+          messageId: string;
+          newText: string;
+        };
         const targetMsg = byId.get(messageId);
         if (targetMsg) {
           targetMsg.text = newText;
@@ -274,12 +368,12 @@ export function processHistoryWithReactions(rawHistory) {
   }
 
   const messages = cleanMessages.map((msg) => {
-    let updatedMsg = msg;
-    const msgReactions = reactionsMap[msg.id];
+    let updatedMsg: ChatMessageLike = msg;
+    const msgReactions = msg.id ? reactionsMap[msg.id] : undefined;
     if (msgReactions) {
       const entries = Object.entries(msgReactions);
       if (entries.length > 0) {
-        const reactionsObj = {};
+        const reactionsObj: Record<string, string[]> = {};
         for (const [emoji, userSet] of entries) {
           reactionsObj[emoji] = Array.from(userSet);
         }
@@ -288,23 +382,32 @@ export function processHistoryWithReactions(rawHistory) {
     }
     if (updatedMsg.text && updatedMsg.text.startsWith("[PLUGIN_EMBED]:")) {
       try {
-        const embedPayload = JSON.parse(updatedMsg.text.slice("[PLUGIN_EMBED]:".length));
+        const embedPayload = JSON.parse(updatedMsg.text.slice("[PLUGIN_EMBED]:".length)) as {
+          type?: string;
+          data?: {
+            pollId?: string;
+            options?: PollOption[];
+            [key: string]: unknown;
+          };
+          [key: string]: unknown;
+        };
         const targetKey = embedPayload.data?.pollId || msg.id;
-        const actions = pluginActionsMap[targetKey];
+        const actions = targetKey ? pluginActionsMap[targetKey] : undefined;
         if (actions && actions.length > 0) {
           if (embedPayload.type === "poll" && embedPayload.data) {
-            const votesMap = {};
+            const votesMap: Record<string, PluginActionEntry["data"]> = {};
             for (const act of actions) {
               if (act.action === "VOTE" && act.data?.voter?.id) {
                 votesMap[act.data.voter.id] = act.data;
               }
             }
             embedPayload.data.options = (embedPayload.data.options || []).map((opt) => {
-              const votersMap = {};
+              const votersMap: Record<string, { id: string; [key: string]: unknown }> = {};
               for (const v of opt.voters || []) {
                 if (v?.id) votersMap[v.id] = v;
               }
               for (const { optionId, voter } of Object.values(votesMap)) {
+                if (!voter) continue;
                 if (optionId === opt.id) votersMap[voter.id] = voter;
                 else delete votersMap[voter.id];
               }

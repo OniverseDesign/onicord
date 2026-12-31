@@ -5,7 +5,7 @@ const { pathToFileURL } = require("node:url");
 
 describe("defaultKeybindings", () => {
   it("includes open_quick_switcher (Ctrl + K) and preserves custom user bindings", async () => {
-    const modUrl = pathToFileURL(path.resolve(__dirname, "../src/lib/defaultKeybindings.js")).href;
+    const modUrl = pathToFileURL(path.resolve(__dirname, "../src/lib/defaultKeybindings.ts")).href;
     const {
       DEFAULT_KEYBINDINGS,
       canonicalizeShortcut,

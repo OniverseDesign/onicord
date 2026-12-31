@@ -2,7 +2,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 
 async function loadEmojiData() {
-  return await import("../src/lib/emojiData.js");
+  return await import("../src/lib/emojiData.ts");
 }
 
 test("searchEmojis: returns empty array for blank query", async () => {

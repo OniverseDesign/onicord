@@ -1,4 +1,4 @@
-const LEET_MAP = {
+const LEET_MAP: Record<string, string> = {
   "0": "o",
   "1": "i",
   "3": "e",
@@ -10,6 +10,11 @@ const LEET_MAP = {
   "!": "i",
 };
 
+export interface NormalizedAutomodText {
+  normalized: string;
+  indexMap: number[];
+}
+
 /**
  * Normalizes a string for profanity/variant detection:
  * - Lowercases
@@ -20,13 +25,13 @@ const LEET_MAP = {
  * Also returns an index map from normalized positions back to original string indices
  * so censorship can highlight/mask the exact original span.
  */
-export function normalizeForAutomod(input = "") {
+export function normalizeForAutomod(input = ""): NormalizedAutomodText {
   if (!input || typeof input !== "string") {
     return { normalized: "", indexMap: [] };
   }
 
-  const chars = [];
-  const indexMap = [];
+  const chars: string[] = [];
+  const indexMap: number[] = [];
 
   for (let i = 0; i < input.length; i++) {
     const rawChar = input[i];
@@ -53,6 +58,6 @@ export function normalizeForAutomod(input = "") {
   };
 }
 
-export function normalizeWord(word = "") {
+export function normalizeWord(word = ""): string {
   return normalizeForAutomod(word).normalized.trim();
 }

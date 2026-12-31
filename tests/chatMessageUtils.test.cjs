@@ -2,7 +2,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 
 async function loadUtils() {
-  return await import("../src/lib/chat/chatMessageUtils.js");
+  return await import("../src/lib/chat/chatMessageUtils.ts");
 }
 
 test("chatMessageUtils: extractAttachmentsFromText parses plain and JSON-wrapped attachments", async () => {

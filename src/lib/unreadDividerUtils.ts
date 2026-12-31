@@ -1,22 +1,41 @@
 const LAST_READ_STORAGE_KEY = "onicord_last_read";
 const UNREADS_STORAGE_KEY = "onicord_unreads";
 
-export function getUnreadChannelKey(roomCode, channelId) {
+export interface LastReadEntry {
+  timestamp: number;
+  messageId: string | null;
+}
+
+export interface UnreadAnchorOptions {
+  lastReadTimestamp?: number;
+  lastReadMessageId?: string | null;
+  unreadCount?: number;
+  currentUserId?: string | null;
+}
+
+export interface UnreadMessageLike {
+  id?: string;
+  clientTempId?: string;
+  authorId?: string;
+  timestamp?: number | string;
+}
+
+export function getUnreadChannelKey(roomCode?: string | null, channelId?: string | null): string | null {
   if (!roomCode || !channelId) return null;
   return `${roomCode}_${channelId}`;
 }
 
-export function readLastReadMap() {
+export function readLastReadMap(): Record<string, LastReadEntry> {
   try {
     if (typeof localStorage === "undefined") return {};
-    const parsed = JSON.parse(localStorage.getItem(LAST_READ_STORAGE_KEY) || "{}");
-    return parsed && typeof parsed === "object" ? parsed : {};
+    const parsed: unknown = JSON.parse(localStorage.getItem(LAST_READ_STORAGE_KEY) || "{}");
+    return parsed && typeof parsed === "object" ? (parsed as Record<string, LastReadEntry>) : {};
   } catch {
     return {};
   }
 }
 
-export function getChannelLastRead(roomCode, channelId) {
+export function getChannelLastRead(roomCode?: string | null, channelId?: string | null): LastReadEntry | null {
   const key = getUnreadChannelKey(roomCode, channelId);
   if (!key) return null;
   const map = readLastReadMap();
@@ -28,19 +47,24 @@ export function getChannelLastRead(roomCode, channelId) {
   return { timestamp, messageId };
 }
 
-export function getStoredChannelUnreadCount(roomCode, channelId) {
+export function getStoredChannelUnreadCount(roomCode?: string | null, channelId?: string | null): number {
   const key = getUnreadChannelKey(roomCode, channelId);
   if (!key) return 0;
   try {
     if (typeof localStorage === "undefined") return 0;
-    const parsed = JSON.parse(localStorage.getItem(UNREADS_STORAGE_KEY) || "{}");
-    return Number(parsed?.[key]) || 0;
+    const parsed: unknown = JSON.parse(localStorage.getItem(UNREADS_STORAGE_KEY) || "{}");
+    if (!parsed || typeof parsed !== "object") return 0;
+    return Number((parsed as Record<string, unknown>)[key]) || 0;
   } catch {
     return 0;
   }
 }
 
-export function setChannelLastRead(roomCode, channelId, { timestamp, messageId } = {}) {
+export function setChannelLastRead(
+  roomCode?: string | null,
+  channelId?: string | null,
+  { timestamp, messageId }: { timestamp?: number; messageId?: string | null } = {}
+): void {
   const key = getUnreadChannelKey(roomCode, channelId);
   if (!key) return;
   const ts = Number(timestamp) || 0;
@@ -62,7 +86,7 @@ export function setChannelLastRead(roomCode, channelId, { timestamp, messageId }
   } catch {}
 }
 
-export function clearAllLastRead() {
+export function clearAllLastRead(): void {
   try {
     if (typeof localStorage === "undefined") return;
     localStorage.removeItem(LAST_READ_STORAGE_KEY);
@@ -74,17 +98,17 @@ export function clearAllLastRead() {
  * Returns -1 when all messages are read or no unread anchor applies.
  */
 export function computeFirstUnreadIndex(
-  messages = [],
+  messages: Array<UnreadMessageLike | null | undefined> = [],
   {
     lastReadTimestamp = 0,
     lastReadMessageId = null,
     unreadCount = 0,
     currentUserId = null,
-  } = {}
-) {
+  }: UnreadAnchorOptions = {}
+): number {
   if (!Array.isArray(messages) || messages.length === 0) return -1;
 
-  const isOwnMessage = (msg) => {
+  const isOwnMessage = (msg: UnreadMessageLike | null | undefined): boolean => {
     if (!msg) return false;
     if (msg.authorId === "self") return true;
     if (currentUserId && msg.authorId === currentUserId) return true;
