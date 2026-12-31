@@ -7,26 +7,47 @@ import ConfirmDialogModal from "../modals/ConfirmDialogModal";
 import MediaPreviewModal from "../modals/MediaPreviewModal";
 import { getMediaUrl } from "../../lib/media";
 
-export default function ServerStorageTab({ server }) {
+interface ServerFileItem {
+  id?: string;
+  name: string;
+  localPath: string;
+  size: number;
+  type?: string;
+  extension?: string;
+  [key: string]: unknown;
+}
+
+interface ServerLike {
+  id?: string;
+  code?: string;
+  roomCode?: string;
+  [key: string]: unknown;
+}
+
+export interface ServerStorageTabProps {
+  server?: ServerLike | null;
+}
+
+export default function ServerStorageTab({ server }: ServerStorageTabProps) {
   const { t } = useTranslation();
-  const [files, setFiles] = useState([]);
+  const [files, setFiles] = useState<ServerFileItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [category, setCategory] = useState("all");
   const [visibleCount, setVisibleCount] = useState(24);
   const [showClearCacheModal, setShowClearCacheModal] = useState(false);
-  const [previewIndex, setPreviewIndex] = useState(null);
+  const [previewIndex, setPreviewIndex] = useState<number | null>(null);
 
   const code = server?.roomCode || server?.code || server?.id;
 
   const loadFiles = async () => {
-    if (!code) {
+    if (!code || !window.electronAPI?.getServerFiles) {
       setLoading(false);
       return;
     }
     setLoading(true);
     try {
       const serverFiles = await window.electronAPI.getServerFiles(code);
-      setFiles(serverFiles || []);
+      setFiles((serverFiles || []) as ServerFileItem[]);
     } catch (e) {
       console.error("[Storage Tab] Error loading files:", e);
     } finally {
@@ -38,7 +59,8 @@ export default function ServerStorageTab({ server }) {
     loadFiles();
 
     if (window.electronAPI?.onFileProgress) {
-      const unsub = window.electronAPI.onFileProgress((data) => {
+      const unsub = window.electronAPI.onFileProgress((raw: unknown) => {
+        const data = raw as { done?: boolean } | null | undefined;
         if (data && data.done) {
           setTimeout(() => {
             loadFiles();
@@ -49,7 +71,7 @@ export default function ServerStorageTab({ server }) {
     }
   }, [server]);
 
-  const formatBytes = (bytes, decimals = 1) => {
+  const formatBytes = (bytes: number, decimals = 1): string => {
     if (!bytes) return "0 Bytes";
     const k = 1024;
     const dm = decimals < 0 ? 0 : decimals;
@@ -67,13 +89,13 @@ export default function ServerStorageTab({ server }) {
     return filteredFiles.slice(0, visibleCount);
   }, [filteredFiles, visibleCount]);
 
-  const handleCategoryChange = (newCat) => {
+  const handleCategoryChange = (newCat: string) => {
     setCategory(newCat);
     setVisibleCount(24);
   };
 
   const handleClearCacheConfirm = async () => {
-    if (!code) return;
+    if (!code || !window.electronAPI?.clearServerCache) return;
     try {
       const ok = await window.electronAPI.clearServerCache(code);
       if (ok) {
@@ -93,7 +115,7 @@ export default function ServerStorageTab({ server }) {
   const textSize = files.filter((f) => f.type === "text").reduce((acc, f) => acc + f.size, 0);
   const docsSize = files.filter((f) => f.type === "document" || f.type === "pdf").reduce((acc, f) => acc + f.size, 0);
 
-  const getPercentage = (size) => {
+  const getPercentage = (size: number): number => {
     if (totalSize === 0) return 0;
     return (size / totalSize) * 100;
   };
@@ -196,7 +218,9 @@ export default function ServerStorageTab({ server }) {
             fullWidth={false}
             size="sm"
             value={category}
-            onChange={handleCategoryChange}
+            onChange={(val) => {
+              if (val !== undefined) handleCategoryChange(String(val));
+            }}
             options={[
               { value: "all", label: t("common.all", "Todos"), icon: "folder_open" },
               { value: "image", label: t("serverSettings.storage.images", "Imágenes"), icon: "image" },
@@ -276,7 +300,7 @@ export default function ServerStorageTab({ server }) {
                     <div className="flex items-center justify-between mt-1 text-2xs text-onicord-muted">
                       <span>{formatBytes(file.size)}</span>
                       <span className="uppercase text-2xs bg-onicord-tint/5 px-1.5 py-0.5 rounded font-mono">
-                        {file.extension.slice(1) || "FILE"}
+                        {(file.extension || "").slice(1) || "FILE"}
                       </span>
                     </div>
                   </div>
@@ -322,7 +346,7 @@ export default function ServerStorageTab({ server }) {
           onClose={() => setPreviewIndex(null)}
           filesList={filteredFiles}
           currentIndex={previewIndex}
-          onNavigate={(idx) => setPreviewIndex(idx)}
+          onNavigate={(idx: number) => setPreviewIndex(idx)}
           formatBytes={formatBytes}
           server={server}
         />

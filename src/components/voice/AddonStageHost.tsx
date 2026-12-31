@@ -1,5 +1,21 @@
-import React, { lazy, Suspense } from "react";
+import React, { lazy, Suspense, type Dispatch, type SetStateAction } from "react";
 const AddonStageDisplay = lazy(() => import("./AddonStageDisplay"));
+
+interface AddonStageData {
+  url?: string;
+  htmlContent?: string;
+  [key: string]: unknown;
+}
+
+export interface AddonStageHostProps {
+  activeStage?: AddonStageData | null;
+  onCloseStage?: () => void;
+  isStageFloating: boolean;
+  isStageFullscreen: boolean;
+  setIsStageFloating: Dispatch<SetStateAction<boolean>>;
+  setIsStageFullscreen: Dispatch<SetStateAction<boolean>>;
+  onShareToChat?: (...args: unknown[]) => void;
+}
 
 export default function AddonStageHost({
   activeStage,
@@ -9,7 +25,7 @@ export default function AddonStageHost({
   setIsStageFloating,
   setIsStageFullscreen,
   onShareToChat,
-}) {
+}: AddonStageHostProps) {
   if (!activeStage || (!activeStage.url && !activeStage.htmlContent)) {
     return null;
   }
@@ -53,9 +69,9 @@ export default function AddonStageHost({
         onClose={handleClose}
         isMini={isMini}
         isFullscreen={isFullscreen}
-        onToggleFullscreen={handleToggleFullscreen}
-        onToggleSize={handleToggleSize}
-        onShareToChat={onShareToChat}
+        onToggleFullscreen={handleToggleFullscreen as never}
+        onToggleSize={handleToggleSize as never}
+        onShareToChat={onShareToChat as never}
       />
     </Suspense>
   );

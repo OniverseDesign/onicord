@@ -11,6 +11,56 @@ import { applyServerProfileImageFromUrl } from "../../lib/profileUtils";
 import { notificationManager } from "../../lib/notificationManager";
 import { soundEngine } from "../../lib/soundEngine";
 
+interface MediaPreviewFileItem {
+  localPath?: string;
+  name?: string;
+  size?: number;
+  type?: string;
+  initialTime?: number;
+  [key: string]: unknown;
+}
+
+interface MediaPreviewServerLike {
+  id?: string;
+  name?: string;
+  code?: string;
+  roomCode?: string;
+  [key: string]: unknown;
+}
+
+interface ContextMenuPos {
+  x: number;
+  y: number;
+}
+
+interface WebkitDocument extends Document {
+  webkitFullscreenElement?: Element | null;
+  webkitExitFullscreen?: () => Promise<void> | void;
+}
+
+interface WebkitHTMLVideoElement extends HTMLVideoElement {
+  webkitEnterFullscreen?: () => void;
+}
+
+export interface MediaPreviewModalProps {
+  isOpen: boolean;
+  onClose: () => void;
+  localPath?: string | null;
+  fileName?: string | null;
+  fileSize?: number | null;
+  isImage?: boolean;
+  isVideo?: boolean;
+  initialTime?: number;
+  formatBytes?: (bytes: number, decimals?: number) => string;
+  filesList?: MediaPreviewFileItem[];
+  currentIndex?: number;
+  onNavigate?: ((index: number) => void) | null;
+  server?: MediaPreviewServerLike | null;
+  roomCode?: string | null;
+  profile?: unknown;
+  onProfileChange?: ((updated: unknown) => void) | null;
+}
+
 export default function MediaPreviewModal({
   isOpen,
   onClose,
@@ -28,12 +78,12 @@ export default function MediaPreviewModal({
   roomCode = null,
   profile = null,
   onProfileChange = null,
-}) {
+}: MediaPreviewModalProps) {
   const { t } = useTranslation();
   const { isClosing, triggerClose } = useInternalClose(onClose, 140);
-  const [textContent, setTextContent] = useState(null);
-  const [audioCover, setAudioCover] = useState(null);
-  const [contextMenu, setContextMenu] = useState(null);
+  const [textContent, setTextContent] = useState<string | null>(null);
+  const [audioCover, setAudioCover] = useState<string | null>(null);
+  const [contextMenu, setContextMenu] = useState<ContextMenuPos | null>(null);
   const [isUpdatingProfile, setIsUpdatingProfile] = useState(false);
 
   const serverScopeKey = String(server?.roomCode || server?.code || roomCode || server?.id || "")
@@ -53,23 +103,23 @@ export default function MediaPreviewModal({
   const isTxt = (activeItem?.type === "text") || [".txt", ".log", ".js", ".json", ".css", ".md", ".html", ".py", ".ts", ".jsx", ".tsx"].includes(ext);
   const isPdf = (activeItem?.type === "pdf") || ext === ".pdf";
 
-  const formatMediaUrl = (pathStr) => getMediaUrl(pathStr);
+  const formatMediaUrl = (pathStr: string): string => getMediaUrl(pathStr);
 
   useEffect(() => {
     setContextMenu(null);
   }, [isOpen, currentPath, currentIndex]);
 
-  const handleApplyServerImage = async (field) => {
+  const handleApplyServerImage = async (field: "avatar" | "banner") => {
     if (isUpdatingProfile || !serverScopeKey || !currentPath) return;
     setIsUpdatingProfile(true);
     try {
       const saved = await applyServerProfileImageFromUrl({
         mediaUrl: formatMediaUrl(currentPath),
-        fileName: currentName,
+        fileName: currentName || "",
         server,
         roomCode,
         field,
-        currentProfile: profile,
+        currentProfile: profile as never,
       });
       soundEngine.playCue("success");
       onProfileChange?.(saved);
@@ -78,16 +128,17 @@ export default function MediaPreviewModal({
           ? t("mediaPreview.serverAvatarUpdated", "Imagen de perfil del servidor actualizada")
           : t("mediaPreview.serverBannerUpdated", "Banner del servidor actualizado"),
         server?.name || serverScopeKey,
-        { type: "success" }
+        { type: "success" } as never
       );
     } catch (err) {
+      const errMsg = err instanceof Error ? err.message : "";
       let msg = t("mediaPreview.updateServerProfileError", "No se pudo actualizar el perfil del servidor.");
-      if (err?.message === "IMAGE_TOO_LARGE") {
+      if (errMsg === "IMAGE_TOO_LARGE") {
         msg = t("mediaPreview.imageTooLarge", "La imagen no debe superar los 8 MB.");
-      } else if (err?.message === "UNSUPPORTED_IMAGE") {
+      } else if (errMsg === "UNSUPPORTED_IMAGE") {
         msg = t("mediaPreview.unsupportedImage", "Formato de imagen no soportado.");
       }
-      notificationManager.showToast(msg, "", { type: "error" });
+      notificationManager.showToast(msg, "", { type: "error" } as never);
     } finally {
       setIsUpdatingProfile(false);
     }
@@ -96,9 +147,9 @@ export default function MediaPreviewModal({
   useEffect(() => {
     let isMounted = true;
     if (isOpen && isAud && currentPath && window.electronAPI?.getAudioCover) {
-      window.electronAPI.getAudioCover(currentPath).then((coverDataUrl) => {
+      window.electronAPI.getAudioCover(currentPath).then((coverDataUrl: unknown) => {
         if (isMounted) {
-          setAudioCover(coverDataUrl);
+          setAudioCover(typeof coverDataUrl === "string" ? coverDataUrl : null);
         }
       });
     } else {
@@ -111,7 +162,7 @@ export default function MediaPreviewModal({
 
   useEffect(() => {
     if (!isOpen) return;
-    const handleKeyDown = (e) => {
+    const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         triggerClose();
       } else if (e.key === "ArrowLeft" && onNavigate && currentIndex > 0) {
@@ -216,7 +267,7 @@ export default function MediaPreviewModal({
           {isImg && (
             <img
               src={formatMediaUrl(currentPath)}
-              alt={currentName}
+              alt={currentName || ""}
               className="max-w-full max-h-[calc(90vh-110px)] w-auto h-auto object-contain rounded shadow-lg select-text"
               onContextMenu={(e) => {
                 if (!serverScopeKey) return;
@@ -239,8 +290,8 @@ export default function MediaPreviewModal({
             <NativeAudioPlayer
               key={currentPath}
               src={formatMediaUrl(currentPath)}
-              fileName={currentName}
-              fileSize={currentSize}
+              fileName={currentName || undefined}
+              fileSize={currentSize ?? undefined}
               audioCover={audioCover}
               formatBytes={formatBytes}
             />
@@ -272,7 +323,7 @@ export default function MediaPreviewModal({
               {currentName}
             </p>
             <p className="text-xs text-onicord-muted mt-0.5">
-              {formatBytes ? formatBytes(currentSize) : `${currentSize} bytes`} — {t("chat.storedLocally", "Almacenado localmente")}
+              {formatBytes && currentSize !== undefined && currentSize !== null ? formatBytes(currentSize) : `${currentSize ?? 0} bytes`} — {t("chat.storedLocally", "Almacenado localmente")}
             </p>
           </div>
           <button
@@ -320,10 +371,15 @@ export default function MediaPreviewModal({
   );
 }
 
-function NativeVideoPlayer({ src, initialTime = 0 }) {
-  const videoRef = useRef(null);
+interface NativeVideoPlayerProps {
+  src: string;
+  initialTime?: number;
+}
 
-  const logDiag = (level, msg) => {
+function NativeVideoPlayer({ src, initialTime = 0 }: NativeVideoPlayerProps) {
+  const videoRef = useRef<WebkitHTMLVideoElement | null>(null);
+
+  const logDiag = (level: string, msg: string) => {
     console.log(`[OniDiag][VIDEO] ${msg}`);
     if (window.electronAPI?.diagLog) {
       window.electronAPI.diagLog(level, "UI-Console", `[OniDiag][VIDEO] ${msg}`);
@@ -341,7 +397,7 @@ function NativeVideoPlayer({ src, initialTime = 0 }) {
             logDiag("info", `Applied initialTime ${initialTime} to video`);
           }
         } catch (e) {
-          logDiag("error", `Error applying initialTime: ${e.message}`);
+          logDiag("error", `Error applying initialTime: ${e instanceof Error ? e.message : String(e)}`);
         }
       };
       if (vid.readyState >= 1) {
@@ -356,14 +412,16 @@ function NativeVideoPlayer({ src, initialTime = 0 }) {
   useEffect(() => {
     const vid = videoRef.current;
     if (!vid) return;
+    const doc = document as WebkitDocument;
 
     const handleFSChange = () => {
-      const isFS = !!(document.fullscreenElement || document.webkitFullscreenElement);
+      const isFS = !!(doc.fullscreenElement || doc.webkitFullscreenElement);
       logDiag("info", `fullscreenchange event fired: isFS=${isFS}`);
     };
 
-    const handleFSError = (err) => {
-      logDiag("error", `fullscreenerror event fired: ${err?.message || "Rejected by browser/policy"}`);
+    const handleFSError = (err: Event) => {
+      const errMsg = (err as { message?: string }).message;
+      logDiag("error", `fullscreenerror event fired: ${errMsg || "Rejected by browser/policy"}`);
     };
 
     vid.addEventListener("fullscreenchange", handleFSChange);
@@ -387,14 +445,15 @@ function NativeVideoPlayer({ src, initialTime = 0 }) {
     logDiag("info", "Double click triggered on video element");
     const vid = videoRef.current;
     if (!vid) return;
+    const doc = document as WebkitDocument;
 
-    if (document.fullscreenElement || document.webkitFullscreenElement) {
+    if (doc.fullscreenElement || doc.webkitFullscreenElement) {
       logDiag("info", "Attempting exitFullscreen()");
       try {
-        if (document.exitFullscreen) await document.exitFullscreen();
-        else if (document.webkitExitFullscreen) document.webkitExitFullscreen();
+        if (doc.exitFullscreen) await doc.exitFullscreen();
+        else if (doc.webkitExitFullscreen) await doc.webkitExitFullscreen();
       } catch (e) {
-        logDiag("error", `exitFullscreen failed: ${e.message}`);
+        logDiag("error", `exitFullscreen failed: ${e instanceof Error ? e.message : String(e)}`);
       }
     } else {
       logDiag("info", "Attempting requestFullscreen()");
@@ -407,14 +466,14 @@ function NativeVideoPlayer({ src, initialTime = 0 }) {
           logDiag("info", "webkitEnterFullscreen() executed!");
         }
       } catch (e) {
-        logDiag("error", `requestFullscreen failed: ${e.message}`);
+        logDiag("error", `requestFullscreen failed: ${e instanceof Error ? e.message : String(e)}`);
         try {
           if (vid.webkitEnterFullscreen) {
             vid.webkitEnterFullscreen();
             logDiag("info", "Fallback webkitEnterFullscreen() executed!");
           }
         } catch (err2) {
-          logDiag("error", `Fallback webkitEnterFullscreen failed: ${err2.message}`);
+          logDiag("error", `Fallback webkitEnterFullscreen failed: ${err2 instanceof Error ? err2.message : String(err2)}`);
         }
       }
     }
@@ -435,7 +494,15 @@ function NativeVideoPlayer({ src, initialTime = 0 }) {
   );
 }
 
-function NativeAudioPlayer({ src, fileName, fileSize, audioCover, formatBytes }) {
+interface NativeAudioPlayerProps {
+  src: string;
+  fileName?: string;
+  fileSize?: number;
+  audioCover: string | null;
+  formatBytes?: (bytes: number, decimals?: number) => string;
+}
+
+function NativeAudioPlayer({ src, fileName, fileSize = 0, audioCover, formatBytes }: NativeAudioPlayerProps) {
   return (
     <div className="flex flex-col items-center justify-center p-6 bg-onicord-mantle/95 rounded-2xl border border-onicord-island w-full max-w-md gap-4 shadow-2xl backdrop-blur-xl animate-fade-in">
       {audioCover ? (
