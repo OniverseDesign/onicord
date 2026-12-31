@@ -1,11 +1,25 @@
+import React from "react";
 import { cn } from "../../../lib/cn";
+
+export interface ConcentricRingItem {
+  id?: string | number;
+  pct: number;
+  colorClass?: string;
+}
+
+export interface ConcentricRingsProps {
+  rings?: ConcentricRingItem[];
+  centerLabel?: React.ReactNode;
+  centerSublabel?: React.ReactNode;
+  className?: string;
+}
 
 export default function ConcentricRings({
   rings = [],
   centerLabel = "",
   centerSublabel = "",
   className = "",
-}) {
+}: ConcentricRingsProps) {
   const size = 160;
   const center = size / 2;
   const strokeWidth = 8;

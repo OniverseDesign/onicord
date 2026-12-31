@@ -1,9 +1,14 @@
 import React from "react";
 
+export interface SkeletonBoxProps {
+  className?: string;
+  stagger?: number;
+}
+
 /**
  * Block primitive with breathing animation and staggered timing support.
  */
-export function SkeletonBox({ className = "", stagger = 1 }) {
+export function SkeletonBox({ className = "", stagger = 1 }: SkeletonBoxProps) {
   const staggerClass = `onicord-skeleton-stagger-${Math.min(Math.max(stagger, 1), 8)}`;
   return (
     <div
@@ -218,10 +223,20 @@ export function NormalChatSkeleton() {
   );
 }
 
+export interface ChatLoadingSkeletonProps {
+  isForum?: boolean;
+  isFadingOut?: boolean;
+  className?: string;
+}
+
 /**
  * Loading skeleton for thread side panel (ThreadSidePanel).
  */
-export function ThreadLoadingSkeleton({ isForum = false, isFadingOut = false, className = "" }) {
+export function ThreadLoadingSkeleton({
+  isForum = false,
+  isFadingOut = false,
+  className = "",
+}: ChatLoadingSkeletonProps) {
   return (
     <div
       className={`w-full h-full select-none animate-fade-in transition-opacity duration-normal ease-out ${
@@ -309,7 +324,11 @@ export function TopHistoryLoadingSkeleton() {
 /**
  * Unified contextual loading skeleton component with smooth exit support.
  */
-export default function ChatLoadingSkeleton({ isForum = false, isFadingOut = false, className = "" }) {
+export default function ChatLoadingSkeleton({
+  isForum = false,
+  isFadingOut = false,
+  className = "",
+}: ChatLoadingSkeletonProps) {
   return (
     <div
       className={`w-full h-full transition-opacity duration-normal ease-out ${

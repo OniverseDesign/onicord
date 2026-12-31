@@ -1,4 +1,18 @@
+import React from "react";
 import { cn } from "../../../lib/cn";
+
+export type HeroMetricScale = "sm" | "md" | "lg" | "xl";
+
+export interface HeroMetricProps {
+  value: React.ReactNode;
+  unit?: React.ReactNode;
+  prefix?: React.ReactNode;
+  sublabel?: React.ReactNode;
+  delta?: React.ReactNode;
+  variant?: "hero" | "tall";
+  sizeScale?: HeroMetricScale;
+  className?: string;
+}
 
 export default function HeroMetric({
   value,
@@ -9,8 +23,8 @@ export default function HeroMetric({
   variant = "hero",
   sizeScale = "md",
   className = "",
-}) {
-  const fontSizeByScale = {
+}: HeroMetricProps) {
+  const fontSizeByScale: Record<HeroMetricScale, string> = {
     sm: "clamp(1.6rem, min(18cqw, 26cqh), 3.4rem)",
     md: "clamp(2.2rem, min(24cqw, 32cqh), 5.8rem)",
     lg: "clamp(2.6rem, min(30cqw, 38cqh), 7rem)",

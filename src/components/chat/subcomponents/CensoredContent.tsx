@@ -1,16 +1,22 @@
 import React, { useState, useCallback } from "react";
 
+export interface CensoredContentProps {
+  /** Original content to reveal */
+  children: React.ReactNode;
+  /** Visual masking style */
+  mask?: "block" | "asterisks";
+  /** Optional explicit mask string for "asterisks" mode */
+  maskText?: string;
+  /** Accessible label / tooltip */
+  label?: string;
+  /** Extra classes */
+  className?: string;
+}
+
 /**
  * Shared component for hiding sensitive content (Spoilers and AutoMod censorship).
  * - Hover reveals temporarily on desktop.
  * - Click / Enter / Space toggles persistent reveal (accessibility & touch).
- *
- * @param {Object} props
- * @param {React.ReactNode} props.children - Original content to reveal
- * @param {"block"|"asterisks"} [props.mask="block"] - Visual masking style
- * @param {string} [props.maskText] - Optional explicit mask string for "asterisks" mode
- * @param {string} [props.label] - Accessible label / tooltip
- * @param {string} [props.className] - Extra classes
  */
 export default function CensoredContent({
   children,
@@ -18,18 +24,18 @@ export default function CensoredContent({
   maskText = "****",
   label,
   className = "",
-}) {
+}: CensoredContentProps) {
   const [isRevealed, setIsRevealed] = useState(false);
   const [isHovered, setIsHovered] = useState(false);
 
   const visible = isRevealed || isHovered;
 
-  const handleToggle = useCallback((e) => {
+  const handleToggle = useCallback((e: React.MouseEvent<HTMLSpanElement>) => {
     e.stopPropagation();
     setIsRevealed((prev) => !prev);
   }, []);
 
-  const handleKeyDown = useCallback((e) => {
+  const handleKeyDown = useCallback((e: React.KeyboardEvent<HTMLSpanElement>) => {
     if (e.key === "Enter" || e.key === " ") {
       e.preventDefault();
       e.stopPropagation();

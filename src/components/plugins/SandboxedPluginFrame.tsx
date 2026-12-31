@@ -1,4 +1,58 @@
-import { useEffect, useRef, useCallback } from "react";
+import React, { useEffect, useRef, useCallback } from "react";
+
+interface ThemeSnapshot {
+  mode: "light" | "dark";
+  accent: string;
+  text: string;
+  subtext: string;
+  muted: string;
+  base: string;
+  surface: string;
+  mantle: string;
+  overlay: string;
+  border: string;
+  onAccent: string;
+}
+
+interface WidgetP2PEvent {
+  pluginId?: string;
+  widgetId?: string;
+  fullId?: string;
+  senderPeerId?: string;
+  data?: unknown;
+}
+
+type PluginIframeWindow = Window & {
+  OnicordWidgetAPI?: Record<string, unknown>;
+};
+
+export interface PluginWidgetDescriptor {
+  id?: string;
+  widgetId?: string;
+  pluginId?: string;
+  fullId?: string;
+  permissions?: string[];
+  htmlContent?: string | null;
+  entryUrl?: string;
+  url?: string;
+}
+
+export interface SandboxedPluginFrameProps {
+  widget?: PluginWidgetDescriptor | null;
+  roomCode?: string;
+  peerId?: string;
+  profile?: { id?: string; nickname?: string | null; avatar?: string | null } | null;
+  server?: { roomCode?: string; name?: string; memberCount?: number } | null;
+  voice?: Record<string, unknown> | null;
+  activeGame?: Record<string, unknown> | null;
+  type?: string;
+  onActivity?: (data: unknown, senderPeerId: string | undefined) => void;
+  onIframeClick?: () => void;
+  onSummaryChange?: (summary: string) => void;
+  setCustomBackground?: (bgData: unknown) => void;
+  className?: string;
+  style?: React.CSSProperties;
+}
 
 const THEME_VARS_TO_SYNC = [
   "--onicord-text",
@@ -23,11 +77,11 @@ const THEME_VARS_TO_SYNC = [
   "--onicord-on-danger",
 ];
 
-function getThemeSnapshot() {
+function getThemeSnapshot(): ThemeSnapshot {
   const root = document.documentElement;
   const computed = getComputedStyle(root);
   const isLight = root.classList.contains("light-mode");
-  const get = (name) => computed.getPropertyValue(name).trim();
+  const get = (name: string) => computed.getPropertyValue(name).trim();
   return {
     mode: isLight ? "light" : "dark",
     accent: get("--onicord-accent"),
@@ -62,10 +116,10 @@ export default function SandboxedPluginFrame({
   setCustomBackground,
   className = "w-full h-full border-none bg-transparent",
   style = {},
-}) {
-  const iframeRef = useRef(null);
-  const p2pListenersRef = useRef(new Set());
-  const themeListenersRef = useRef(new Set());
+}: SandboxedPluginFrameProps) {
+  const iframeRef = useRef<HTMLIFrameElement | null>(null);
+  const p2pListenersRef = useRef(new Set<(data: unknown, senderPeerId: string | undefined) => void>());
+  const themeListenersRef = useRef(new Set<(snapshot: ThemeSnapshot) => void>());
   const onActivityRef = useRef(onActivity);
 
   useEffect(() => {
@@ -89,14 +143,14 @@ export default function SandboxedPluginFrame({
     const api = window.electronAPI;
     if (!api?.onWidgetP2PData) return;
 
-    const handleP2PMessage = (eventData) => {
+    const handleP2PMessage = (eventData: unknown) => {
       const {
         pluginId: msgPluginId,
         widgetId: msgWidgetId,
         fullId: msgFullId,
         senderPeerId,
         data,
-      } = eventData || {};
+      } = (eventData || {}) as WidgetP2PEvent;
 
       const matches =
         (msgPluginId === pluginId && msgWidgetId === widgetId) ||
@@ -190,7 +244,7 @@ export default function SandboxedPluginFrame({
 
   const handleIframeLoad = useCallback(() => {
     const iframeEl = iframeRef.current;
-    const iframeWin = iframeEl?.contentWindow;
+    const iframeWin = iframeEl?.contentWindow as PluginIframeWindow | null | undefined;
     if (!iframeWin || !widget) return;
 
     syncThemeToIframe();
@@ -263,7 +317,7 @@ export default function SandboxedPluginFrame({
       },
 
       chat: {
-        send: (text) => {
+        send: (text: string) => {
           if (!permissions.has("chat.send")) {
             console.warn(`[Plugin Security] Permiso "chat.send" denegado para ${fullId}`);
             return;
@@ -275,7 +329,7 @@ export default function SandboxedPluginFrame({
       },
 
       island: {
-        setSummary: (text) => {
+        setSummary: (text: unknown) => {
           if (typeof text === "string" && text.trim()) {
             onSummaryChange?.(text.trim());
           }
@@ -283,7 +337,7 @@ export default function SandboxedPluginFrame({
       },
 
       ui: {
-        setBackground: (bgData) => {
+        setBackground: (bgData: unknown) => {
           if (typeof setCustomBackground === "function") {
             setCustomBackground(bgData);
           }
@@ -296,7 +350,7 @@ export default function SandboxedPluginFrame({
       },
 
       p2p: {
-        broadcast: (data) => {
+        broadcast: (data: unknown) => {
           if (!permissions.has("p2p.network")) {
             console.warn(`[Plugin Security] Permiso "p2p.network" no otorgado para ${fullId}`);
             return;
@@ -310,10 +364,10 @@ export default function SandboxedPluginFrame({
             });
           }
         },
-        onMessage: (callback) => {
+        onMessage: (callback: (data: unknown, senderPeerId: string | undefined) => void) => {
           if (typeof callback !== "function") return () => {};
           p2pListenersRef.current.add(callback);
-          const handler = (e) => {
+          const handler = (e: MessageEvent) => {
             if (e.data?.type === "ONICORD_P2P_RECEIVE") {
               callback(e.data.data, e.data.senderPeerId);
             }
@@ -329,12 +383,12 @@ export default function SandboxedPluginFrame({
       },
 
       storage: {
-        get: async (key) => {
+        get: async (key: string) => {
           if (!permissions.has("storage")) return null;
           const storeKey = `widget_store_${fullId}_${key}`;
           return localStorage.getItem(storeKey);
         },
-        set: async (key, value) => {
+        set: async (key: string, value: string) => {
           if (!permissions.has("storage")) return;
           const storeKey = `widget_store_${fullId}_${key}`;
           localStorage.setItem(storeKey, value);
@@ -344,7 +398,7 @@ export default function SandboxedPluginFrame({
       theme: {
         getMode: () => getThemeSnapshot().mode,
         getTokens: () => getThemeSnapshot(),
-        onChange: (callback) => {
+        onChange: (callback: (snapshot: ThemeSnapshot) => void) => {
           if (typeof callback !== "function") return () => {};
           themeListenersRef.current.add(callback);
           return () => themeListenersRef.current.delete(callback);

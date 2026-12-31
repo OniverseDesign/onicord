@@ -2,17 +2,32 @@ import React, { useState, useRef, useEffect, useCallback } from "react";
 import { createPortal } from "react-dom";
 import { cn } from "../../lib/cn";
 
+export interface TooltipProps {
+  /** Target trigger element. */
+  children: React.ReactNode;
+  /** Tooltip text or node. */
+  content?: React.ReactNode;
+  /** Placement relative to trigger. */
+  side?: "top" | "bottom" | "left" | "right";
+  /** Cross-axis alignment. */
+  align?: "start" | "center" | "end";
+  /** Delay in ms before appearing. */
+  delay?: number;
+  /** Whether tooltip is disabled. */
+  disabled?: boolean;
+  /** Additional styles for the tooltip bubble. */
+  className?: string;
+}
+
+interface TriggerChildProps {
+  onMouseEnter?: (e: React.MouseEvent) => void;
+  onMouseLeave?: (e: React.MouseEvent) => void;
+  onPointerDown?: (e: React.PointerEvent) => void;
+  ref?: React.Ref<HTMLElement>;
+}
+
 /**
  * Custom Onicord Tooltip component.
- *
- * @param {Object} props
- * @param {React.ReactNode} props.children - Target trigger element.
- * @param {React.ReactNode} props.content - Tooltip text or node.
- * @param {"top"|"bottom"|"left"|"right"} [props.side="right"] - Placement relative to trigger.
- * @param {"start"|"center"|"end"} [props.align="center"] - Cross-axis alignment.
- * @param {number} [props.delay=120] - Delay in ms before appearing.
- * @param {boolean} [props.disabled=false] - Whether tooltip is disabled.
- * @param {string} [props.className] - Additional styles for the tooltip bubble.
  */
 export default function Tooltip({
   children,
@@ -22,12 +37,12 @@ export default function Tooltip({
   delay = 120,
   disabled = false,
   className = "",
-}) {
+}: TooltipProps) {
   const [isOpen, setIsOpen] = useState(false);
   const [coords, setCoords] = useState({ top: 0, left: 0 });
-  const triggerRef = useRef(null);
-  const tooltipRef = useRef(null);
-  const timerRef = useRef(null);
+  const triggerRef = useRef<HTMLElement | null>(null);
+  const tooltipRef = useRef<HTMLDivElement | null>(null);
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const clearTimer = useCallback(() => {
     if (timerRef.current) {
@@ -143,24 +158,29 @@ export default function Tooltip({
 
   // Clone single React element child to intercept mouse handlers without adding extra wrapper DOM nodes
   let triggerElement = children;
-  if (React.isValidElement(children)) {
-    triggerElement = React.cloneElement(children, {
-      ref: (node) => {
+  if (React.isValidElement<TriggerChildProps>(children)) {
+    const childWithRef = children as React.ReactElement<TriggerChildProps> & {
+      ref?: React.Ref<HTMLElement>;
+    };
+    triggerElement = React.cloneElement(childWithRef, {
+      ref: (node: HTMLElement | null) => {
         triggerRef.current = node;
-        const { ref } = children;
-        if (typeof ref === "function") ref(node);
-        else if (ref && typeof ref === "object") ref.current = node;
+        const existingRef = childWithRef.ref;
+        if (typeof existingRef === "function") existingRef(node);
+        else if (existingRef && typeof existingRef === "object") {
+          (existingRef as React.MutableRefObject<HTMLElement | null>).current = node;
+        }
       },
-      onMouseEnter: (e) => {
-        children.props?.onMouseEnter?.(e);
+      onMouseEnter: (e: React.MouseEvent) => {
+        childWithRef.props?.onMouseEnter?.(e);
         handleMouseEnter();
       },
-      onMouseLeave: (e) => {
-        children.props?.onMouseLeave?.(e);
+      onMouseLeave: (e: React.MouseEvent) => {
+        childWithRef.props?.onMouseLeave?.(e);
         handleMouseLeave();
       },
-      onPointerDown: (e) => {
-        children.props?.onPointerDown?.(e);
+      onPointerDown: (e: React.PointerEvent) => {
+        childWithRef.props?.onPointerDown?.(e);
         handleMouseLeave();
       },
     });

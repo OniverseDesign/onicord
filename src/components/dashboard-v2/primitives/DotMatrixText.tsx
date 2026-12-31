@@ -1,6 +1,6 @@
 import { cn } from "../../../lib/cn";
 
-const GLYPHS_5X7 = {
+const GLYPHS_5X7: Record<string, readonly string[]> = {
   "0": ["01110", "10001", "10011", "10101", "11001", "10001", "01110"],
   "1": ["00100", "01100", "00100", "00100", "00100", "00100", "01110"],
   "2": ["01110", "10001", "00001", "00110", "01000", "10000", "11111"],
@@ -45,6 +45,15 @@ const GLYPHS_5X7 = {
   Z: ["11111", "00001", "00010", "00100", "01000", "10000", "11111"],
 };
 
+export interface DotMatrixTextProps {
+  text?: string | number;
+  charGap?: number;
+  dotPitch?: number;
+  dotRadius?: number;
+  showMatrixGrid?: boolean;
+  className?: string;
+}
+
 export default function DotMatrixText({
   text = "",
   charGap = 1,
@@ -52,7 +61,7 @@ export default function DotMatrixText({
   dotRadius = 1.75,
   showMatrixGrid = true,
   className = "",
-}) {
+}: DotMatrixTextProps) {
   const normalized = String(text).toUpperCase();
   const chars = normalized.split("");
   const rows = 7;
