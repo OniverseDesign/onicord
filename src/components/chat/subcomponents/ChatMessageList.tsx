@@ -1,19 +1,76 @@
-import React, { useState, useMemo, useCallback, useEffect } from "react";
+import React, { useState, useMemo, useCallback, useEffect, type MutableRefObject, type RefObject, type UIEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import MaterialIcon from "../../icons/MaterialIcon";
 import Heading from "../../ui/Heading";
-import Text from "../../ui/Text";
 import ChatMessageItem from "../ChatMessageItem";
 import ForumPostCard from "./ForumPostCard";
 import ChatLoadingSkeleton, { TopHistoryLoadingSkeleton } from "./ChatLoadingSkeleton";
 import { buildPeerLookup, resolveAuthorDisplay } from "../../../lib/profileUtils";
 import { useAnimatedMount } from "../../../hooks/useAnimatedMount";
 
-const EMPTY_PARTICIPANTS = [];
+interface ChatMessageLike {
+  id: string;
+  clientTempId?: string;
+  authorId?: string;
+  text?: string;
+  timestamp?: number;
+  threadParentId?: string;
+  [key: string]: unknown;
+}
+
+interface RoleItem {
+  id: string;
+  color?: string;
+  [key: string]: unknown;
+}
+
+interface ServerLike {
+  roles?: RoleItem[];
+  userRoles?: Record<string, string | string[]>;
+  [key: string]: unknown;
+}
+
+interface ChatMessageListProps {
+  mainStreamMessages?: ChatMessageLike[];
+  messages?: ChatMessageLike[];
+  firstUnreadIndex?: number;
+  loading?: boolean;
+  isForum?: boolean;
+  channelId?: string | null;
+  channelName?: string;
+  roomCode?: string;
+  profile?: unknown;
+  peers?: unknown[];
+  server?: ServerLike | null;
+  fileProgress?: Record<string, unknown>;
+  chatContainerRef: RefObject<HTMLDivElement>;
+  bottomRef: RefObject<HTMLDivElement>;
+  virtualizerRef?: MutableRefObject<unknown>;
+  handleChatScroll?: (e: UIEvent<HTMLDivElement>) => void;
+  isScrollingUpLoading?: boolean;
+  showScrollBottom?: boolean;
+  onScrollToBottom?: (behavior?: ScrollBehavior) => void;
+  onDownloadFile?: (...args: unknown[]) => void;
+  onCancelDownload?: (...args: unknown[]) => void;
+  onOpenDeleteModal?: (...args: unknown[]) => void;
+  onContextMenu?: (...args: unknown[]) => void;
+  onShowAlert?: (...args: unknown[]) => void;
+  onOpenPreview?: (...args: unknown[]) => void;
+  onToggleReaction?: (...args: unknown[]) => void;
+  onForwardClick?: (...args: unknown[]) => void;
+  onOpenThread?: (...args: unknown[]) => void;
+  onJumpToMessage?: (targetChannelId: string | null, targetMsgId?: string | null) => void;
+  onPluginAction?: (...args: unknown[]) => void;
+  onReplyClick?: (...args: unknown[]) => void;
+  onSelectTag?: (tag: string) => void;
+  searchQuery?: string;
+}
+
+const EMPTY_PARTICIPANTS: unknown[] = [];
 const SKELETON_SHOW_DELAY_MS = 150;
 
-export function isSameDay(ts1, ts2) {
+export function isSameDay(ts1: number | string | null | undefined, ts2: number | string | null | undefined): boolean {
   if (!ts1 || !ts2) return false;
   const d1 = new Date(ts1);
   const d2 = new Date(ts2);
@@ -24,7 +81,7 @@ export function isSameDay(ts1, ts2) {
   );
 }
 
-export function formatDateDivider(ts) {
+export function formatDateDivider(ts: number | string | Date): string {
   return new Date(ts).toLocaleDateString("es", {
     day: "numeric",
     month: "long",
@@ -66,9 +123,9 @@ export default function ChatMessageList({
   onReplyClick,
   onSelectTag,
   searchQuery,
-}) {
+}: ChatMessageListProps) {
   const { t } = useTranslation();
-  const [delayedLoading, setDelayedLoading] = useState(false);
+  const [delayedLoading, setDelayedLoading] = useState<boolean>(false);
 
   useEffect(() => {
     if (!loading) {
@@ -82,14 +139,14 @@ export default function ChatMessageList({
   const { shouldRender: showSkeleton, isAnimatingOut: isSkeletonFadingOut } = useAnimatedMount(delayedLoading, 200);
 
   const userRoleColorMap = useMemo(() => {
-    if (!server?.roles || !server?.userRoles) return new Map();
+    if (!server?.roles || !server?.userRoles) return new Map<string, string>();
     const roleOrderMap = new Map(server.roles.map((r, i) => [r.id, { role: r, order: i }]));
-    const colorMap = new Map();
+    const colorMap = new Map<string, string>();
     for (const [userId, uRoles] of Object.entries(server.userRoles)) {
       const roleIds = Array.isArray(uRoles) ? uRoles : [uRoles];
       const matched = roleIds
         .map((id) => roleOrderMap.get(id))
-        .filter(Boolean)
+        .filter((entry): entry is { role: RoleItem; order: number } => Boolean(entry))
         .sort((a, b) => a.order - b.order);
       if (matched.length > 0 && matched[0].role?.color) {
         colorMap.set(userId, matched[0].role.color);
@@ -98,22 +155,22 @@ export default function ChatMessageList({
     return colorMap;
   }, [server?.roles, server?.userRoles]);
 
-  const peersLookup = useMemo(() => buildPeerLookup(peers), [peers]);
+  const peersLookup = useMemo(() => buildPeerLookup(peers as never), [peers]);
 
   // Precompute thread replies count map and participants map in a single pass O(M) across messages
   // to avoid O(N * M) JSON parse loops inside each card
   const { threadRepliesCountMap, threadParticipantsMap } = useMemo(() => {
-    const countMap = new Map();
-    const participantsByParent = new Map();
+    const countMap = new Map<string, number>();
+    const participantsByParent = new Map<string, Map<string, unknown>>();
     if (!Array.isArray(messages) || messages.length === 0) {
-      return { threadRepliesCountMap: countMap, threadParticipantsMap: new Map() };
+      return { threadRepliesCountMap: countMap, threadParticipantsMap: new Map<string, unknown[]>() };
     }
 
     for (let i = 0; i < messages.length; i++) {
       const m = messages[i];
       if (!m) continue;
 
-      let parentId = m.threadParentId || null;
+      let parentId: string | null = m.threadParentId || null;
       if (!parentId && typeof m.text === "string" && m.text.includes('"threadParentId"')) {
         try {
           const parsed = JSON.parse(m.text);
@@ -132,16 +189,17 @@ export default function ChatMessageList({
           userMap = new Map();
           participantsByParent.set(parentId, userMap);
         }
-        if (!userMap.has(m.authorId)) {
+        const authorKey = m.authorId || "";
+        if (!userMap.has(authorKey)) {
           userMap.set(
-            m.authorId,
-            resolveAuthorDisplay(m.authorId, profile, peersLookup, m, server)
+            authorKey,
+            resolveAuthorDisplay(m.authorId, profile as never, peersLookup as never, m as never, server as never)
           );
         }
       }
     }
 
-    const finalParticipantsMap = new Map();
+    const finalParticipantsMap = new Map<string, unknown[]>();
     for (const [parentId, userMap] of participantsByParent.entries()) {
       finalParticipantsMap.set(parentId, Array.from(userMap.values()));
     }
@@ -192,7 +250,7 @@ export default function ChatMessageList({
   }, [isForum, rowVirtualizer, mainStreamMessages.length, onScrollToBottom]);
 
   const handleJumpToMessageLocal = useCallback(
-    (targetChannelId, targetMsgId) => {
+    (targetChannelId: string | null, targetMsgId?: string | null) => {
       const targetId = targetMsgId || targetChannelId;
       if (targetChannelId && targetChannelId !== channelId) {
         onJumpToMessage?.(targetChannelId, targetMsgId);
@@ -218,8 +276,8 @@ export default function ChatMessageList({
   );
 
   useEffect(() => {
-    const onJumpEvent = (e) => {
-      const { channelId: targetCh, messageId } = e.detail || {};
+    const onJumpEvent = (e: Event) => {
+      const { channelId: targetCh, messageId } = (e as CustomEvent<{ channelId?: string; messageId?: string }>).detail || {};
       if (!messageId) return;
       handleJumpToMessageLocal(targetCh || null, messageId);
     };
@@ -353,7 +411,7 @@ export default function ChatMessageList({
                                     : "text-onicord-accent/50"
                                 }`}
                               >
-                                {formatDateDivider(msg.timestamp)}
+                                {formatDateDivider(msg.timestamp ?? Date.now())}
                               </span>
                             )}
                             {isUnreadStart && (
@@ -370,53 +428,53 @@ export default function ChatMessageList({
 
                         {isForum ? (
                           <ForumPostCard
-                            msg={msg}
-                            allMessages={messages}
+                            msg={msg as never}
+                            allMessages={messages as never}
                             threadRepliesCount={threadRepliesCountMap.get(msg.id) || 0}
-                            peersLookup={peersLookup}
-                            profile={profile}
+                            peersLookup={peersLookup as never}
+                            profile={profile as never}
                             peers={peers}
                             server={server}
-                            nameColor={userRoleColorMap.get(msg.authorId) || null}
+                            nameColor={userRoleColorMap.get(msg.authorId || "") || null}
                             fileProgress={fileProgress}
                             onDownloadFile={onDownloadFile}
                             onCancelDownload={onCancelDownload}
-                            onOpenDeleteModal={onOpenDeleteModal}
-                            onContextMenu={onContextMenu}
+                            onOpenDeleteModal={onOpenDeleteModal as never}
+                            onContextMenu={onContextMenu as never}
                             onOpenPreview={onOpenPreview}
-                            onToggleReaction={onToggleReaction}
-                            onForwardClick={onForwardClick}
-                            onOpenThread={onOpenThread}
+                            onToggleReaction={onToggleReaction as never}
+                            onForwardClick={onForwardClick as never}
+                            onOpenThread={onOpenThread as never}
                             onSelectTag={onSelectTag}
                             searchQuery={searchQuery}
                           />
                         ) : (
                           <ChatMessageItem
-                            msg={msg}
+                            msg={msg as never}
                             index={idx}
-                            messages={mainStreamMessages}
-                            allMessages={messages}
+                            messages={mainStreamMessages as never}
+                            allMessages={messages as never}
                             threadRepliesCount={threadRepliesCountMap.get(msg.id) || 0}
-                            precomputedThreadParticipants={threadParticipantsMap.get(msg.id) || EMPTY_PARTICIPANTS}
-                            peersLookup={peersLookup}
+                            precomputedThreadParticipants={(threadParticipantsMap.get(msg.id) || EMPTY_PARTICIPANTS) as never}
+                            peersLookup={peersLookup as never}
                             showDivider={showDivider}
-                            profile={profile}
-                            peers={peers}
-                            server={server}
-                            fileProgress={fileProgress}
-                            nameColor={userRoleColorMap.get(msg.authorId) || null}
-                            onDownloadFile={onDownloadFile}
-                            onCancelDownload={onCancelDownload}
-                            onOpenDeleteModal={onOpenDeleteModal}
-                            onContextMenu={onContextMenu}
-                            onShowAlert={onShowAlert}
-                            onOpenPreview={onOpenPreview}
-                            onToggleReaction={onToggleReaction}
-                            onForwardClick={onForwardClick}
-                            onOpenThread={onOpenThread}
-                            onJumpToMessage={handleJumpToMessageLocal}
-                            onPluginAction={onPluginAction}
-                            onReplyClick={onReplyClick}
+                            profile={profile as never}
+                            peers={peers as never}
+                            server={server as never}
+                            fileProgress={fileProgress as never}
+                            nameColor={userRoleColorMap.get(msg.authorId || "") || null}
+                            onDownloadFile={onDownloadFile as never}
+                            onCancelDownload={onCancelDownload as never}
+                            onOpenDeleteModal={onOpenDeleteModal as never}
+                            onContextMenu={onContextMenu as never}
+                            onShowAlert={onShowAlert as never}
+                            onOpenPreview={onOpenPreview as never}
+                            onToggleReaction={onToggleReaction as never}
+                            onForwardClick={onForwardClick as never}
+                            onOpenThread={onOpenThread as never}
+                            onJumpToMessage={handleJumpToMessageLocal as never}
+                            onPluginAction={onPluginAction as never}
+                            onReplyClick={onReplyClick as never}
                             searchQuery={searchQuery}
                           />
                         )}

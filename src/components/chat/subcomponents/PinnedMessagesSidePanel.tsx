@@ -3,6 +3,20 @@ import MaterialIcon from "../../icons/MaterialIcon";
 import ChatMessageItem from "../ChatMessageItem";
 import Tooltip from "../../ui/Tooltip";
 
+interface PinnedMessageLike {
+  id: string;
+  [key: string]: unknown;
+}
+
+interface PinnedMessagesSidePanelProps {
+  pinnedMessages?: PinnedMessageLike[];
+  onUnpinMessage?: (msgId: string) => void;
+  onClose: () => void;
+  profile?: unknown;
+  peers?: unknown;
+  server?: unknown;
+}
+
 export default function PinnedMessagesSidePanel({
   pinnedMessages = [],
   onUnpinMessage,
@@ -10,10 +24,10 @@ export default function PinnedMessagesSidePanel({
   profile,
   peers,
   server,
-}) {
+}: PinnedMessagesSidePanelProps) {
   const { t } = useTranslation();
 
-  const handleJumpToMessage = (msgId) => {
+  const handleJumpToMessage = (msgId: string | undefined) => {
     if (!msgId) return;
     window.dispatchEvent(
       new CustomEvent("onicord:jump-to-message", { detail: { messageId: msgId } })
@@ -64,12 +78,12 @@ export default function PinnedMessagesSidePanel({
             >
               <div className="flex-1 min-w-0 pointer-events-none">
                 <ChatMessageItem
-                  msg={msg}
+                  msg={msg as never}
                   isReplyPreview={true}
                   disableThreadAction={true}
-                  profile={profile}
-                  peers={peers}
-                  server={server}
+                  profile={profile as never}
+                  peers={peers as never}
+                  server={server as never}
                 />
               </div>
               <Tooltip content={t("chat.unpin", "Desfijar")} side="bottom">

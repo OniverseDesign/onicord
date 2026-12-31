@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect, useRef, type ClipboardEvent, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import MaterialIcon from "../../icons/MaterialIcon";
 import IconEstrella from "../../icons/Estrella.svg?react";
@@ -21,6 +21,122 @@ import { getReadableSuggestionText } from "../composer/useQuickSuggestions";
 import { formatBytes } from "../../../lib/media";
 import ComposerLinkPreview from "./ComposerLinkPreview";
 
+interface PopoverKeyHandle {
+  handleKeyDown?: (e: ReactKeyboardEvent<HTMLElement>) => boolean;
+}
+
+interface PendingFileItem {
+  name?: string;
+  type?: string;
+  size?: number;
+  previewUrl?: string | null;
+  isNsfw?: boolean;
+  isSpoiler?: boolean;
+  [key: string]: unknown;
+}
+
+interface ReplyTargetLike {
+  authorId?: string;
+  [key: string]: unknown;
+}
+
+interface SuggestionItem {
+  insertText?: string;
+  displayText?: string;
+  [key: string]: unknown;
+}
+
+interface TypingUserEntry {
+  nickname?: string;
+  [key: string]: unknown;
+}
+
+interface ChatInputChannelProps {
+  channelName?: string;
+  placeholderOverride?: string | null;
+  hasSendMessages?: boolean;
+  isForum?: boolean;
+  postTitle?: string;
+  setPostTitle?: (title: string) => void;
+  channelAllowsNsfw?: boolean;
+  isEphemeralMode?: boolean;
+  onToggleEphemeralMode?: (() => void) | null;
+}
+
+interface ChatInputComposerProps {
+  input?: string;
+  setInput?: (val: string) => void;
+  pendingFile?: PendingFileItem | null;
+  setPendingFile?: (file: PendingFileItem | null) => void;
+  pendingFiles?: PendingFileItem[];
+  onRemovePendingFile?: (idx: number) => void;
+  onClearPendingFiles?: (() => void) | null;
+  onTogglePendingFileNsfw?: ((idx: number) => void) | null;
+  onTogglePendingFileSpoiler?: ((idx: number) => void) | null;
+  previewUrl?: string | null;
+  setPreviewUrl?: (url: string | null) => void;
+  replyTarget?: ReplyTargetLike | null;
+  setReplyTarget?: (target: ReplyTargetLike | null) => void;
+  typingUsers?: Record<string, TypingUserEntry>;
+  visibleSuggestions?: SuggestionItem[];
+  selection?: unknown;
+  isInputFocused?: boolean;
+  setIsInputFocused?: (focused: boolean) => void;
+  applyFormatting?: (...args: unknown[]) => void;
+  detectedLinkUrl?: string | null;
+  isLinkPreviewDismissed?: boolean;
+  onDismissLinkPreview?: ((url: string) => void) | null;
+}
+
+interface ChatInputPopoversProps {
+  showCommandsPopup?: boolean;
+  setShowCommandsPopup?: (show: boolean) => void;
+  showMentionsPopup?: boolean;
+  setShowMentionsPopup?: (show: boolean) => void;
+  emojiQuery?: string | null;
+  setEmojiQuery?: (q: string | null) => void;
+  emojisTargetRect?: DOMRect | null;
+  setEmojisTargetRect?: (rect: DOMRect | null) => void;
+  stickersTargetRect?: DOMRect | null;
+  setStickersTargetRect?: (rect: DOMRect | null) => void;
+}
+
+interface ChatInputContextProps {
+  profile?: unknown;
+  peers?: unknown;
+  server?: { plugins?: unknown[]; roles?: unknown[]; [key: string]: unknown } | null;
+}
+
+interface ChatInputRefsProps {
+  tyrannyInputRef?: RefObject<HTMLDivElement>;
+  fileInputRef?: RefObject<HTMLInputElement>;
+  emojiButtonRef?: RefObject<HTMLButtonElement>;
+  stickerButtonRef?: RefObject<HTMLButtonElement>;
+}
+
+interface ChatInputHandlersProps {
+  handleSend?: (e: FormEvent<HTMLFormElement>) => void;
+  handleInputChange?: (...args: unknown[]) => void;
+  handleKeyDown?: (e: ReactKeyboardEvent<HTMLElement>) => void;
+  handlePaste?: (e: ClipboardEvent<HTMLDivElement>) => void;
+  handleInputSelection?: (...args: unknown[]) => void;
+  handleFileInputChange?: (...args: unknown[]) => void;
+  handleAttachFileClick?: () => void;
+  handleSelectEmoji?: (emoji: string) => void;
+  onSelectSticker?: (...args: unknown[]) => void;
+  onSharePackDirect?: (...args: unknown[]) => void;
+  setContextMenu?: (menu: Record<string, unknown> | null) => void;
+}
+
+interface ChatInputAreaProps {
+  channel?: ChatInputChannelProps;
+  composer?: ChatInputComposerProps;
+  popovers?: ChatInputPopoversProps;
+  context?: ChatInputContextProps;
+  refs?: ChatInputRefsProps;
+  handlers?: ChatInputHandlersProps;
+}
+
 export default function ChatInputArea({
   channel = {},
   composer = {},
@@ -28,7 +144,7 @@ export default function ChatInputArea({
   context = {},
   refs = {},
   handlers = {},
-}) {
+}: ChatInputAreaProps) {
   const {
     channelName,
     placeholderOverride = null,
@@ -92,8 +208,10 @@ export default function ChatInputArea({
     setContextMenu,
   } = handlers;
   const { t } = useTranslation();
+  const tCompat = (key: string, defaultValue?: string): string =>
+    defaultValue !== undefined ? t(key, { defaultValue }) : t(key);
 
-  const [cachedReplyTarget, setCachedReplyTarget] = useState(replyTarget);
+  const [cachedReplyTarget, setCachedReplyTarget] = useState<ReplyTargetLike | null | undefined>(replyTarget);
   useEffect(() => {
     if (replyTarget) {
       setCachedReplyTarget(replyTarget);
@@ -101,15 +219,15 @@ export default function ChatInputArea({
   }, [replyTarget]);
   const displayReplyTarget = replyTarget || cachedReplyTarget;
 
-  const [cachedPendingFile, setCachedPendingFile] = useState(pendingFile);
-  const [cachedPreviewUrl, setCachedPreviewUrl] = useState(previewUrl);
-  const [isTitleFocused, setIsTitleFocused] = useState(false);
-  const blurTimeoutRef = useRef(null);
-  const commandsPopoverRef = useRef(null);
-  const mentionsPopoverRef = useRef(null);
-  const emojiAutocompleteRef = useRef(null);
+  const [cachedPendingFile, setCachedPendingFile] = useState<PendingFileItem | null | undefined>(pendingFile);
+  const [cachedPreviewUrl, setCachedPreviewUrl] = useState<string | null | undefined>(previewUrl);
+  const [isTitleFocused, setIsTitleFocused] = useState<boolean>(false);
+  const blurTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const commandsPopoverRef = useRef<PopoverKeyHandle | null>(null);
+  const mentionsPopoverRef = useRef<PopoverKeyHandle | null>(null);
+  const emojiAutocompleteRef = useRef<PopoverKeyHandle | null>(null);
 
-  const [selectedSuggestionIndex, setSelectedSuggestionIndex] = useState(0);
+  const [selectedSuggestionIndex, setSelectedSuggestionIndex] = useState<number>(0);
 
   useEffect(() => {
     setSelectedSuggestionIndex(0);
@@ -129,12 +247,12 @@ export default function ChatInputArea({
     !isSuggestionsHidden &&
     hasPartialInput;
 
-  const acceptSuggestion = (item) => {
+  const acceptSuggestion = (item: SuggestionItem | undefined) => {
     if (!item) return;
     const textToInsert = item.insertText ?? item.displayText ?? "";
-    setInput(textToInsert);
+    setInput?.(textToInsert);
     requestAnimationFrame(() => {
-      const el = tyrannyInputRef.current;
+      const el = tyrannyInputRef?.current;
       if (el) {
         el.focus();
         setSelectionOffsets(el, textToInsert.length, textToInsert.length);
@@ -142,7 +260,7 @@ export default function ChatInputArea({
     });
   };
 
-  const handleContentKeyDown = (e) => {
+  const handleContentKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>) => {
     if (commandsPopoverRef.current?.handleKeyDown?.(e)) {
       return;
     }
@@ -182,8 +300,8 @@ export default function ChatInputArea({
     setIsInputFocused?.(true);
   };
 
-  const handleCopy = (e) => {
-    const el = tyrannyInputRef.current;
+  const handleCopy = (e: ClipboardEvent<HTMLDivElement>) => {
+    const el = tyrannyInputRef?.current;
     if (!el || !e.clipboardData) return;
     const { start, end } = getSelectionCharacterOffsets(el);
     if (start === end) return;
@@ -285,8 +403,8 @@ export default function ChatInputArea({
       </div>
 
       <QuickSuggestions
-        visibleSuggestions={visibleSuggestions}
-        selection={selection}
+        visibleSuggestions={visibleSuggestions as never}
+        selection={selection as never}
         isHidden={isSuggestionsHidden}
         hasPartialInput={hasPartialInput}
         selectedIndex={safeSuggestionIndex}
@@ -303,9 +421,9 @@ export default function ChatInputArea({
       />
 
       <FloatingFormattingBar
-        selection={selection}
-        applyFormatting={applyFormatting}
-        t={t}
+        selection={selection as never}
+        applyFormatting={applyFormatting as never}
+        t={tCompat}
       />
 
       {/* Replying banner */}
@@ -320,10 +438,10 @@ export default function ChatInputArea({
         {displayReplyTarget && (() => {
           const usuarioCitado = resolveAuthorDisplay(
             displayReplyTarget.authorId,
-            profile,
-            peers,
-            displayReplyTarget,
-            server,
+            profile as never,
+            peers as never,
+            displayReplyTarget as never,
+            server as never,
           );
           return (
             <div className="onicord-reply-bar !mx-0 !mb-0">
@@ -353,7 +471,7 @@ export default function ChatInputArea({
                 type="button"
                 onClick={() => {
                   soundEngine.playNav("close");
-                  setReplyTarget(null);
+                  setReplyTarget?.(null);
                 }}
                 className="text-onicord-muted hover:text-onicord-danger transition-colors font-bold px-1 cursor-pointer"
                 title={t("chat.cancelReply")}
@@ -366,52 +484,51 @@ export default function ChatInputArea({
       </div>
 
       <CommandsPopover
-        ref={commandsPopoverRef}
-        showCommandsPopup={showCommandsPopup}
-        input={input}
-        setInput={setInput}
-        setShowCommandsPopup={setShowCommandsPopup}
+        ref={commandsPopoverRef as never}
+        showCommandsPopup={Boolean(showCommandsPopup)}
+        input={input || ""}
+        setInput={setInput as never}
+        setShowCommandsPopup={setShowCommandsPopup as never}
         tyrannyInputRef={tyrannyInputRef}
-        serverPlugins={server?.plugins}
-        profile={profile}
-        peers={peers}
-        t={t}
+        serverPlugins={server?.plugins as never}
+        profile={profile as never}
+        peers={peers as never}
       />
 
       <MentionsPopover
-        ref={mentionsPopoverRef}
-        showMentionsPopup={showMentionsPopup}
-        input={input}
-        setInput={setInput}
-        peers={peers}
-        profile={profile}
-        server={server}
-        roles={server?.roles || []}
-        setShowMentionsPopup={setShowMentionsPopup}
+        ref={mentionsPopoverRef as never}
+        showMentionsPopup={Boolean(showMentionsPopup)}
+        input={input || ""}
+        setInput={setInput as never}
+        peers={peers as never}
+        profile={profile as never}
+        server={server as never}
+        roles={(server?.roles || []) as never}
+        setShowMentionsPopup={setShowMentionsPopup as never}
         tyrannyInputRef={tyrannyInputRef}
-        t={t}
+        t={tCompat}
       />
 
       <EmojiAutocompletePopover
-        ref={emojiAutocompleteRef}
-        emojiQuery={emojiQuery}
-        input={input}
-        setInput={setInput}
-        setEmojiQuery={setEmojiQuery}
+        ref={emojiAutocompleteRef as never}
+        emojiQuery={emojiQuery as never}
+        input={input || ""}
+        setInput={setInput as never}
+        setEmojiQuery={setEmojiQuery as never}
         tyrannyInputRef={tyrannyInputRef}
-        profile={profile}
-        peers={peers}
-        t={t}
+        profile={profile as never}
+        peers={peers as never}
+        t={tCompat}
       />
 
       {emojisTargetRect && (
         <EmojiPickerPopover
           targetRect={emojisTargetRect}
           triggerRef={emojiButtonRef}
-          onClose={() => setEmojisTargetRect(null)}
+          onClose={() => setEmojisTargetRect?.(null)}
           onSelectEmoji={(emoji) => {
-            handleSelectEmoji(emoji);
-            setEmojisTargetRect(null);
+            handleSelectEmoji?.(emoji);
+            setEmojisTargetRect?.(null);
           }}
         />
       )}
@@ -419,8 +536,8 @@ export default function ChatInputArea({
       {stickersTargetRect && (
         <StickerPopover
           targetRect={stickersTargetRect}
-          onClose={() => setStickersTargetRect(null)}
-          onSelectSticker={onSelectSticker}
+          onClose={() => setStickersTargetRect?.(null)}
+          onSelectSticker={onSelectSticker as never}
           onSharePackDirect={onSharePackDirect}
         />
       )}
@@ -431,15 +548,16 @@ export default function ChatInputArea({
         onContextMenu={(e) => {
           e.preventDefault();
           e.stopPropagation();
-          let selData = {};
-          const inputEl = tyrannyInputRef.current;
-          if (inputEl && inputEl.contains(window.getSelection()?.anchorNode)) {
+          let selData: { start?: number; end?: number } = {};
+          const inputEl = tyrannyInputRef?.current;
+          const anchor = window.getSelection()?.anchorNode;
+          if (inputEl && anchor && inputEl.contains(anchor)) {
             try {
               const { start, end } = getSelectionCharacterOffsets(inputEl);
               selData = { start, end };
             } catch (_) {}
           }
-          setContextMenu({
+          setContextMenu?.({
             type: "input",
             x: e.clientX,
             y: e.clientY,
@@ -451,7 +569,7 @@ export default function ChatInputArea({
         <ComposerLinkPreview
           url={detectedLinkUrl}
           dismissed={isLinkPreviewDismissed}
-          onDismiss={onDismissLinkPreview}
+          onDismiss={onDismissLinkPreview ?? undefined}
         />
         <div
           className={`w-full overflow-hidden transition-all duration-relaxed ease-in-out shrink-0 ${
@@ -716,7 +834,7 @@ export default function ChatInputArea({
                   onKeyDown={(e) => {
                     if (e.key === "Enter") {
                       e.preventDefault();
-                      tyrannyInputRef.current?.focus();
+                      tyrannyInputRef?.current?.focus();
                     }
                   }}
                   className="w-full bg-transparent text-base sm:text-lg font-bold text-onicord-text placeholder:text-onicord-muted outline-none px-1 py-1"
@@ -737,8 +855,8 @@ export default function ChatInputArea({
               onMouseUp={hasSendMessages ? handleInputSelection : undefined}
               onFocus={hasSendMessages ? handleInputFocus : undefined}
               onBlur={hasSendMessages ? handleInputBlur : undefined}
-              placeholder={
-                !hasSendMessages
+              {...({
+                placeholder: !hasSendMessages
                   ? t("chat.noPermissionPlaceholder", "No tienes permisos para enviar mensajes en este canal")
                   : placeholderOverride
                     ? placeholderOverride
@@ -754,8 +872,8 @@ export default function ChatInputArea({
                             defaultValue: `Enviar mensaje en #${channelName || "general"}...`,
                           });
                           return rawPlaceholder.replace(/#[\w-]+\.\.\./, () => `#${channelName || "general"}...`);
-                        })()
-              }
+                        })(),
+              } as Record<string, unknown>)}
               className={`onicord-chat-input select-text outline-none overflow-x-hidden whitespace-pre-wrap pr-10 focus:outline-none ${
                 !hasSendMessages ? "opacity-50 cursor-not-allowed select-none" : ""
               }`}
@@ -782,7 +900,7 @@ export default function ChatInputArea({
             >
               <button
                 type="button"
-                onClick={hasSendMessages && !window.__ONICORD_DEMO__ ? onToggleEphemeralMode : undefined}
+                onClick={hasSendMessages && !(window as unknown as { __ONICORD_DEMO__?: boolean }).__ONICORD_DEMO__ ? onToggleEphemeralMode : undefined}
                 className={`onicord-chat-toolbar-btn group relative ${
                   !hasSendMessages
                     ? "opacity-35 cursor-not-allowed pointer-events-none"
@@ -804,15 +922,15 @@ export default function ChatInputArea({
             <button
               ref={emojiButtonRef}
               type="button"
-              onClick={hasSendMessages ? (e) => {
+              onClick={hasSendMessages ? (e: ReactMouseEvent<HTMLButtonElement>) => {
                 e.preventDefault();
                 e.stopPropagation();
                 if (emojisTargetRect) {
-                  setEmojisTargetRect(null);
+                  setEmojisTargetRect?.(null);
                 } else {
-                  setStickersTargetRect(null);
+                  setStickersTargetRect?.(null);
                   const rect = stickerButtonRef?.current ? stickerButtonRef.current.getBoundingClientRect() : e.currentTarget.getBoundingClientRect();
-                  setEmojisTargetRect(rect);
+                  setEmojisTargetRect?.(rect);
                 }
               } : undefined}
               className={`onicord-chat-toolbar-btn group ${!hasSendMessages ? "opacity-35 cursor-not-allowed pointer-events-none" : ""}`}
@@ -831,14 +949,14 @@ export default function ChatInputArea({
               <button
                 ref={stickerButtonRef}
                 type="button"
-                onClick={hasSendMessages ? (e) => {
+                onClick={hasSendMessages ? (e: ReactMouseEvent<HTMLButtonElement>) => {
                   e.preventDefault();
                   e.stopPropagation();
                   if (stickersTargetRect) {
-                    setStickersTargetRect(null);
+                    setStickersTargetRect?.(null);
                   } else {
-                    setEmojisTargetRect(null);
-                    setStickersTargetRect(e.currentTarget.getBoundingClientRect());
+                    setEmojisTargetRect?.(null);
+                    setStickersTargetRect?.(e.currentTarget.getBoundingClientRect());
                   }
                 } : undefined}
                 className={`onicord-chat-toolbar-btn group ${!hasSendMessages ? "opacity-35 cursor-not-allowed pointer-events-none" : ""}`}
