@@ -1,6 +1,55 @@
 import React, { useMemo } from "react";
 import { resolveAuthorDisplay } from "../../../lib/profileUtils";
-import ActivityInviteCard from "./ActivityInviteCard";
+import ActivityInviteCard, { type ActivityInviteData } from "./ActivityInviteCard";
+
+interface PollVoter {
+  id?: string;
+  name?: string;
+  avatar?: string | null;
+}
+
+interface PollOption {
+  id: string;
+  text?: string;
+  voters?: PollVoter[];
+}
+
+interface PollData {
+  pollId?: string;
+  question?: string;
+  options?: PollOption[];
+}
+
+interface PluginEmbedPayload {
+  type?: string;
+  pluginId?: string;
+  data?: ActivityInviteData & PollData;
+}
+
+interface ProfileLike {
+  id?: string;
+  [key: string]: unknown;
+}
+
+interface ServerLike {
+  id?: string;
+  roomCode?: string;
+  [key: string]: unknown;
+}
+
+export interface MessagePluginEmbedProps {
+  rawText?: string | null;
+  msgId?: string;
+  profile?: ProfileLike | null;
+  peers?: unknown;
+  server?: ServerLike | null;
+  onPluginAction?: (
+    msgId: string | undefined,
+    pluginId: string | undefined,
+    action: string,
+    payload: Record<string, unknown>
+  ) => void;
+}
 
 export default function MessagePluginEmbed({
   rawText,
@@ -9,12 +58,12 @@ export default function MessagePluginEmbed({
   peers,
   server,
   onPluginAction,
-}) {
-  const embedPayload = useMemo(() => {
+}: MessagePluginEmbedProps) {
+  const embedPayload = useMemo<PluginEmbedPayload | null>(() => {
     try {
       if (!rawText || !rawText.startsWith("[PLUGIN_EMBED]:")) return null;
       const jsonStr = rawText.substring("[PLUGIN_EMBED]:".length);
-      return JSON.parse(jsonStr);
+      return JSON.parse(jsonStr) as PluginEmbedPayload;
     } catch {
       return null;
     }
@@ -62,7 +111,7 @@ export default function MessagePluginEmbed({
       return null;
     })();
 
-    const handleOptionClick = (optionId) => {
+    const handleOptionClick = (optionId: string) => {
       onPluginAction?.(msgId, embedPayload.pluginId, "VOTE", {
         pollId: pollData.pollId,
         optionId,
@@ -136,10 +185,10 @@ export default function MessagePluginEmbed({
                     {voters.length > 0 && (
                       <div className="flex items-center -space-x-1.5 overflow-hidden py-0.5">
                         {voters.slice(0, 3).map((v, i) => {
-                          const display = resolveAuthorDisplay(v.id, profile, peers, {
+                          const display = resolveAuthorDisplay(v.id, profile as never, peers as never, {
                             authorNickname: v.name,
                             authorAvatar: v.avatar,
-                          });
+                          } as never);
                           return (
                             <div
                               key={v.id || i}
