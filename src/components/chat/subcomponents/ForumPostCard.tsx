@@ -11,68 +11,52 @@ import { parseCustomEmojiToken, getEmojiShortcode } from "../../../lib/emojiData
 import InlineCustomEmoji from "./InlineCustomEmoji";
 import { resolveAuthorDisplay, buildPeerLookup } from "../../../lib/profileUtils";
 import { formatFriendlyDate, EphemeralCountdownBadge } from "./MessageHeader";
+import type {
+  AppChatMessage,
+  AppMember,
+  AppProfile,
+  AppServer,
+  FileProgressMap,
+} from "../../../types/domain";
 
 interface FileAttachmentData {
-  id?: string;
+  id: string;
   name?: string;
   [key: string]: unknown;
 }
 
-interface ForumMessageLike {
-  id?: string;
-  authorId?: string;
-  title?: string | null;
-  text?: string;
-  rawText?: string;
-  timestamp?: number;
-  threadParentId?: string;
-  tags?: string[];
-  reactions?: Record<string, string[]>;
-  isComplement?: boolean;
-  isEphemeral?: boolean;
-  expiresAt?: number;
-  [key: string]: unknown;
-}
-
-interface ProfileLike {
-  id?: string;
-  [key: string]: unknown;
-}
-
-interface ServerLike {
-  roles?: unknown[];
-  [key: string]: unknown;
-}
-
 export interface ForumPostCardProps {
-  msg: ForumMessageLike | null | undefined;
-  allMessages?: ForumMessageLike[];
+  msg: AppChatMessage | null | undefined;
+  allMessages?: AppChatMessage[];
   threadRepliesCount?: number;
-  peersLookup?: Record<string, unknown> | Map<string, unknown>;
-  profile?: ProfileLike | null;
-  peers?: unknown[];
-  server?: ServerLike | null;
+  peersLookup?: Record<string, AppMember> | Map<string, AppMember>;
+  profile?: AppProfile | null;
+  peers?: AppMember[];
+  server?: AppServer | null;
   nameColor?: string | null;
-  fileProgress?: Record<string, unknown>;
-  onDownloadFile?: (...args: unknown[]) => void;
-  onCancelDownload?: (...args: unknown[]) => void;
+  fileProgress?: FileProgressMap;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  onDownloadFile?: (...args: any[]) => void;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  onCancelDownload?: (...args: any[]) => void;
   onOpenDeleteModal?: (
     e: MouseEvent<HTMLButtonElement>,
-    msg: ForumMessageLike,
+    msg: AppChatMessage,
     nickname: string,
     avatar: string | null | undefined,
   ) => void;
   onContextMenu?: (
     e: MouseEvent<HTMLElement>,
-    msg: ForumMessageLike,
+    msg: AppChatMessage,
     nickname: string,
     avatar: string | null | undefined,
     isMyMessage: boolean,
   ) => void;
-  onOpenPreview?: (...args: unknown[]) => void;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  onOpenPreview?: (...args: any[]) => void;
   onToggleReaction?: (msgId: string | undefined, emoji: string) => void;
-  onForwardClick?: (msg: ForumMessageLike) => void;
-  onOpenThread?: (msg: ForumMessageLike) => void;
+  onForwardClick?: (msg: AppChatMessage) => void;
+  onOpenThread?: (msg: AppChatMessage) => void;
   onSelectTag?: (tag: string) => void;
   searchQuery?: string;
   isInThread?: boolean;
@@ -120,7 +104,7 @@ const ForumPostCard = memo(
 
     // Calculate thread replies count (fast lookup if precomputed)
     const checkIsThreadReply = useCallback(
-      (m: ForumMessageLike | null | undefined) => {
+      (m: AppChatMessage | null | undefined) => {
         if (!m) return false;
         if (m.threadParentId === msg.id) return true;
         if (typeof m.text === "string" && m.text.includes('"threadParentId"')) {

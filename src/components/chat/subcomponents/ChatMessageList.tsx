@@ -8,42 +8,28 @@ import ForumPostCard from "./ForumPostCard";
 import ChatLoadingSkeleton, { TopHistoryLoadingSkeleton } from "./ChatLoadingSkeleton";
 import { buildPeerLookup, resolveAuthorDisplay } from "../../../lib/profileUtils";
 import { useAnimatedMount } from "../../../hooks/useAnimatedMount";
-
-interface ChatMessageLike {
-  id: string;
-  clientTempId?: string;
-  authorId?: string;
-  text?: string;
-  timestamp?: number;
-  threadParentId?: string;
-  [key: string]: unknown;
-}
-
-interface RoleItem {
-  id: string;
-  color?: string;
-  [key: string]: unknown;
-}
-
-interface ServerLike {
-  roles?: RoleItem[];
-  userRoles?: Record<string, string | string[]>;
-  [key: string]: unknown;
-}
+import type {
+  AppChatMessage,
+  AppMember,
+  AppProfile,
+  AppRole,
+  AppServer,
+  FileProgressMap,
+} from "../../../types/domain";
 
 interface ChatMessageListProps {
-  mainStreamMessages?: ChatMessageLike[];
-  messages?: ChatMessageLike[];
+  mainStreamMessages?: AppChatMessage[];
+  messages?: AppChatMessage[];
   firstUnreadIndex?: number;
   loading?: boolean;
   isForum?: boolean;
   channelId?: string | null;
   channelName?: string;
   roomCode?: string;
-  profile?: unknown;
-  peers?: unknown[];
-  server?: ServerLike | null;
-  fileProgress?: Record<string, unknown>;
+  profile?: AppProfile | null;
+  peers?: AppMember[];
+  server?: AppServer | null;
+  fileProgress?: FileProgressMap;
   chatContainerRef: RefObject<HTMLDivElement>;
   bottomRef: RefObject<HTMLDivElement>;
   virtualizerRef?: MutableRefObject<unknown>;
@@ -51,23 +37,33 @@ interface ChatMessageListProps {
   isScrollingUpLoading?: boolean;
   showScrollBottom?: boolean;
   onScrollToBottom?: (behavior?: ScrollBehavior) => void;
-  onDownloadFile?: (...args: unknown[]) => void;
-  onCancelDownload?: (...args: unknown[]) => void;
-  onOpenDeleteModal?: (...args: unknown[]) => void;
-  onContextMenu?: (...args: unknown[]) => void;
-  onShowAlert?: (...args: unknown[]) => void;
-  onOpenPreview?: (...args: unknown[]) => void;
-  onToggleReaction?: (...args: unknown[]) => void;
-  onForwardClick?: (...args: unknown[]) => void;
-  onOpenThread?: (...args: unknown[]) => void;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  onDownloadFile?: (...args: any[]) => void;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  onCancelDownload?: (...args: any[]) => void;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  onOpenDeleteModal?: (...args: any[]) => void;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  onContextMenu?: (...args: any[]) => void;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  onShowAlert?: (...args: any[]) => void;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  onOpenPreview?: (...args: any[]) => void;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  onToggleReaction?: (...args: any[]) => void;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  onForwardClick?: (...args: any[]) => void;
+  onOpenThread?: (msg: AppChatMessage) => void;
   onJumpToMessage?: (targetChannelId: string | null, targetMsgId?: string | null) => void;
-  onPluginAction?: (...args: unknown[]) => void;
-  onReplyClick?: (...args: unknown[]) => void;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  onPluginAction?: (...args: any[]) => void;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  onReplyClick?: (...args: any[]) => void;
   onSelectTag?: (tag: string) => void;
   searchQuery?: string;
 }
 
-const EMPTY_PARTICIPANTS: unknown[] = [];
+const EMPTY_PARTICIPANTS: Array<{ avatar?: string | null; nickname?: string | null }> = [];
 const SKELETON_SHOW_DELAY_MS = 150;
 
 export function isSameDay(ts1: number | string | null | undefined, ts2: number | string | null | undefined): boolean {
@@ -146,7 +142,7 @@ export default function ChatMessageList({
       const roleIds = Array.isArray(uRoles) ? uRoles : [uRoles];
       const matched = roleIds
         .map((id) => roleOrderMap.get(id))
-        .filter((entry): entry is { role: RoleItem; order: number } => Boolean(entry))
+        .filter((entry): entry is { role: AppRole; order: number } => Boolean(entry))
         .sort((a, b) => a.order - b.order);
       if (matched.length > 0 && matched[0].role?.color) {
         colorMap.set(userId, matched[0].role.color);
@@ -161,9 +157,12 @@ export default function ChatMessageList({
   // to avoid O(N * M) JSON parse loops inside each card
   const { threadRepliesCountMap, threadParticipantsMap } = useMemo(() => {
     const countMap = new Map<string, number>();
-    const participantsByParent = new Map<string, Map<string, unknown>>();
+    const participantsByParent = new Map<string, Map<string, { avatar?: string | null; nickname?: string | null }>>();
     if (!Array.isArray(messages) || messages.length === 0) {
-      return { threadRepliesCountMap: countMap, threadParticipantsMap: new Map<string, unknown[]>() };
+      return {
+        threadRepliesCountMap: countMap,
+        threadParticipantsMap: new Map<string, Array<{ avatar?: string | null; nickname?: string | null }>>(),
+      };
     }
 
     for (let i = 0; i < messages.length; i++) {
@@ -199,7 +198,7 @@ export default function ChatMessageList({
       }
     }
 
-    const finalParticipantsMap = new Map<string, unknown[]>();
+    const finalParticipantsMap = new Map<string, Array<{ avatar?: string | null; nickname?: string | null }>>();
     for (const [parentId, userMap] of participantsByParent.entries()) {
       finalParticipantsMap.set(parentId, Array.from(userMap.values()));
     }
@@ -428,53 +427,53 @@ export default function ChatMessageList({
 
                         {isForum ? (
                           <ForumPostCard
-                            msg={msg as never}
-                            allMessages={messages as never}
-                            threadRepliesCount={threadRepliesCountMap.get(msg.id) || 0}
+                            msg={msg}
+                            allMessages={messages}
+                            threadRepliesCount={msg.id ? (threadRepliesCountMap.get(msg.id) || 0) : 0}
                             peersLookup={peersLookup as never}
-                            profile={profile as never}
+                            profile={profile}
                             peers={peers}
                             server={server}
                             nameColor={userRoleColorMap.get(msg.authorId || "") || null}
                             fileProgress={fileProgress}
                             onDownloadFile={onDownloadFile}
                             onCancelDownload={onCancelDownload}
-                            onOpenDeleteModal={onOpenDeleteModal as never}
-                            onContextMenu={onContextMenu as never}
+                            onOpenDeleteModal={onOpenDeleteModal}
+                            onContextMenu={onContextMenu}
                             onOpenPreview={onOpenPreview}
-                            onToggleReaction={onToggleReaction as never}
-                            onForwardClick={onForwardClick as never}
-                            onOpenThread={onOpenThread as never}
+                            onToggleReaction={onToggleReaction}
+                            onForwardClick={onForwardClick}
+                            onOpenThread={onOpenThread}
                             onSelectTag={onSelectTag}
                             searchQuery={searchQuery}
                           />
                         ) : (
                           <ChatMessageItem
-                            msg={msg as never}
+                            msg={msg}
                             index={idx}
-                            messages={mainStreamMessages as never}
-                            allMessages={messages as never}
-                            threadRepliesCount={threadRepliesCountMap.get(msg.id) || 0}
-                            precomputedThreadParticipants={(threadParticipantsMap.get(msg.id) || EMPTY_PARTICIPANTS) as never}
+                            messages={mainStreamMessages}
+                            allMessages={messages}
+                            threadRepliesCount={msg.id ? (threadRepliesCountMap.get(msg.id) || 0) : 0}
+                            precomputedThreadParticipants={(msg.id ? threadParticipantsMap.get(msg.id) : undefined) || EMPTY_PARTICIPANTS}
                             peersLookup={peersLookup as never}
                             showDivider={showDivider}
-                            profile={profile as never}
-                            peers={peers as never}
-                            server={server as never}
-                            fileProgress={fileProgress as never}
+                            profile={profile}
+                            peers={peers}
+                            server={server}
+                            fileProgress={fileProgress}
                             nameColor={userRoleColorMap.get(msg.authorId || "") || null}
-                            onDownloadFile={onDownloadFile as never}
-                            onCancelDownload={onCancelDownload as never}
-                            onOpenDeleteModal={onOpenDeleteModal as never}
-                            onContextMenu={onContextMenu as never}
-                            onShowAlert={onShowAlert as never}
-                            onOpenPreview={onOpenPreview as never}
-                            onToggleReaction={onToggleReaction as never}
-                            onForwardClick={onForwardClick as never}
-                            onOpenThread={onOpenThread as never}
+                            onDownloadFile={onDownloadFile}
+                            onCancelDownload={onCancelDownload}
+                            onOpenDeleteModal={onOpenDeleteModal}
+                            onContextMenu={onContextMenu}
+                            onShowAlert={onShowAlert}
+                            onOpenPreview={onOpenPreview}
+                            onToggleReaction={onToggleReaction}
+                            onForwardClick={onForwardClick}
+                            onOpenThread={onOpenThread}
                             onJumpToMessage={handleJumpToMessageLocal as never}
-                            onPluginAction={onPluginAction as never}
-                            onReplyClick={onReplyClick as never}
+                            onPluginAction={onPluginAction}
+                            onReplyClick={onReplyClick}
                             searchQuery={searchQuery}
                           />
                         )}

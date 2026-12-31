@@ -8,11 +8,11 @@ import { parseInviteUrl } from "./inviteUtils";
 
 export interface ParserUserEntry {
   id?: string;
-  nickname?: string;
+  nickname?: string | null;
 }
 
 export interface ParserRoleEntry {
-  id?: string;
+  id?: string | number;
   name?: string;
   color?: string;
 }
@@ -35,7 +35,7 @@ export interface InlineToken {
   id?: string;
   ext?: string;
   emoji?: string;
-  roleId?: string;
+  roleId?: string | number;
   color?: string;
   userId?: string;
 }
@@ -383,7 +383,7 @@ export function parseInlineStyles(
       const userRegex = new RegExp(`@(${escapedNick})(?=[\\s,.!?;:]|$)`, "gi");
       tokens = parseRegexToken(tokens, userRegex, () => ({
         type: "mention",
-        content: user.nickname,
+        content: user.nickname ?? undefined,
         userId: user.id,
       }));
     }
@@ -398,7 +398,7 @@ export function parseInlineStyles(
       if (userMatch) {
         return {
           type: "mention",
-          content: userMatch.nickname,
+          content: userMatch.nickname ?? undefined,
           userId: userMatch.id,
         };
       }

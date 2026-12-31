@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback, useMemo, useRef } from "react"
 import { useTranslation } from "react-i18next";
 import MaterialIcon from "../../icons/MaterialIcon";
 import { getMediaUrl } from "../../../lib/media";
+import type { AppChatMessage, AppProfile, FileProgressMap } from "../../../types/domain";
 
 export interface GalleryImageItem {
   id: string;
@@ -38,10 +39,10 @@ interface GalleryPreviewPayload {
 
 export interface MessageMediaGalleryProps {
   images?: GalleryImageItem[];
-  msg?: { roomCode?: string } | null;
+  msg?: AppChatMessage | null;
   isMyMessage?: boolean;
-  profile?: { general?: { blurNsfwContent?: boolean } } | null;
-  fileProgress?: Record<string, GalleryFileProgressEntry | undefined>;
+  profile?: AppProfile | null;
+  fileProgress?: FileProgressMap;
   onDownloadFile?: (id: string, name?: string, size?: number) => void;
   onOpenPreview?: (payload: GalleryPreviewPayload) => void;
   className?: string;

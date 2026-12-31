@@ -32,6 +32,7 @@ import { useAiCopilotStore } from "../../stores/useAiCopilotStore";
 import { createAiCopilotRoomContext } from "../../lib/aiCopilotRoomBridge";
 import ForumTagsBar from "../chat/subcomponents/ForumTagsBar";
 import { notificationManager } from "../../lib/notificationManager";
+import type { FlameDataInput } from "../../lib/flameService";
 import {
   evaluateServerFlame,
   triggerServerFlameInteraction,
@@ -125,7 +126,7 @@ interface ProfileLike {
   profileColor?: string;
   customStatus?: string;
   showRichPresence?: boolean;
-  flame?: unknown;
+  flame?: FlameDataInput;
   audio?: { videoDeviceId?: string; [key: string]: unknown };
   [key: string]: unknown;
 }

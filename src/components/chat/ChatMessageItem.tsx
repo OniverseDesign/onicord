@@ -19,109 +19,62 @@ import MessagePluginEmbed from "./subcomponents/MessagePluginEmbed";
 import MessageWebhookEmbed from "./subcomponents/MessageWebhookEmbed";
 import MessageTextContent, { parseMessageText } from "./subcomponents/MessageTextContent";
 import { isInviteUrl } from "../../lib/inviteUtils";
+import type {
+  AppChatMessage,
+  AppMember,
+  AppProfile,
+  AppRole,
+  AppServer,
+  ChatReplyRef,
+  FileProgressMap,
+} from "../../types/domain";
 
 interface ChatAttachmentData {
-  id?: string;
-  name?: string;
-  [key: string]: unknown;
-}
-
-interface ChatMessageUser {
-  id?: string;
-  nickname?: string;
-  avatar?: string | null;
-}
-
-interface ChatReplyData {
-  id?: string;
-  authorId?: string;
-  text?: string;
-  [key: string]: unknown;
-}
-
-interface ChatMessageLike {
-  id?: string;
-  authorId?: string;
-  userId?: string;
-  authorNickname?: string;
-  authorAvatar?: string | null;
-  avatar?: string | null;
-  complementName?: string;
-  user?: ChatMessageUser;
-  roomCode?: string;
-  text?: string;
-  rawText?: string;
-  timestamp?: number;
-  edited?: boolean;
-  isForwarded?: boolean;
-  isComplement?: boolean;
-  isWebhook?: boolean;
-  isEphemeral?: boolean;
-  expiresAt?: number | null;
-  isSystemMessage?: boolean;
-  systemType?: string;
-  systemData?: { nickname?: string; [key: string]: unknown };
-  replyTo?: ChatReplyData | null;
-  threadParentId?: string | null;
-  linkUrl?: string | null;
-  hidePreview?: boolean;
-  suppressEmbeds?: boolean;
-  embeds?: unknown[];
-  reactions?: Record<string, string[]>;
-  [key: string]: unknown;
-}
-
-interface ProfileLike {
-  id?: string;
-  userId?: string;
-  _id?: string;
-  nickname?: string;
-  general?: { enableOpenGraph?: boolean; [key: string]: unknown };
-  [key: string]: unknown;
-}
-
-interface RoleItem {
   id: string;
   name?: string;
-  [key: string]: unknown;
-}
-
-interface ServerLike {
-  id?: string;
-  roomCode?: string;
-  roles?: RoleItem[];
-  userRoles?: Record<string, string | string[]>;
+  size?: number;
+  isNsfw?: boolean;
+  isSpoiler?: boolean;
+  thumbnail?: string;
   [key: string]: unknown;
 }
 
 export interface ChatMessageItemProps {
-  msg: ChatMessageLike | null | undefined;
+  msg: AppChatMessage | null | undefined;
   index?: number;
-  messages?: ChatMessageLike[];
-  allMessages?: ChatMessageLike[] | null;
+  messages?: AppChatMessage[];
+  allMessages?: AppChatMessage[] | null;
   threadRepliesCount?: number;
-  precomputedThreadParticipants?: unknown[];
-  peersLookup?: unknown;
+  precomputedThreadParticipants?: Array<{ avatar?: string | null; nickname?: string | null }>;
+  peersLookup?: Map<string, AppMember> | Record<string, AppMember> | null;
   showDivider?: boolean;
   isReplyPreview?: boolean;
   disableThreadAction?: boolean;
-  profile?: ProfileLike | null;
-  peers?: unknown[];
-  server?: ServerLike | null;
+  profile?: AppProfile | null;
+  peers?: AppMember[];
+  server?: AppServer | null;
   nameColor?: string | null;
-  fileProgress?: Record<string, unknown>;
-  onDownloadFile?: (...args: unknown[]) => void;
-  onCancelDownload?: (...args: unknown[]) => void;
-  onOpenDeleteModal?: (...args: unknown[]) => void;
-  onContextMenu?: (...args: unknown[]) => void;
-  onReplyClick?: (...args: unknown[]) => void;
+  fileProgress?: FileProgressMap;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  onDownloadFile?: (...args: any[]) => void;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  onCancelDownload?: (...args: any[]) => void;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  onOpenDeleteModal?: (...args: any[]) => void;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  onContextMenu?: (...args: any[]) => void;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  onReplyClick?: (...args: any[]) => void;
   onShowAlert?: (title?: string, message?: string) => void;
-  onOpenPreview?: (...args: unknown[]) => void;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  onOpenPreview?: (...args: any[]) => void;
   onToggleReaction?: (msgId: string | undefined, emoji: string) => void;
-  onForwardClick?: (...args: unknown[]) => void;
-  onOpenThread?: (msg: ChatMessageLike) => void;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  onForwardClick?: (...args: any[]) => void;
+  onOpenThread?: (msg: AppChatMessage) => void;
   onJumpToMessage?: (targetChannelId: string | null, targetMsgId: string) => void;
-  onPluginAction?: (...args: unknown[]) => void;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  onPluginAction?: (...args: any[]) => void;
   searchQuery?: string;
 }
 
@@ -167,18 +120,18 @@ const ChatMessageItem = memo(
     const prevMsg = Array.isArray(messages) && index > 0 ? messages[index - 1] : null;
 
     const peersLookup = useMemo(
-      () => passedPeersLookup || buildPeerLookup(peers as never),
+      () => passedPeersLookup || buildPeerLookup(peers),
       [passedPeersLookup, peers]
     );
 
-    const safeMsg: ChatMessageLike = msg || {};
+    const safeMsg: AppChatMessage = msg || {};
 
     let { nickname, avatar } = resolveAuthorDisplay(
       safeMsg.authorId,
-      profile as never,
+      profile,
       peersLookup as never,
-      safeMsg as never,
-      server as never,
+      safeMsg,
+      server,
     );
 
     if (safeMsg.authorId === "onicord-bot") {
@@ -222,10 +175,10 @@ const ChatMessageItem = memo(
 
             const prevDisplay = resolveAuthorDisplay(
               prevMsg.authorId,
-              profile as never,
+              profile,
               peersLookup as never,
-              prevMsg as never,
-              server as never
+              prevMsg,
+              server
             );
             const prevNick = prevDisplay.nickname;
             const currentNick = nickname;
@@ -244,7 +197,7 @@ const ChatMessageItem = memo(
 
     let textContent = safeMsg.text || "";
     let fileData: ChatAttachmentData | null = null;
-    let replyToData: ChatReplyData | null = safeMsg.replyTo || null;
+    let replyToData: ChatReplyRef | null = safeMsg.replyTo || null;
     let effectiveThreadParentId: string | null = safeMsg.threadParentId || null;
     let isEphemeral = Boolean(safeMsg.isEphemeral);
     let expiresAt: number | null = safeMsg.expiresAt || null;
@@ -372,7 +325,7 @@ const ChatMessageItem = memo(
 
     const fullChannelMessages = allMessages || messages;
 
-    const checkIsThreadReply = useCallback((m: ChatMessageLike | null | undefined) => {
+    const checkIsThreadReply = useCallback((m: AppChatMessage | null | undefined) => {
       if (!m || !safeMsg?.id || m.id === safeMsg.id) return false;
       if (m.threadParentId === safeMsg.id) return true;
       if (typeof m.text === "string" && m.text.includes(safeMsg.id)) {
@@ -404,11 +357,11 @@ const ChatMessageItem = memo(
       if (!fullChannelMessages || !Array.isArray(fullChannelMessages)) return [];
       const replies = fullChannelMessages.filter(checkIsThreadReply);
 
-      const userMap = new Map<string, unknown>();
+      const userMap = new Map<string, { avatar?: string | null; nickname?: string | null }>();
       replies.forEach((r) => {
         const key = r.authorId || "";
         if (!userMap.has(key)) {
-          userMap.set(key, resolveAuthorDisplay(r.authorId, profile as never, peersLookup as never, r as never, server as never));
+          userMap.set(key, resolveAuthorDisplay(r.authorId, profile, peersLookup as never, r, server));
         }
       });
 
@@ -511,10 +464,10 @@ const ChatMessageItem = memo(
     const usuarioCitado = replyToData
       ? resolveAuthorDisplay(
           replyToData.authorId,
-          profile as never,
+          profile,
           peersLookup as never,
-          fallbackForReply as never,
-          server as never,
+          fallbackForReply,
+          server,
         )
       : { nickname: "Usuario", avatar: null, isComplement: false };
 
@@ -566,7 +519,7 @@ const ChatMessageItem = memo(
         } catch (_) {}
       }
 
-      const resolvedWelcome = resolveWelcomeMessageText(welcomeText, welcomeData as never, server as never, t);
+      const resolvedWelcome = resolveWelcomeMessageText(welcomeText, welcomeData, server as never, t);
       welcomeText = resolvedWelcome.text;
       const displayNickname = resolvedWelcome.userNick || welcomeData.nickname || t("chat.newMember", "Nuevo Miembro");
 
@@ -744,29 +697,29 @@ const ChatMessageItem = memo(
             ) : (
               <MessageTextContent
                 textContent={textContent}
-                peers={peers as never}
+                peers={peers}
                 profile={profile}
                 searchQuery={searchQuery}
-                roles={(server?.roles || []) as never}
-                server={server as never}
-                msg={msg as never}
+                roles={server?.roles || []}
+                server={server}
+                msg={msg}
               />
             )}
 
             {hasLink && detectedUrl && <MessageEmbedCard url={detectedUrl} />}
 
             {Array.isArray(msg.embeds) && msg.embeds.length > 0 && (
-              <MessageWebhookEmbed embeds={msg.embeds as never} />
+              <MessageWebhookEmbed embeds={msg.embeds} />
             )}
 
             {imageAttachments.length > 0 && (
               <div className="mb-2 max-w-2xl">
                 <MessageMediaGallery
-                  images={imageAttachments as never}
-                  msg={msg as never}
+                  images={imageAttachments}
+                  msg={msg}
                   isMyMessage={isMyMessage}
-                  profile={profile as never}
-                  fileProgress={fileProgress as never}
+                  profile={profile}
+                  fileProgress={fileProgress}
                   onDownloadFile={onDownloadFile}
                   onOpenPreview={onOpenPreview}
                 />
@@ -776,12 +729,12 @@ const ChatMessageItem = memo(
             {otherAttachments.map((otherAtt, attIdx) => (
               <MessageMediaAttachment
                 key={otherAtt.id || attIdx}
-                fileData={otherAtt as never}
+                fileData={otherAtt}
                 msg={msg}
                 isMyMessage={isMyMessage}
-                profile={profile as never}
+                profile={profile}
                 server={server}
-                fileProgress={fileProgress as never}
+                fileProgress={fileProgress}
                 onDownloadFile={onDownloadFile}
                 onCancelDownload={onCancelDownload}
                 onOpenPreview={onOpenPreview}
@@ -791,7 +744,7 @@ const ChatMessageItem = memo(
 
             <MessageThreadBadge
               threadRepliesCount={threadRepliesCount}
-              threadParticipants={threadParticipants as never}
+              threadParticipants={threadParticipants}
               isReplyPreview={isReplyPreview}
               disableThreadAction={disableThreadAction}
               onOpenThread={() => onOpenThread?.(msg)}
@@ -801,7 +754,7 @@ const ChatMessageItem = memo(
               reactions={msg.reactions}
               msgId={msg.id || ""}
               profile={profile}
-              peers={peers as never}
+              peers={peers}
               server={server}
               onToggleReaction={onToggleReaction}
               pickerTargetRect={pickerTargetRect}
@@ -815,16 +768,16 @@ const ChatMessageItem = memo(
             disableThreadAction={disableThreadAction}
             pickerTargetRect={pickerTargetRect}
             setPickerTargetRect={setPickerTargetRect}
-            msg={msg as never}
+            msg={msg}
             nickname={nickname}
             avatar={avatar}
             textContent={textContent}
             fileData={fileData}
             isStickerPayload={isStickerPayload}
-            onReplyClick={onReplyClick as never}
-            onForwardClick={onForwardClick as never}
-            onOpenThread={onOpenThread as never}
-            onOpenDeleteModal={onOpenDeleteModal as never}
+            onReplyClick={onReplyClick}
+            onForwardClick={onForwardClick}
+            onOpenThread={onOpenThread}
+            onOpenDeleteModal={onOpenDeleteModal}
           />
         </div>
 

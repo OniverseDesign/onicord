@@ -216,12 +216,12 @@ export function parseMessageText(
 export interface MessageTextContentProps {
   textContent?: string | null;
   text?: string | null;
-  peers?: Record<string, ParserUserEntry> | null;
+  peers?: Record<string, ParserUserEntry> | ParserUserEntry[] | null;
   profile?: ParserUserEntry | null;
   searchQuery?: string;
   roles?: ParserRoleEntry[];
   server?: {
-    automodSettings?: { enabled?: boolean; [key: string]: unknown };
+    automodSettings?: { enabled?: boolean; [key: string]: unknown } | null;
     userRoles?: Record<string, string | string[]>;
     [key: string]: unknown;
   } | null;

@@ -2,24 +2,7 @@ import React, { type MouseEvent } from "react";
 import { useTranslation } from "react-i18next";
 import MaterialIcon from "../../icons/MaterialIcon";
 import Tooltip from "../../ui/Tooltip";
-
-interface ActionMessage {
-  id: string;
-  authorId?: string;
-  isComplement?: boolean;
-  complementName?: string;
-  [key: string]: unknown;
-}
-
-interface ReplyPayload {
-  id: string;
-  authorId?: string;
-  text?: string;
-  authorNickname?: string;
-  authorAvatar?: string | null;
-  isComplement?: boolean;
-  complementName?: string;
-}
+import type { AppChatMessage, ChatReplyRef } from "../../../types/domain";
 
 export interface MessageActionsHoverBarProps {
   isReplyPreview?: boolean;
@@ -27,18 +10,18 @@ export interface MessageActionsHoverBarProps {
   disableThreadAction?: boolean;
   pickerTargetRect?: DOMRect | null;
   setPickerTargetRect: (rect: DOMRect | null) => void;
-  msg: ActionMessage;
+  msg: AppChatMessage;
   nickname?: string;
   avatar?: string | null;
   textContent?: string;
   fileData?: { name?: string } | null;
   isStickerPayload?: boolean;
-  onReplyClick: (payload: ReplyPayload) => void;
-  onForwardClick?: (msg: ActionMessage) => void;
-  onOpenThread?: (msg: ActionMessage) => void;
+  onReplyClick: (payload: ChatReplyRef) => void;
+  onForwardClick?: (msg: AppChatMessage) => void;
+  onOpenThread?: (msg: AppChatMessage) => void;
   onOpenDeleteModal: (
     e: MouseEvent<HTMLButtonElement>,
-    msg: ActionMessage,
+    msg: AppChatMessage,
     nickname?: string,
     avatar?: string | null,
   ) => void;

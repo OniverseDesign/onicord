@@ -13,33 +13,9 @@ import MessageWebhookEmbed from "../chat/subcomponents/MessageWebhookEmbed";
 import { isInviteUrl } from "../../lib/inviteUtils";
 import { cn } from "../../lib/cn";
 import { useInternalClose } from "../../hooks/useAnimatedMount";
+import type { AppChatMessage, AppProfile, AppServer } from "../../types/domain";
 
 const URL_REGEX = /(https?:\/\/[^\s)]+)/;
-
-interface MessageLike {
-  id?: string;
-  text?: string;
-  timestamp?: number;
-  linkUrl?: string | null;
-  hidePreview?: boolean;
-  suppressEmbeds?: boolean;
-  embeds?: unknown[];
-  [key: string]: unknown;
-}
-
-interface ProfileLike {
-  id?: string;
-  general?: {
-    enableOpenGraph?: boolean;
-    [key: string]: unknown;
-  };
-  [key: string]: unknown;
-}
-
-interface ServerLike {
-  roles?: unknown[];
-  [key: string]: unknown;
-}
 
 interface ParsedMessagePreview {
   textContent: string;
@@ -50,12 +26,12 @@ interface ParsedMessagePreview {
 }
 
 export interface DeleteMessageModalProps {
-  message: MessageLike | null | undefined;
+  message: AppChatMessage | null | undefined;
   authorName?: string;
   authorAvatar?: string | null;
-  profile?: ProfileLike | null;
+  profile?: AppProfile | null;
   peers?: unknown;
-  server?: ServerLike | null;
+  server?: AppServer | null;
   onClose: () => void;
   onConfirm: () => void;
 }
@@ -65,8 +41,8 @@ export interface DeleteMessageModalProps {
  * renders the same visual cards and formatted content as the chat feed.
  */
 function parseMessagePreview(
-  message: MessageLike | null | undefined,
-  profile: ProfileLike | null | undefined
+  message: AppChatMessage | null | undefined,
+  profile: AppProfile | null | undefined
 ): ParsedMessagePreview {
   let textContent = typeof message?.text === "string" ? message.text : "";
 
@@ -258,14 +234,14 @@ export default function DeleteMessageModal({
                     textContent={textContent}
                     peers={peers as never}
                     profile={profile}
-                    roles={(server?.roles || []) as never}
+                    roles={server?.roles || []}
                   />
                 ) : null}
 
                 {detectedUrl && <MessageEmbedCard url={detectedUrl} />}
 
                 {hasEmbeds && (
-                  <MessageWebhookEmbed embeds={message.embeds as never} />
+                  <MessageWebhookEmbed embeds={message.embeds} />
                 )}
 
                 {isFilePayload && !textContent && !hasEmbeds && (
