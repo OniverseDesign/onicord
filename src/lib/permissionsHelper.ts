@@ -11,7 +11,33 @@
  * @param {string} permissionKey - Permission flag key (e.g. "admin", "manage_channels", "send_messages")
  * @returns {boolean} True if the user is authorized for the permissionKey
  */
-export function checkPermission(server, userId, permissionKey) {
+export interface ServerRoleLike {
+  id: string;
+  permissions?: Record<string, boolean | undefined>;
+}
+
+export interface ServerPermissionsLike {
+  ownerId?: string;
+  creatorID?: string;
+  creatorId?: string;
+  roles?: ServerRoleLike[];
+  userRoles?: Record<string, string | string[] | undefined>;
+  afkSettings?: { channelId?: string | null } | null;
+}
+
+export interface ChannelPermissionsLike {
+  id?: string;
+  isPrivate?: boolean;
+  allowedRoles?: string[];
+  hasSpeakRestrictions?: boolean;
+  disallowedSpeakRoles?: string[];
+}
+
+export function checkPermission(
+  server: ServerPermissionsLike | null | undefined,
+  userId: string,
+  permissionKey: string
+): boolean {
   // 1. Owner and Creator always have all permissions
   if (server?.ownerId && server.ownerId === userId) return true;
   if ((server?.creatorID && server.creatorID === userId) || (server?.creatorId && server.creatorId === userId)) return true;
@@ -33,7 +59,7 @@ export function checkPermission(server, userId, permissionKey) {
   // 4. Admin role grants all permissions
   if (permissionKey !== "admin") {
     const hasAdmin = roleIds.some((rId) => {
-      const r = server.roles.find((role) => role.id === rId);
+      const r = server.roles?.find((role) => role.id === rId);
       return r?.permissions?.admin === true;
     });
     if (hasAdmin) return true;
@@ -41,7 +67,7 @@ export function checkPermission(server, userId, permissionKey) {
 
   // 5. Sum permissions of all user roles
   for (const rId of roleIds) {
-    const role = server.roles.find((r) => r.id === rId);
+    const role = server.roles?.find((r) => r.id === rId);
     if (role) {
       if (role.permissions && role.permissions[permissionKey] !== undefined) {
         if (role.permissions[permissionKey] === true) {
@@ -70,7 +96,11 @@ export function checkPermission(server, userId, permissionKey) {
  * @param {string} userId - User profile ID
  * @returns {boolean} True if the channel is visible/accessible to the user
  */
-export function hasChannelAccess(server, channel, userId) {
+export function hasChannelAccess(
+  server: ServerPermissionsLike | null | undefined,
+  channel: ChannelPermissionsLike | null | undefined,
+  userId: string
+): boolean {
   // 1. If channel is not private, everyone has access
   if (!channel?.isPrivate) return true;
 
@@ -91,18 +121,18 @@ export function hasChannelAccess(server, channel, userId) {
   if (!uRoles) return false;
 
   const roleIds = Array.isArray(uRoles) ? uRoles : [uRoles];
-  return roleIds.some((rId) => channel.allowedRoles.includes(rId));
+  const allowedRoles = channel.allowedRoles;
+  return roleIds.some((rId) => allowedRoles.includes(rId));
 }
 
 /**
  * Evaluates whether a user is permitted to speak/broadcast audio in a voice channel.
- *
- * @param {Object} server - Server metadata object
- * @param {Object} channel - Voice channel object with hasSpeakRestrictions and disallowedSpeakRoles
- * @param {string} userId - User profile ID
- * @returns {boolean} True if the user is allowed to speak
  */
-export function canSpeakInChannel(server, channel, userId) {
+export function canSpeakInChannel(
+  server: ServerPermissionsLike | null | undefined,
+  channel: ChannelPermissionsLike | null | undefined,
+  userId: string
+): boolean {
   // 0. If this is designated as the AFK channel, nobody can speak (strictly muted)
   if (channel && server?.afkSettings?.channelId && server.afkSettings.channelId === channel.id) {
     return false;

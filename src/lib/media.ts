@@ -6,7 +6,7 @@
  * @param {string} localPath - Absolute or relative local file path.
  * @returns {string} Safe onicord-media:// URL.
  */
-export function getMediaUrl(localPath) {
+export function getMediaUrl(localPath?: string | null): string {
   if (!localPath || typeof localPath !== "string") return "";
 
   // Strip existing protocol/host prefix if already formatted
@@ -40,7 +40,7 @@ export function getMediaUrl(localPath) {
  * @param {boolean} [shortUnits=false] - Use "B" instead of "Bytes".
  * @returns {string}
  */
-export function formatBytes(bytes, decimals = 2, shortUnits = false) {
+export function formatBytes(bytes?: number | null, decimals = 2, shortUnits = false): string {
   const sizes = shortUnits ? ["B", "KB", "MB", "GB", "TB"] : ["Bytes", "KB", "MB", "GB", "TB"];
   if (!bytes || bytes <= 0) return `0 ${sizes[0]}`;
   const k = 1024;

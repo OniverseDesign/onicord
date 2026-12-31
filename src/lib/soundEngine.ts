@@ -10,9 +10,9 @@ export const SFX_LEVEL = {
   ESSENTIAL: 1,
   COMMUNICATION: 2,
   ALL: 3,
-};
+} as const;
 
-const CUE_MIN_LEVEL = {
+const CUE_MIN_LEVEL: Record<string, number> = {
   // Level 1: Essential (Voice, Stream, Calls, Critical alerts)
   connect: 1,
   disconnect: 1,
@@ -53,7 +53,29 @@ const CUE_MIN_LEVEL = {
   release: 3,
 };
 
+type UISfxPlayer = ReturnType<typeof createUISFX> & {
+  unlock?: () => Promise<boolean>;
+  setEnabled?: (enabled: boolean) => void;
+  setVolume?: (volume: number) => void;
+  setPack?: (pack: string) => void;
+  stopAll?: () => void;
+  play: (cue: string, options?: Record<string, unknown>) => unknown;
+};
+
 class SoundEngine {
+  pack: string;
+  volume: number;
+  level: number;
+  enabled: boolean;
+  typingSoundsEnabled: boolean;
+  widgetSoundsEnabled: boolean;
+  navSoundsEnabled: boolean;
+  _unlocked: boolean;
+  _lastTypingPlay: number;
+  _lastSnapPlay: number;
+  _lastVolumePlay: number;
+  player: UISfxPlayer | null;
+
   constructor() {
     this.pack = "minimal";
     this.volume = 1.0;
@@ -73,12 +95,13 @@ class SoundEngine {
 
     // Create uisfx instance
     try {
+      type UISfxPack = NonNullable<Parameters<typeof createUISFX>[0]>["pack"];
       this.player = createUISFX({
-        pack: this.pack,
+        pack: this.pack as UISfxPack,
         volume: this.volume,
         enabled: this.enabled,
         maxVoices: 8,
-      });
+      }) as UISfxPlayer;
     } catch (err) {
       console.warn("[SoundEngine] Error initializing uisfx:", err);
       this.player = null;
@@ -166,8 +189,8 @@ class SoundEngine {
     return true;
   }
 
-  setLevel(newLevel, playPreview = false) {
-    const clamped = Math.max(0, Math.min(3, parseInt(newLevel, 10) || 0));
+  setLevel(newLevel: number | string, playPreview = false): void {
+    const clamped = Math.max(0, Math.min(3, parseInt(String(newLevel), 10) || 0));
     this.level = clamped;
     this.enabled = clamped > 0;
 
@@ -198,22 +221,22 @@ class SoundEngine {
     return this.level;
   }
 
-  setVolume(newVol) {
+  setVolume(newVol: number): void {
     const clamped = Math.max(0, Math.min(1, newVol));
     this.volume = clamped;
     try {
       localStorage.setItem("onicord_sfx_volume", String(clamped));
     } catch { }
     if (this.player) {
-      this.player.setVolume(clamped);
+      this.player.setVolume?.(clamped);
     }
   }
 
-  getVolume() {
+  getVolume(): number {
     return this.volume;
   }
 
-  setPack(packName) {
+  setPack(packName: string): void {
     this.pack = packName;
     try {
       localStorage.setItem("onicord_sfx_pack", packName);
@@ -223,12 +246,12 @@ class SoundEngine {
     }
   }
 
-  getPack() {
+  getPack(): string {
     return this.pack;
   }
 
   // Compatibilidad legacy
-  setEnabled(enabled) {
+  setEnabled(enabled: boolean): void {
     if (!enabled) {
       this.setLevel(SFX_LEVEL.MUTED);
     } else if (this.level === SFX_LEVEL.MUTED) {
@@ -236,46 +259,46 @@ class SoundEngine {
     }
   }
 
-  isEnabled() {
+  isEnabled(): boolean {
     return this.level > 0;
   }
 
-  setTypingEnabled(enabled) {
+  setTypingEnabled(enabled: boolean): void {
     this.typingSoundsEnabled = Boolean(enabled);
   }
 
-  setTypingSoundsEnabled(enabled) {
+  setTypingSoundsEnabled(enabled: boolean): void {
     this.typingSoundsEnabled = Boolean(enabled);
   }
 
-  isTypingEnabled() {
+  isTypingEnabled(): boolean {
     return Boolean(this.enabled && this.level >= SFX_LEVEL.COMMUNICATION);
   }
 
-  isTypingSoundsEnabled() {
+  isTypingSoundsEnabled(): boolean {
     return Boolean(this.enabled && this.level >= SFX_LEVEL.COMMUNICATION);
   }
 
-  setWidgetSoundsEnabled(enabled) {
+  setWidgetSoundsEnabled(enabled: boolean): void {
     this.widgetSoundsEnabled = Boolean(enabled);
   }
 
-  isWidgetSoundsEnabled() {
+  isWidgetSoundsEnabled(): boolean {
     return Boolean(this.enabled && this.level >= SFX_LEVEL.ALL);
   }
 
-  setNavSoundsEnabled(enabled) {
+  setNavSoundsEnabled(enabled: boolean): void {
     this.navSoundsEnabled = Boolean(enabled);
   }
 
-  isNavSoundsEnabled() {
+  isNavSoundsEnabled(): boolean {
     return Boolean(this.enabled && this.level >= SFX_LEVEL.ALL);
   }
 
-  playCue(cueName, options = {}) {
+  playCue(cueName: string, options: Record<string, unknown> = {}): unknown {
     if (this.level <= 0 || !this.player) return null;
 
-    const CUE_ALIASES = {
+    const CUE_ALIASES: Record<string, string> = {
       leave: "disconnect",
       join: "connect",
     };
@@ -328,7 +351,7 @@ class SoundEngine {
     this.playCue("volume-change", { volume: 0.3 });
   }
 
-  playNav(cueName, options = {}) {
+  playNav(cueName: string, options: Record<string, unknown> = {}): unknown {
     if (this.level < SFX_LEVEL.ALL || !this.player) return null;
     return this.playCue(cueName, options);
   }

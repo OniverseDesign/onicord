@@ -4,7 +4,31 @@
  * keywords, and target IDs stay in a single source of truth.
  */
 
-export function resolveSettingsSectionTarget(rawSection) {
+import type { TFunction } from "i18next";
+
+export interface SettingsSectionTarget {
+  section: string;
+  gamingSubTab?: string;
+  dataNetworkSubTab?: string;
+  expressionsSubTab?: string;
+}
+
+export interface SettingsFeatureEntry {
+  id: string;
+  label: string;
+  keywords: string[];
+}
+
+export interface SettingsSectionEntry {
+  id: string;
+  group: string;
+  label: string;
+  icon: string;
+  keywords: string[];
+  features: SettingsFeatureEntry[];
+}
+
+export function resolveSettingsSectionTarget(rawSection?: string | null): SettingsSectionTarget {
   if (
     !rawSection ||
     rawSection === "widgets" ||
@@ -24,7 +48,7 @@ export function resolveSettingsSectionTarget(rawSection) {
   return { section: rawSection };
 }
 
-export function resolveFeatureSubTabPatch(featureId) {
+export function resolveFeatureSubTabPatch(featureId?: string | null): Partial<SettingsSectionTarget> {
   if (featureId === "emojiPacks" || featureId === "importEmojis") {
     return { expressionsSubTab: "emojis" };
   }
@@ -61,7 +85,7 @@ export function resolveFeatureSubTabPatch(featureId) {
   return {};
 }
 
-export function buildSettingsSections(t) {
+export function buildSettingsSections(t: TFunction): SettingsSectionEntry[] {
   const groupUser = t("settings.groups.user", "Usuario");
   const groupVoiceGames = t("settings.groups.voiceGames", "Voz, Controles y Juegos");
   const groupPersonalization = t("settings.groups.personalization", "Personalización");

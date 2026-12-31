@@ -165,6 +165,27 @@ export interface GamingP2PEvent {
   };
 }
 
+export interface GameActivityInfo {
+  name?: string;
+  type?: string;
+  cover?: string | null;
+  exe?: string | null;
+  isCatalog?: boolean;
+  multiplayer?: unknown;
+  [key: string]: unknown;
+}
+
+export interface PlaytimeRecord {
+  name: string;
+  cover: string | null;
+  type?: string;
+  exe?: string | null;
+  isCatalog?: boolean;
+  multiplayer?: unknown;
+  totalSeconds: number;
+  lastPlayed: number;
+}
+
 export interface AiStreamEvent {
   requestId?: string;
   type?: "token" | "reasoning" | "tool_calls" | "error" | "done" | string;
@@ -272,6 +293,14 @@ export interface ElectronAPIOverrides {
   aiAbortChat: (requestId: string) => Promise<unknown>;
   onAiStreamEvent: (callback: (event: AiStreamEvent) => void) => () => void;
   onAiConfigUpdated: (callback: (config: Record<string, unknown>) => void) => () => void;
+  loadPlaytime: () => Promise<Record<string, PlaytimeRecord> | null>;
+  savePlaytime: (data: Record<string, PlaytimeRecord>) => Promise<unknown>;
+  getCurrentGame: () => Promise<GameActivityInfo | null>;
+  onGameActivityChanged: (callback: (game: GameActivityInfo | null) => void) => () => void;
+  fetchUploadedLocalPath: (roomCode: string | null | undefined, fileId: string) => Promise<string | null>;
+  fetchMediaLocalPath: (fileId: string, roomCode?: string | null) => Promise<string | null>;
+  loadProfile: () => Promise<(UserProfile & { serverProfiles?: Record<string, Record<string, unknown>> }) | null>;
+  getScreenSources: () => Promise<Array<{ id: string; name?: string; [key: string]: unknown }> | null>;
   onInviteDetailsUpdated: (
     callback: (details: {
       roomCode: string;

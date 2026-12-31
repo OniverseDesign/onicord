@@ -3,7 +3,91 @@
  * Adaptive bitrate computation and WebRTC statistics monitoring.
  */
 
-export function getAdaptiveVideoBitrate(peerCount = 1, isRealStream = true) {
+export interface AdaptiveAudioBitrateOptions {
+  isGame?: boolean;
+  isLan?: boolean;
+  packetLoss?: number;
+}
+
+export interface AdaptiveAudioBitratePolicy {
+  bitrate: number;
+  label: string;
+  stereo: boolean;
+  dtx: number;
+}
+
+export interface IceClassification {
+  connectionType: string | null;
+  routeKind: "relay" | "lan" | "direct" | null;
+  protocol: string;
+}
+
+interface RtcStatsCandidateLike {
+  candidateType?: string;
+  address?: string;
+  ip?: string;
+  protocol?: string;
+}
+
+interface RtcStatsReportLike {
+  type?: string;
+  kind?: string;
+  selectedCandidatePairId?: string;
+  selected?: boolean;
+  nominated?: boolean;
+  state?: string;
+  bytesReceived?: number;
+  bytesSent?: number;
+  packetsReceived?: number;
+  packetsLost?: number;
+  jitter?: number;
+  currentRoundTripTime?: number;
+  localCandidateId?: string;
+  remoteCandidateId?: string;
+}
+
+export interface PeerLiveStats {
+  connected: boolean;
+  connectionState: string;
+  iceState: string;
+  ping: number | null;
+  packetLoss: number;
+  jitterMs: number | null;
+  rxKbps: number | null;
+  txKbps: number | null;
+  connectionType: string | null;
+  routeKind: "relay" | "lan" | "direct" | null;
+  protocol: string;
+  localCandidateType: string | null;
+  remoteCandidateType: string | null;
+  inboundAudioBytes: number;
+  inboundAudioPackets: number;
+  outboundAudioBytes: number;
+  packetsLost: number;
+  roundTripTime: number | null;
+  timestamp: number;
+}
+
+interface PrevAudioCounter {
+  packetsReceived: number;
+  packetsLost: number;
+  totalInboundBytes: number;
+  totalOutboundBytes: number;
+  timestamp: number;
+}
+
+export interface VoiceStatsPeerLike {
+  destroyed?: boolean;
+  _pc?: RTCPeerConnection | null;
+  liveStats?: PeerLiveStats;
+}
+
+export interface VoiceStatsContext {
+  lanPeerIPs?: Set<string>;
+  alwaysRelay?: boolean;
+}
+
+export function getAdaptiveVideoBitrate(peerCount = 1, isRealStream = true): number {
   if (peerCount <= 2) {
     return isRealStream ? 2500000 : 1500000;
   } else if (peerCount <= 4) {
@@ -16,12 +100,12 @@ export function getAdaptiveVideoBitrate(peerCount = 1, isRealStream = true) {
 }
 
 /**
- * Adaptive Audio Bitrate Policy:
- * Preserves high-fidelity audio (128 kbps Opus) for small calls (1-4 peers),
- * smoothly scaling to 96 kbps for medium calls (5-8 peers) and 64 kbps for large calls (9+ peers)
- * or when network degradation (packet loss > 4%) is detected.
+ * Adaptive Audio Bitrate Policy.
  */
-export function getAdaptiveAudioBitrate(peerCount = 1, options = {}) {
+export function getAdaptiveAudioBitrate(
+  peerCount = 1,
+  options: AdaptiveAudioBitrateOptions = {}
+): AdaptiveAudioBitratePolicy {
   const { isGame = false, isLan = false, packetLoss = 0 } = options;
   if (isGame) {
     return { bitrate: 192000, label: "GAMING STEREO", stereo: true, dtx: 0 };
@@ -45,7 +129,7 @@ export function getAdaptiveAudioBitrate(peerCount = 1, options = {}) {
   return { bitrate: 64000, label: "WAN STANDARD", stereo: false, dtx: 1 };
 }
 
-export function isPrivateCandidateIP(ip) {
+export function isPrivateCandidateIP(ip?: string | null): boolean {
   if (!ip || typeof ip !== "string") return false;
   let clean = ip.trim().toLowerCase();
   const zoneIdx = clean.indexOf("%");
@@ -64,19 +148,20 @@ export function isPrivateCandidateIP(ip) {
   return false;
 }
 
-export function extractActiveCandidatePair(reports) {
+export function extractActiveCandidatePair(reports?: RTCStatsReport | null): RtcStatsReportLike | null {
   if (!reports || typeof reports.forEach !== "function") return null;
 
-  let selectedPairFromTransport = null;
-  let selectedFlagPair = null;
-  let nominatedPair = null;
-  let highestBytesPair = null;
+  let selectedPairFromTransport: RtcStatsReportLike | null = null;
+  let selectedFlagPair: RtcStatsReportLike | null = null;
+  let nominatedPair: RtcStatsReportLike | null = null;
+  let highestBytesPair: RtcStatsReportLike | null = null;
   let maxBytes = -1;
 
-  reports.forEach((report) => {
+  reports.forEach((rawReport) => {
+    const report = rawReport as RtcStatsReportLike;
     if (!report) return;
     if (report.type === "transport" && report.selectedCandidatePairId && typeof reports.get === "function") {
-      const candidatePair = reports.get(report.selectedCandidatePairId);
+      const candidatePair = reports.get(report.selectedCandidatePairId) as RtcStatsReportLike | undefined;
       if (candidatePair && !selectedPairFromTransport) {
         selectedPairFromTransport = candidatePair;
       }
@@ -102,7 +187,7 @@ export function extractActiveCandidatePair(reports) {
   return selectedPairFromTransport || selectedFlagPair || nominatedPair || highestBytesPair;
 }
 
-function getIpv6Prefix64(ip) {
+function getIpv6Prefix64(ip: string): string | null {
   if (typeof ip !== "string" || !ip.includes(":")) return null;
   let clean = ip.trim().toLowerCase();
   const zoneIdx = clean.indexOf("%");
@@ -121,7 +206,7 @@ function getIpv6Prefix64(ip) {
   return full.slice(0, 4).map((p) => p.padStart(4, "0")).join(":");
 }
 
-export function isSameSubnetCandidate(ipA, ipB) {
+export function isSameSubnetCandidate(ipA?: string | null, ipB?: string | null): boolean {
   if (!ipA || !ipB) return false;
   const cleanA = String(ipA).trim().toLowerCase().replace(/^::ffff:/, "");
   const cleanB = String(ipB).trim().toLowerCase().replace(/^::ffff:/, "");
@@ -135,7 +220,11 @@ export function isSameSubnetCandidate(ipA, ipB) {
   return false;
 }
 
-export function classifyIceConnection(localCand, remoteCand, { isVerifiedLan = false, rttMs = null } = {}) {
+export function classifyIceConnection(
+  localCand?: RtcStatsCandidateLike | null,
+  remoteCand?: RtcStatsCandidateLike | null,
+  { isVerifiedLan = false, rttMs = null }: { isVerifiedLan?: boolean; rttMs?: number | null } = {}
+): IceClassification {
   if (!localCand || !remoteCand) {
     return { connectionType: null, routeKind: null, protocol: "" };
   }
@@ -178,6 +267,14 @@ export function classifyIceConnection(localCand, remoteCand, { isVerifiedLan = f
 }
 
 export class VoiceStatsMonitor {
+  _statsInterval: ReturnType<typeof setInterval> | null;
+  latestStats: Map<string, PeerLiveStats>;
+  _prevAudioCounters: Map<string, PrevAudioCounter>;
+  _listeners: Set<(snapshot: Record<string, PeerLiveStats>) => void>;
+  _polling: boolean;
+  _peersMap: Map<string, VoiceStatsPeerLike> | null;
+  _contextGetter: (() => VoiceStatsContext) | null;
+
   constructor() {
     this._statsInterval = null;
     this.latestStats = new Map();
@@ -188,7 +285,11 @@ export class VoiceStatsMonitor {
     this._contextGetter = null;
   }
 
-  start(peersMap, intervalMs = 3000, contextGetter = null) {
+  start(
+    peersMap: Map<string, VoiceStatsPeerLike>,
+    intervalMs = 3000,
+    contextGetter: (() => VoiceStatsContext) | null = null
+  ): void {
     this.stop();
     this._peersMap = peersMap;
     this._contextGetter = typeof contextGetter === "function" ? contextGetter : null;
@@ -223,9 +324,10 @@ export class VoiceStatsMonitor {
           let totalInboundBytes = 0;
           let totalOutboundBytes = 0;
           let totalLost = 0;
-          let maxJitterSec = null;
+          let maxJitterSec: number | null = null;
 
-          reports.forEach((report) => {
+          reports.forEach((rawReport) => {
+            const report = rawReport as RtcStatsReportLike;
             if (report.type === "inbound-rtp") {
               totalInboundBytes += report.bytesReceived || 0;
               if (report.kind === "audio") {
@@ -247,8 +349,8 @@ export class VoiceStatsMonitor {
           const now = Date.now();
           const prev = this._prevAudioCounters.get(peerId);
           let packetLoss = 0;
-          let rxKbps = null;
-          let txKbps = null;
+          let rxKbps: number | null = null;
+          let txKbps: number | null = null;
           if (prev) {
             const deltaRecv = Math.max(0, inboundAudioPackets - prev.packetsReceived);
             const deltaLost = Math.max(0, totalLost - prev.packetsLost);
@@ -288,11 +390,11 @@ export class VoiceStatsMonitor {
 
           const localCand =
             activePair?.localCandidateId && typeof reports.get === "function"
-              ? reports.get(activePair.localCandidateId)
+              ? (reports.get(activePair.localCandidateId) as RtcStatsCandidateLike | undefined) || null
               : null;
           const remoteCand =
             activePair?.remoteCandidateId && typeof reports.get === "function"
-              ? reports.get(activePair.remoteCandidateId)
+              ? (reports.get(activePair.remoteCandidateId) as RtcStatsCandidateLike | undefined) || null
               : null;
 
           const isVerifiedLan = Boolean(ctx?.lanPeerIPs?.has(peerId)) && !ctx?.alwaysRelay;
@@ -302,7 +404,7 @@ export class VoiceStatsMonitor {
             { isVerifiedLan, rttMs: ping },
           );
 
-          const entry = {
+          const entry: PeerLiveStats = {
             connected: peer._pc.connectionState === "connected",
             connectionState: peer._pc.connectionState || "new",
             iceState: peer._pc.iceConnectionState || "new",
@@ -346,12 +448,12 @@ export class VoiceStatsMonitor {
     }
   }
 
-  removePeer(peerId) {
+  removePeer(peerId: string): void {
     this.latestStats.delete(peerId);
     this._prevAudioCounters.delete(peerId);
   }
 
-  stop() {
+  stop(): void {
     if (this._statsInterval) {
       clearInterval(this._statsInterval);
       this._statsInterval = null;
@@ -363,15 +465,15 @@ export class VoiceStatsMonitor {
     this._prevAudioCounters.clear();
   }
 
-  getPeerStats(peerId) {
+  getPeerStats(peerId: string): PeerLiveStats | null {
     return this.latestStats.get(peerId) || null;
   }
 
-  getSnapshot() {
+  getSnapshot(): Record<string, PeerLiveStats> {
     return Object.fromEntries(this.latestStats.entries());
   }
 
-  subscribe(listener) {
+  subscribe(listener: (snapshot: Record<string, PeerLiveStats>) => void): () => void {
     if (typeof listener !== "function") return () => {};
     this._listeners.add(listener);
     return () => {

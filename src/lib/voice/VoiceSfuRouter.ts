@@ -3,8 +3,49 @@
  * Selective Forwarding Unit (SFU) router and stream resolver.
  */
 
+export interface SfuPeerLike {
+  destroyed?: boolean;
+  _pc?: RTCPeerConnection | null;
+  addTrack: (track: MediaStreamTrack, stream: MediaStream) => void;
+  removeTrack: (track: MediaStreamTrack, stream: MediaStream) => void;
+}
+
+export interface SfuVoiceMemberLike {
+  peerId: string;
+  audioStreamId?: string | null;
+  videoStreamId?: string | null;
+}
+
+export interface ForwardedTrackEntry {
+  track: MediaStreamTrack;
+  stream: MediaStream;
+}
+
+export interface PendingSfuStreamEntry {
+  stream: MediaStream;
+  remotePeerId: string;
+}
+
+export interface VoiceSfuRouterOptions {
+  localPeerId: string;
+  peersMap: Map<string, SfuPeerLike>;
+  onRemoteStream?: (peerId: string, stream: MediaStream) => void;
+  attachRemoteAudioFn?: (peerId: string, stream: MediaStream) => void;
+}
+
 export class VoiceSfuRouter {
-  constructor({ localPeerId, peersMap, onRemoteStream, attachRemoteAudioFn }) {
+  localPeerId: string;
+  peers: Map<string, SfuPeerLike>;
+  onRemoteStream?: (peerId: string, stream: MediaStream) => void;
+  attachRemoteAudio?: (peerId: string, stream: MediaStream) => void;
+  networkTopology: "mesh" | "sfu";
+  sfuHostId: string | null;
+  isLocalHost: boolean;
+  _forwardedTracks: Map<string, ForwardedTrackEntry[]>;
+  _pendingSfuStreams: Map<string, PendingSfuStreamEntry>;
+  voiceMembers: SfuVoiceMemberLike[];
+
+  constructor({ localPeerId, peersMap, onRemoteStream, attachRemoteAudioFn }: VoiceSfuRouterOptions) {
     this.localPeerId = localPeerId;
     this.peers = peersMap;
     this.onRemoteStream = onRemoteStream;
@@ -19,7 +60,11 @@ export class VoiceSfuRouter {
     this.voiceMembers = [];
   }
 
-  setTopology(topology, sfuHostId, disconnectPeerFn) {
+  setTopology(
+    topology: "mesh" | "sfu",
+    sfuHostId: string | null,
+    disconnectPeerFn?: (peerId: string, keepState?: boolean) => void
+  ): void {
     if (topology === this.networkTopology && sfuHostId === this.sfuHostId) return;
     console.log(`[VoiceSfuRouter] Changing topology from ${this.networkTopology} to ${topology}. Host ID: ${sfuHostId}`);
     const oldTopology = this.networkTopology;
@@ -43,12 +88,12 @@ export class VoiceSfuRouter {
     }
   }
 
-  updateMembers(members) {
+  updateMembers(members: SfuVoiceMemberLike[]): void {
     this.voiceMembers = members;
     this.resolvePendingSfuStreams();
   }
 
-  resolvePeerIdFromStreamId(streamId) {
+  resolvePeerIdFromStreamId(streamId?: string | null): string | null {
     if (!streamId || !this.voiceMembers) return null;
     for (const member of this.voiceMembers) {
       if (member.audioStreamId === streamId || member.videoStreamId === streamId) {
@@ -58,7 +103,7 @@ export class VoiceSfuRouter {
     return null;
   }
 
-  registerPendingSfuStream(stream, remotePeerId) {
+  registerPendingSfuStream(stream: MediaStream, remotePeerId: string): void {
     if (this._pendingSfuStreams.has(stream.id)) return;
     console.log(`[SFU Client] Stream ${stream.id} from host connection (${remotePeerId}) is pending resolution...`);
     this._pendingSfuStreams.set(stream.id, { stream, remotePeerId });
@@ -94,13 +139,18 @@ export class VoiceSfuRouter {
     }
   }
 
-  forwardTrackToPeers(incomingTrack, incomingStream, fromPeerId) {
+  forwardTrackToPeers(
+    incomingTrack: MediaStreamTrack,
+    incomingStream: MediaStream,
+    fromPeerId: string
+  ): void {
     if (!this.isLocalHost) return;
-    if (!this._forwardedTracks.has(fromPeerId)) {
-      this._forwardedTracks.set(fromPeerId, []);
+    let list = this._forwardedTracks.get(fromPeerId);
+    if (!list) {
+      list = [];
+      this._forwardedTracks.set(fromPeerId, list);
     }
-    const list = this._forwardedTracks.get(fromPeerId);
-    if (!list.some(item => item.track.id === incomingTrack.id)) {
+    if (!list.some((item) => item.track.id === incomingTrack.id)) {
       list.push({ track: incomingTrack, stream: incomingStream });
     }
     for (const [peerId, peer] of this.peers.entries()) {
@@ -116,13 +166,13 @@ export class VoiceSfuRouter {
 
           peer.addTrack(incomingTrack, incomingStream);
         } catch (err) {
-          console.warn(`[SFU Host] Error forwarding track to ${peerId}:`, err.message);
+          console.warn(`[SFU Host] Error forwarding track to ${peerId}:`, err instanceof Error ? err.message : err);
         }
       }
     }
   }
 
-  cleanupForwardedTracksOfPeer(fromPeerId) {
+  cleanupForwardedTracksOfPeer(fromPeerId: string): void {
     const tracks = this._forwardedTracks.get(fromPeerId);
     if (tracks) {
       for (const { track, stream } of tracks) {
@@ -131,7 +181,7 @@ export class VoiceSfuRouter {
             try {
               peer.removeTrack(track, stream);
             } catch (err) {
-              console.warn(`[SFU Host] Error removing forwarded track from ${peerId}:`, err.message);
+              console.warn(`[SFU Host] Error removing forwarded track from ${peerId}:`, err instanceof Error ? err.message : err);
             }
           }
         }

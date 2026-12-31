@@ -1,6 +1,9 @@
-import { GRID_COLS, DEFAULT_CONSTRAINTS, clampGeo } from "./bentoTypes";
+import { GRID_COLS, DEFAULT_CONSTRAINTS, clampGeo, type BentoConstraints, type BentoGeo } from "./bentoTypes";
 
-export function rectsOverlap(a, b) {
+export type BentoLayout = Record<string, BentoGeo>;
+export type BentoConstraintsMap = Record<string, Partial<BentoConstraints> | undefined>;
+
+export function rectsOverlap(a: BentoGeo, b: BentoGeo): boolean {
   return (
     a.x < b.x + b.w &&
     a.x + a.w > b.x &&
@@ -9,8 +12,8 @@ export function rectsOverlap(a, b) {
   );
 }
 
-export function cloneLayout(layout) {
-  const copy = {};
+export function cloneLayout(layout?: BentoLayout | null): BentoLayout {
+  const copy: BentoLayout = {};
   if (!layout) return copy;
   Object.keys(layout).forEach((key) => {
     const g = layout[key];
@@ -21,7 +24,7 @@ export function cloneLayout(layout) {
   return copy;
 }
 
-export function layoutsEqual(a, b) {
+export function layoutsEqual(a?: BentoLayout | null, b?: BentoLayout | null): boolean {
   if (a === b) return true;
   if (!a || !b) return false;
   const keysA = Object.keys(a);
@@ -30,11 +33,11 @@ export function layoutsEqual(a, b) {
   return keysA.every((k) => {
     const ga = a[k];
     const gb = b[k];
-    return gb && ga.x === gb.x && ga.y === gb.y && ga.w === gb.w && ga.h === gb.h;
+    return Boolean(gb && ga.x === gb.x && ga.y === gb.y && ga.w === gb.w && ga.h === gb.h);
   });
 }
 
-function sortKeysByPosition(layout, keys) {
+function sortKeysByPosition(layout: BentoLayout, keys: string[]): string[] {
   return [...keys].sort((a, b) => {
     const ga = layout[a];
     const gb = layout[b];
@@ -43,9 +46,9 @@ function sortKeysByPosition(layout, keys) {
   });
 }
 
-export function pushDownCascading(layout, anchorKeys = []) {
+export function pushDownCascading(layout: BentoLayout, anchorKeys: string[] = []): BentoLayout {
   const draft = cloneLayout(layout);
-  const anchorSet = new Set(anchorKeys);
+  const anchorSet = new Set<string>(anchorKeys);
   const maxIterations = 80;
 
   for (let iter = 0; iter < maxIterations; iter++) {
@@ -90,9 +93,9 @@ export function pushDownCascading(layout, anchorKeys = []) {
   return draft;
 }
 
-export function compactVertical(layout, pinnedKey = null) {
+export function compactVertical(layout: BentoLayout, pinnedKey: string | null = null): BentoLayout {
   const draft = cloneLayout(layout);
-  const placed = {};
+  const placed: BentoLayout = {};
 
   if (pinnedKey && draft[pinnedKey]) {
     placed[pinnedKey] = { ...draft[pinnedKey] };
@@ -123,7 +126,13 @@ export function compactVertical(layout, pinnedKey = null) {
   return placed;
 }
 
-export function resolveDrag(initialLayout, activeKey, targetX, targetY, constraintsMap = {}) {
+export function resolveDrag(
+  initialLayout: BentoLayout | null | undefined,
+  activeKey: string,
+  targetX: number,
+  targetY: number,
+  constraintsMap: BentoConstraintsMap = {}
+): BentoLayout {
   if (!initialLayout || typeof initialLayout !== "object") return {};
   const draft = cloneLayout(initialLayout);
   const origA = initialLayout[activeKey];
@@ -141,7 +150,7 @@ export function resolveDrag(initialLayout, activeKey, targetX, targetY, constrai
   const centerY = nextA.y + nextA.h / 2;
 
   // Smart Swap: find neighbor under active widget's center in initialLayout
-  let swapKey = null;
+  let swapKey: string | null = null;
   for (const key of Object.keys(initialLayout)) {
     if (key === activeKey) continue;
     const origB = initialLayout[key];
@@ -187,7 +196,13 @@ export function resolveDrag(initialLayout, activeKey, targetX, targetY, constrai
   return compactVertical(pushed, activeKey);
 }
 
-export function resolveResize(initialLayout, activeKey, nextGeo, direction = "", constraintsMap = {}) {
+export function resolveResize(
+  initialLayout: BentoLayout | null | undefined,
+  activeKey: string,
+  nextGeo: BentoGeo | null | undefined,
+  direction = "",
+  constraintsMap: BentoConstraintsMap = {}
+): BentoLayout {
   if (!initialLayout || typeof initialLayout !== "object") return {};
   const draft = cloneLayout(initialLayout);
   const origA = initialLayout[activeKey];
@@ -250,13 +265,13 @@ export function resolveResize(initialLayout, activeKey, nextGeo, direction = "",
   return compactVertical(pushed, activeKey);
 }
 
-export function findOpenSlot(layout, w = 2, h = 2) {
+export function findOpenSlot(layout: BentoLayout, w = 2, h = 2): BentoGeo {
   const safeW = Math.max(1, Math.min(GRID_COLS, Math.round(w)));
   const safeH = Math.max(1, Math.round(h));
 
   for (let y = 1; y <= 120; y++) {
     for (let x = 1; x <= GRID_COLS - safeW + 1; x++) {
-      const candidate = { x, y, w: safeW, h: safeH };
+      const candidate: BentoGeo = { x, y, w: safeW, h: safeH };
       const collides = Object.values(layout).some((other) => rectsOverlap(candidate, other));
       if (!collides) return candidate;
     }
@@ -264,7 +279,7 @@ export function findOpenSlot(layout, w = 2, h = 2) {
   return { x: 1, y: 1, w: safeW, h: safeH };
 }
 
-export function getGridMaxRow(layout, minRows = 6) {
+export function getGridMaxRow(layout?: BentoLayout | null, minRows = 6): number {
   let maxRow = minRows;
   Object.values(layout || {}).forEach((g) => {
     if (g) {

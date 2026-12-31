@@ -2,18 +2,27 @@
  * Service to track, aggregate, and store game playtime based on Rich Presence activity.
  */
 
+import type { TFunction } from "i18next";
+import type { GameActivityInfo, PlaytimeRecord } from "../types/electronAPI";
+
 const STORAGE_KEY = "onicord_game_playtime_v1";
 const LEGACY_CATALOG_NAMES = new Set(["Arcade", "Onicord Arcade", "Cinema"]);
 
+export type PlaytimeMap = Record<string, PlaytimeRecord>;
+
+export interface AddPlaytimeExtra {
+  exe?: string | null;
+  multiplayer?: unknown;
+}
+
 /**
  * Reads all stored game playtime records from localStorage.
- * @returns {Record<string, { name: string, cover: string|null, type?: string, totalSeconds: number, lastPlayed: number }>}
  */
-export function getPlaytimeData() {
+export function getPlaytimeData(): PlaytimeMap {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return {};
-    const data = JSON.parse(raw) || {};
+    const data = (JSON.parse(raw) || {}) as PlaytimeMap;
     let modified = false;
     for (const key of Object.keys(data)) {
       if (
@@ -43,7 +52,14 @@ export function getPlaytimeData() {
  * @param {string} type 
  * @param {boolean} isCatalog
  */
-export function addPlaytime(gameName, addedSeconds, cover = null, type = "game", isCatalog = false, extra = null) {
+export function addPlaytime(
+  gameName: string,
+  addedSeconds: number,
+  cover: string | null = null,
+  type = "game",
+  isCatalog = false,
+  extra: AddPlaytimeExtra | null = null
+): void {
   if (
     !gameName ||
     addedSeconds <= 0 ||
@@ -94,7 +110,7 @@ export function addPlaytime(gameName, addedSeconds, cover = null, type = "game",
  * @param {number} totalSeconds 
  * @returns {string}
  */
-export function formatPlaytime(totalSeconds = 0) {
+export function formatPlaytime(totalSeconds = 0): string {
   if (!totalSeconds || totalSeconds < 60) {
     return "< 1 min";
   }
@@ -113,7 +129,7 @@ export function formatPlaytime(totalSeconds = 0) {
  * @param {number} timestamp 
  * @returns {string}
  */
-export function formatRelativeDate(timestamp, t = null) {
+export function formatRelativeDate(timestamp?: number | null, t: TFunction | null = null): string {
   if (!timestamp) return "";
   const now = Date.now();
   const diffDays = Math.floor((now - timestamp) / (1000 * 60 * 60 * 24));
@@ -129,7 +145,7 @@ export function formatRelativeDate(timestamp, t = null) {
  * Global playtime tracking initializer.
  * Runs at the application root to continuously accumulate gameplay duration across all views.
  */
-export function initGlobalPlaytimeTracker() {
+export function initGlobalPlaytimeTracker(): () => void {
   const api = window.electronAPI;
   if (!api || typeof window === "undefined") return () => {};
 
@@ -137,7 +153,7 @@ export function initGlobalPlaytimeTracker() {
   if (api.loadPlaytime) {
     api.loadPlaytime().then((dbData) => {
       const localData = getPlaytimeData();
-      const merged = { ...(dbData || {}) };
+      const merged: PlaytimeMap = { ...(dbData || {}) };
       let hasNewFromLocal = false;
       for (const [k, v] of Object.entries(localData)) {
         if (!merged[k] || (v.totalSeconds || 0) > (merged[k].totalSeconds || 0)) {
@@ -153,9 +169,9 @@ export function initGlobalPlaytimeTracker() {
     }).catch(() => {});
   }
 
-  let currentActive = null;
+  let currentActive: GameActivityInfo | null = null;
   let lastTimestamp = Date.now();
-  let interval = null;
+  let interval: ReturnType<typeof setInterval> | null = null;
 
   const flushElapsed = () => {
     if (currentActive?.name) {
@@ -165,7 +181,7 @@ export function initGlobalPlaytimeTracker() {
         addPlaytime(
           currentActive.name,
           elapsedSeconds,
-          currentActive.cover,
+          currentActive.cover ?? null,
           currentActive.type || "game",
           Boolean(currentActive.isCatalog),
           {
@@ -178,7 +194,7 @@ export function initGlobalPlaytimeTracker() {
     }
   };
 
-  const handleActivityChange = (activity) => {
+  const handleActivityChange = (activity: GameActivityInfo | null) => {
     // 1. Flush accumulated elapsed time for the previous game before switching
     flushElapsed();
 

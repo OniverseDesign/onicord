@@ -8,13 +8,16 @@ export const DEFAULT_SIMULCAST_ENCODINGS = [
   { rid: "h", maxBitrate: 1_500_000, scaleResolutionDownBy: 1 },
 ];
 
-export async function applyAdaptiveSimulcast(sender, peerCount = 2) {
+export async function applyAdaptiveSimulcast(
+  sender?: RTCRtpSender | null,
+  peerCount = 2
+): Promise<boolean> {
   if (!sender || typeof sender.getParameters !== "function" || typeof sender.setParameters !== "function") {
     return false;
   }
   try {
-    const params = sender.getParameters() || {};
-    if (!Array.isArray(params.encodings) || params.encodings.length === 0) {
+    const params = sender.getParameters();
+    if (!params || !Array.isArray(params.encodings) || params.encodings.length === 0) {
       return false;
     }
 

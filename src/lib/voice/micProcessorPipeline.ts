@@ -4,12 +4,35 @@
  * Mic Stream -> High-Pass Filter (80 Hz) -> AudioWorklet (DeepFilterNet3 + Noise Gate) -> Post-Denoiser Leveler -> Input Gain -> Destination
  */
 
-import { resolveNoiseSuppressionMode } from "../audioSettings";
+import { resolveNoiseSuppressionMode, type PartialAudioSettings } from "../audioSettings";
 
-const workletLoadPromises = new WeakMap();
-let dfAssetsPromise = null;
+export interface DeepFilterAssets {
+  wasmModule: WebAssembly.Module;
+  modelBytes: ArrayBuffer;
+}
 
-export function preloadMicProcessorWorklet(ctx) {
+export interface MicPipelineOptions {
+  muted?: boolean;
+  onMetrics?: ((msg: Record<string, unknown>) => void) | null;
+  onFallback?: ((err: unknown) => void) | null;
+}
+
+export interface MicProcessingPipelineHandle {
+  track: MediaStreamTrack | null;
+  stream: MediaStream;
+  inputGainNode: GainNode;
+  workletNode: AudioWorkletNode | null;
+  usesWorklet: boolean;
+  updateSettings: (nextSettings?: PartialAudioSettings) => void;
+  setInputVolume: (volumePercent: number) => void;
+  setMuted: (nextMuted: boolean) => void;
+  cleanup: () => void;
+}
+
+const workletLoadPromises = new WeakMap<AudioContext, Promise<boolean>>();
+let dfAssetsPromise: Promise<DeepFilterAssets> | null = null;
+
+export function preloadMicProcessorWorklet(ctx?: AudioContext | null): Promise<boolean> {
   if (!ctx?.audioWorklet) return Promise.resolve(false);
   let promise = workletLoadPromises.get(ctx);
   if (!promise) {
@@ -17,8 +40,8 @@ export function preloadMicProcessorWorklet(ctx) {
     promise = ctx.audioWorklet
       .addModule(workletUrl)
       .then(() => true)
-      .catch((err) => {
-        console.warn("[micProcessorPipeline] Worklet load failed:", err?.message || err);
+      .catch((err: unknown) => {
+        console.warn("[micProcessorPipeline] Worklet load failed:", err instanceof Error ? err.message : err);
         workletLoadPromises.delete(ctx);
         return false;
       });
@@ -27,7 +50,7 @@ export function preloadMicProcessorWorklet(ctx) {
   return promise;
 }
 
-async function ensureGzippedTarBuffer(buffer) {
+async function ensureGzippedTarBuffer(buffer: ArrayBuffer): Promise<ArrayBuffer> {
   const header = new Uint8Array(buffer, 0, Math.min(2, buffer.byteLength));
   if (header.length >= 2 && header[0] === 0x1f && header[1] === 0x8b) {
     return buffer;
@@ -39,7 +62,7 @@ async function ensureGzippedTarBuffer(buffer) {
   return buffer;
 }
 
-export function loadDeepFilterAssets() {
+export function loadDeepFilterAssets(): Promise<DeepFilterAssets> {
   if (!dfAssetsPromise) {
     const wasmUrl = new URL("./worklets/deepfilternet/df_bg.wasm", window.location.href).href;
     const modelUrl = new URL("./worklets/deepfilternet/DeepFilterNet3_onnx.tar.gz", window.location.href).href;
@@ -63,12 +86,12 @@ export function loadDeepFilterAssets() {
   return dfAssetsPromise;
 }
 
-function clampInputGain(volumePercent) {
+function clampInputGain(volumePercent?: number): number {
   const numeric = Number.isFinite(Number(volumePercent)) ? Number(volumePercent) : 100;
   return Math.min(2.0, Math.max(0.0, numeric / 100));
 }
 
-function buildWorkletConfig(audioSettings = {}, muted = false) {
+function buildWorkletConfig(audioSettings: PartialAudioSettings = {}, muted = false) {
   return {
     noiseSuppressionMode: resolveNoiseSuppressionMode(audioSettings),
     autoVad: audioSettings?.autoVad !== undefined ? Boolean(audioSettings.autoVad) : true,
@@ -79,11 +102,11 @@ function buildWorkletConfig(audioSettings = {}, muted = false) {
 }
 
 export async function createMicProcessingPipeline(
-  ctx,
-  rawStream,
-  audioSettings = {},
-  { muted = false, onMetrics = null, onFallback = null } = {},
-) {
+  ctx: AudioContext,
+  rawStream: MediaStream,
+  audioSettings: PartialAudioSettings = {},
+  { muted = false, onMetrics = null, onFallback = null }: MicPipelineOptions = {},
+): Promise<MicProcessingPipelineHandle> {
   if (!ctx || !rawStream) {
     throw new Error("AudioContext and rawStream are required");
   }
@@ -130,12 +153,12 @@ export async function createMicProcessingPipeline(
     destNode.channelCountMode = "explicit";
   } catch {}
 
-  let workletNode = null;
+  let workletNode: AudioWorkletNode | null = null;
   let usesWorklet = false;
   let currentMuted = Boolean(muted);
   let dfAssetsSent = Boolean(dfAssets);
   let cleanedUp = false;
-  let currentSettings = { ...audioSettings };
+  let currentSettings: Partial<NonNullable<PartialAudioSettings>> = { ...(audioSettings || {}) };
 
   sourceNode.connect(highPassFilter);
 
@@ -169,7 +192,7 @@ export async function createMicProcessingPipeline(
       highPassFilter.connect(workletNode);
       usesWorklet = true;
     } catch (err) {
-      console.warn("[micProcessorPipeline] Falling back to direct gain graph:", err?.message || err);
+      console.warn("[micProcessorPipeline] Falling back to direct gain graph:", err instanceof Error ? err.message : err);
       workletNode = null;
       usesWorklet = false;
       onFallback?.(err);
@@ -178,11 +201,11 @@ export async function createMicProcessingPipeline(
     onFallback?.(new Error("AudioWorklet unavailable"));
   }
 
-  let activeStageOut = workletNode || highPassFilter;
+  let activeStageOut: AudioNode = workletNode || highPassFilter;
 
-  const applyPostAgcRouting = (settings) => {
+  const applyPostAgcRouting = (settings?: PartialAudioSettings) => {
     if (cleanedUp) return;
-    currentSettings = { ...currentSettings, ...settings };
+    currentSettings = { ...currentSettings, ...(settings || {}) };
     try { highPassFilter.disconnect(); } catch {}
     if (workletNode) {
       try { workletNode.disconnect(); } catch {}
@@ -230,15 +253,15 @@ export async function createMicProcessingPipeline(
     outputTrack.enabled = !currentMuted;
   }
 
-  const setInputVolume = (volumePercent) => {
+  const setInputVolume = (volumePercent: number) => {
     if (cleanedUp || !ctx || ctx.state === "closed") return;
     const gainVal = clampInputGain(volumePercent);
     inputGainNode.gain.setTargetAtTime(gainVal, ctx.currentTime, 0.02);
   };
 
-  const updateSettings = (nextSettings = {}) => {
+  const updateSettings = (nextSettings: PartialAudioSettings = {}) => {
     if (cleanedUp) return;
-    if (nextSettings.inputVolume !== undefined) {
+    if (nextSettings?.inputVolume !== undefined) {
       setInputVolume(nextSettings.inputVolume);
     }
     applyPostAgcRouting(nextSettings);
@@ -261,8 +284,8 @@ export async function createMicProcessingPipeline(
               ...buildWorkletConfig(nextSettings, currentMuted),
             });
           })
-          .catch((err) => {
-            console.warn("[micProcessorPipeline] Lazy DeepFilterNet3 load failed:", err?.message || err);
+          .catch((err: unknown) => {
+            console.warn("[micProcessorPipeline] Lazy DeepFilterNet3 load failed:", err instanceof Error ? err.message : err);
             onFallback?.(err);
           });
       } else {
@@ -274,7 +297,7 @@ export async function createMicProcessingPipeline(
     }
   };
 
-  const setMuted = (nextMuted) => {
+  const setMuted = (nextMuted: boolean) => {
     currentMuted = Boolean(nextMuted);
     if (outputTrack) {
       outputTrack.enabled = !currentMuted;

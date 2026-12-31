@@ -29,7 +29,22 @@ export const DEFAULT_WELCOME_PATTERNS = [
  * @param {string|null|undefined} template 
  * @returns {boolean}
  */
-export function isDefaultWelcomeTemplate(template) {
+import type { TFunction } from "i18next";
+
+export interface WelcomeDataLike {
+  isDefaultTemplate?: boolean;
+  nickname?: string;
+  serverName?: string;
+}
+
+export interface WelcomeResolution {
+  text: string;
+  isDefault: boolean;
+  userNick: string;
+  serverName: string;
+}
+
+export function isDefaultWelcomeTemplate(template?: string | null): boolean {
   if (!template || typeof template !== "string") return true;
   const trimmed = template.trim();
   if (!trimmed) return true;
@@ -40,29 +55,26 @@ export function isDefaultWelcomeTemplate(template) {
 
 /**
  * Formats a template string replacing {user} and {server}
- * @param {string} template 
- * @param {string} userNick 
- * @param {string} serverName 
- * @returns {string}
  */
-export function formatWelcomeMessage(template, userNick, serverName) {
+export function formatWelcomeMessage(
+  template?: string | null,
+  userNick?: string | null,
+  serverName?: string | null
+): string {
   return String(template || "")
     .replace(/\{user\}/g, userNick || "")
     .replace(/\{server\}/g, serverName || "");
 }
 
 /**
- * Resolves the welcome message text. If the message is the default welcome message,
- * it returns the message translated dynamically to the viewer's language.
- * If the message is custom, it preserves the custom text.
- * 
- * @param {string} rawText
- * @param {Object} welcomeData
- * @param {Object} server
- * @param {Function} t - i18next translation function
- * @returns {{ text: string, isDefault: boolean, userNick: string, serverName: string }}
+ * Resolves the welcome message text.
  */
-export function resolveWelcomeMessageText(rawText, welcomeData = {}, server = null, t = (k, def) => def) {
+export function resolveWelcomeMessageText(
+  rawText?: string | null,
+  welcomeData: WelcomeDataLike = {},
+  server: { name?: string } | null = null,
+  t: TFunction | ((key: string, fallback: string) => string) = (_k: string, def: string) => def
+): WelcomeResolution {
   const isExplicitDefault = welcomeData?.isDefaultTemplate === true;
   let matchedNick = welcomeData?.nickname || "";
   let matchedServer = welcomeData?.serverName || server?.name || "";
